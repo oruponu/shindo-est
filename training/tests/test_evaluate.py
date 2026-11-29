@@ -10,6 +10,10 @@ import numpy as np
 from training import evaluate
 
 
+def _sigmoid(logit):
+    return 1 / (1 + math.exp(-logit))
+
+
 def _summary(felt, observed, display, weight=None, row_quake=None):
     """Summarizes rows whose displayed intensity is given directly.
 
@@ -53,11 +57,89 @@ class DisplayTest(unittest.TestCase):
 
         self.assertEqual(shown.tolist(), [1.0, 0.2])
         self.assertEqual(
-            evaluate.PREVIOUS, evaluate.HurdleValues(0.35, 0.5, 0.49)
+            evaluate.PREVIOUS, evaluate.HurdleValues(0.35, 0.5, 0.49, 1.5)
         )
+
+    def test_display_with_no_offset_is_unchanged(self):
+        shown = evaluate.display(
+            np.array([0.35, 0.3499, 0.9, 0.3499, 0.9]),
+            np.array([0.2, 0.7, 4.2, 0.3, 0.1]),
+            evaluate.PREVIOUS,
+            offset=0.0,
+        )
+
+        self.assertEqual(shown.tolist(), [0.5, 0.49, 4.2, 0.3, 0.5])
+
+    def test_offset_moves_the_felt_decision(self):
+        # The offset 0.2 raises the logit by 1.5 * 0.2 = 0.3.
+        edge = math.log(0.35 / 0.65) - 0.3
+        probability = np.array(
+            [_sigmoid(edge + 1e-9), _sigmoid(edge - 1e-9), 0.0, 1.0]
+        )
+        regression = np.array([0.4, 0.2, 3.0, 0.0])
+
+        shown = evaluate.display(
+            probability, regression, evaluate.PREVIOUS, offset=0.2
+        )
+        gentle = evaluate.display(
+            probability,
+            regression,
+            evaluate.HurdleValues(logit_per_intensity=1.0),
+            offset=0.2,
+        )
+
+        np.testing.assert_allclose(shown, [0.6, 0.4, 0.49, 0.5], atol=1e-12)
+        np.testing.assert_allclose(gentle, [0.49, 0.4, 0.49, 0.5], atol=1e-12)
+
+    def test_offset_decision_includes_the_threshold(self):
+        # The offset cancels the logit of 0.6 exactly, leaving the logit of
+        # the threshold 0.5, which is 0.
+        values = evaluate.HurdleValues(
+            felt_probability=0.5, logit_per_intensity=1.0
+        )
+        offset = -(np.log(0.6) - np.log1p(-0.6))
+
+        shown = evaluate.display(
+            np.array([0.6]), np.array([0.0]), values, offset=offset
+        )
+
+        self.assertEqual(shown.tolist(), [0.5])
+
+    def test_offset_with_a_threshold_of_0_or_1(self):
+        probability = np.array([0.0, 0.99, 1.0])
+        regression = np.zeros(3)
+
+        shown = {
+            threshold: evaluate.display(
+                probability,
+                regression,
+                evaluate.HurdleValues(felt_probability=threshold),
+                offset=0.2,
+            )
+            for threshold in (0.0, 1.0)
+        }
+
+        np.testing.assert_allclose(shown[0.0], [0.5, 0.5, 0.5])
+        np.testing.assert_allclose(shown[1.0], [0.2, 0.2, 0.5])
 
 
 class SummarizeTest(unittest.TestCase):
+
+    def test_summarize_applies_the_offset(self):
+        # With the offset 0.3, the second row turns felt: its logit rises by
+        # 0.45 from logit(0.3), past logit(0.35).
+        measures = evaluate.summarize(
+            row_quake=np.zeros(2, dtype=np.int32),
+            felt=np.ones(2, dtype=np.bool_),
+            observed=np.array([1.0, 1.0], dtype=np.float32),
+            weight=np.ones(2, dtype=np.float32),
+            probability=np.array([0.9, 0.3]),
+            regression=np.array([1.0, 0.2]),
+            offset=0.3,
+        )
+
+        self.assertAlmostEqual(measures["felt_bias"], (0.3 - 0.5) / 2)
+        self.assertEqual(measures["pod"], 1.0)
 
     def test_felt_errors(self):
         summary = _summary(
@@ -172,6 +254,231 @@ class SummarizeTest(unittest.TestCase):
         self.assertAlmostEqual(bins[9].probability, 0.975)
         self.assertEqual((bins[5].weight, bins[5].probability), (0.0, None))
         self.assertAlmostEqual(summary["calibration_total"], 2.8 / 4)
+
+
+class ThresholdTest(unittest.TestCase):
+
+    def test_sweep_thresholds(self):
+        # The first row sits on the threshold, so it is predicted felt.
+        felt = np.array([True, True, False, False])
+        weight = np.array([1, 30, 1, 30], dtype=np.float32)
+        probability = np.array([0.3, 0.2, 0.5, 0.6])
+        epi = np.array([10.0, 120.0, 120.0, 400.0])
+
+        scores = evaluate.sweep_thresholds(
+            felt, weight, probability, epi, thresholds=(0.3,)
+        )
+        defaults = evaluate.sweep_thresholds(felt, weight, probability, epi)
+
+        self.assertEqual(len(scores), 1)
+        score = scores[0]
+        self.assertEqual(score.threshold, 0.3)
+        self.assertAlmostEqual(score.frequency_bias, 32 / 31)
+        self.assertEqual(
+            score.frequency_bias_by_distance, (1.0, None, 1 / 30, None, None)
+        )
+        # Hits 1, false alarms 31, misses 30, and 16 hits by chance.
+        self.assertAlmostEqual(score.ets, (1 - 16) / (1 + 31 + 30 - 16))
+        self.assertEqual(
+            [score.threshold for score in defaults], list(evaluate.THRESHOLDS)
+        )
+
+    def test_sweep_thresholds_needs_felt_rows(self):
+        with self.assertRaisesRegex(ValueError, "felt"):
+            evaluate.sweep_thresholds(
+                np.zeros(2, dtype=np.bool_),
+                np.ones(2, dtype=np.float32),
+                np.array([0.1, 0.6]),
+                np.array([10.0, 20.0]),
+            )
+
+    def test_sweep_thresholds_refuses_unknown_distances(self):
+        with self.assertRaisesRegex(ValueError, "distance"):
+            evaluate.sweep_thresholds(
+                np.ones(2, dtype=np.bool_),
+                np.ones(2, dtype=np.float32),
+                np.array([0.1, 0.6]),
+                np.array([10.0, np.nan]),
+            )
+
+    def test_choose_threshold_balances_distance(self):
+        # The sweep of the previous model: the ETS, the frequency bias, and
+        # the least and the most frequency bias over the distance bins.
+        table = (
+            (0.20, 0.640, 1.32, 1.23, 1.45),
+            (0.25, 0.658, 1.23, 1.13, 1.32),
+            (0.30, 0.670, 1.16, 1.02, 1.20),
+            (0.35, 0.677, 1.10, 0.93, 1.13),
+            (0.40, 0.680, 1.04, 0.86, 1.10),
+            (0.45, 0.678, 0.98, 0.79, 1.07),
+            (0.50, 0.673, 0.93, 0.73, 1.04),
+        )
+        scores = [
+            evaluate.ThresholdScore(threshold, ets, bias, (least, most))
+            for threshold, ets, bias, least, most in table
+        ]
+
+        self.assertEqual(evaluate.choose_threshold(scores), 0.35)
+
+    def test_choose_threshold_keeps_near_maximum_ets(self):
+        scores = [
+            evaluate.ThresholdScore(0.3, 0.700, 1.2, (1.2,)),
+            evaluate.ThresholdScore(0.4, 0.694, 1.0, (1.0,)),
+        ]
+
+        self.assertEqual(evaluate.choose_threshold(scores), 0.3)
+
+    def test_choose_threshold_looks_at_the_worst_bin(self):
+        scores = [
+            evaluate.ThresholdScore(0.3, 0.700, 1.25, (1.0, 1.5)),
+            evaluate.ThresholdScore(0.4, 0.700, 1.25, (1.25, 1.25)),
+        ]
+
+        self.assertEqual(evaluate.choose_threshold(scores), 0.4)
+
+    def test_choose_threshold_breaks_ties_by_ets(self):
+        scores = [
+            evaluate.ThresholdScore(0.3, 0.698, 1.0, (0.75, 1.25)),
+            evaluate.ThresholdScore(0.4, 0.700, 1.25, (1.25,)),
+            evaluate.ThresholdScore(0.5, 0.699, 0.75, (0.75,)),
+        ]
+
+        self.assertEqual(evaluate.choose_threshold(scores), 0.4)
+
+    def test_choose_threshold_needs_scores(self):
+        with self.assertRaises(ValueError):
+            evaluate.choose_threshold([])
+
+
+class SlopeTest(unittest.TestCase):
+
+    def test_logit_slopes(self):
+        # In the bin from 0.30, six felt rows (four from 0.6) and four unfelt
+        # ones; the felt row without an instrumental intensity is left out.
+        felt = np.array([True] * 7 + [False] * 4)
+        observed = np.array(
+            [0.5, 0.55, 0.6, 0.7, 1.2, 2.0, np.nan] + [np.nan] * 4,
+            dtype=np.float32,
+        )
+
+        bins = evaluate.logit_slopes(
+            felt, observed, np.ones(11, dtype=np.float32), np.full(11, 0.32)
+        )
+
+        self.assertEqual(
+            [(slope_bin.low, slope_bin.high) for slope_bin in bins],
+            [(0.25, 0.3), (0.3, 0.35), (0.35, 0.4), (0.4, 0.45), (0.45, 0.5)],
+        )
+        filled = bins[1]
+        self.assertEqual(filled.weight, 10.0)
+        self.assertAlmostEqual(filled.felt, 0.6)
+        self.assertAlmostEqual(filled.above, 0.4)
+        self.assertAlmostEqual(
+            filled.slope, (math.log(0.6 / 0.4) - math.log(0.4 / 0.6)) / 0.1
+        )
+        for empty in (bins[0], *bins[2:]):
+            self.assertEqual(
+                (empty.weight, empty.felt, empty.above, empty.slope),
+                (0.0, None, None, None),
+            )
+
+    def test_logit_slopes_weigh_the_rows_in_half_open_bins(self):
+        # Each bin holds its low bound but not its high one, and 0.50 lies
+        # above the last bin.
+        probability = np.array(
+            [np.nextafter(0.25, 0.0), 0.25, 0.25, 0.30, 0.30, 0.50]
+        )
+        felt = np.array([True, True, False, True, False, True])
+        observed = np.array(
+            [1.0, 1.0, np.nan, 0.5, np.nan, 1.0], dtype=np.float32
+        )
+        weight = np.array([1, 1, 3, 1, 3, 1], dtype=np.float32)
+
+        bins = evaluate.logit_slopes(felt, observed, weight, probability)
+
+        self.assertEqual(
+            [slope_bin.weight for slope_bin in bins], [4.0, 4.0, 0.0, 0.0, 0.0]
+        )
+        self.assertEqual((bins[0].felt, bins[0].above), (0.25, 0.25))
+        self.assertEqual((bins[1].felt, bins[1].above), (0.25, 0.0))
+
+    def test_logit_slopes_without_a_finite_logit(self):
+        # From 0.25, no row reaches 0.6; from 0.35, every row is felt.
+        felt = np.array([True, True, False, False, True, True])
+        observed = np.array(
+            [0.5, 0.5, np.nan, np.nan, 1.0, 0.5], dtype=np.float32
+        )
+        probability = np.array([0.26, 0.26, 0.26, 0.26, 0.36, 0.36])
+
+        bins = evaluate.logit_slopes(
+            felt, observed, np.ones(6, dtype=np.float32), probability
+        )
+
+        self.assertEqual((bins[0].felt, bins[0].above), (0.5, 0.0))
+        self.assertEqual((bins[2].felt, bins[2].above), (1.0, 0.5))
+        self.assertEqual([slope_bin.slope for slope_bin in bins], [None] * 5)
+
+    def test_choose_logit_slope(self):
+        bins = [
+            evaluate.SlopeBin(0.0, 1.0, 1.0, 0.5, 0.4, slope)
+            for slope in (1.48, 1.57, None, 1.60)
+        ]
+
+        self.assertEqual(evaluate.choose_logit_slope(bins), 1.5)
+
+    def test_choose_logit_slope_needs_a_slope(self):
+        bins = [evaluate.SlopeBin(0.0, 1.0, 0.0, None, None, None)] * 2
+
+        with self.assertRaises(ValueError):
+            evaluate.choose_logit_slope(bins)
+
+
+class BreakdownTest(unittest.TestCase):
+
+    def test_breakdown(self):
+        # The felt row without an instrumental intensity and the unfelt row
+        # are not measured.
+        felt = np.array([True, True, True, True, False])
+        observed = np.array([1.0, 2.0, 3.0, np.nan, np.nan], dtype=np.float32)
+        shown = np.array([1.5, 1.0, 3.5, 2.0, 0.3])
+        depth = np.array([40.0, 40.0, 200.0, 200.0, 200.0])
+
+        parts = evaluate.breakdown(
+            felt, observed, shown, depth, evaluate.DEPTH_EDGES
+        )
+
+        empty = {"rows": 0, "bias": None, "rmse": None}
+        self.assertEqual(
+            parts,
+            [
+                {
+                    "low": None,
+                    "high": 60.0,
+                    "rows": 2,
+                    "bias": -0.25,
+                    "rmse": math.sqrt(0.625),
+                },
+                {"low": 60.0, "high": 150.0, **empty},
+                {
+                    "low": 150.0,
+                    "high": 300.0,
+                    "rows": 1,
+                    "bias": 0.5,
+                    "rmse": 0.5,
+                },
+                {"low": 300.0, "high": None, **empty},
+            ],
+        )
+
+    def test_breakdown_refuses_unknown_keys(self):
+        with self.assertRaisesRegex(ValueError, "key"):
+            evaluate.breakdown(
+                np.ones(1, dtype=np.bool_),
+                np.ones(1, dtype=np.float32),
+                np.ones(1),
+                np.array([np.nan]),
+                evaluate.DEPTH_EDGES,
+            )
 
 
 class EmptyTest(unittest.TestCase):

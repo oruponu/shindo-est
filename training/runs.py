@@ -331,6 +331,8 @@ def measure(
     predicted: Predictions,
     chosen: npt.NDArray[np.bool_],
     values: evaluate.HurdleValues = evaluate.PREVIOUS,
+    *,
+    offset: float = 0.0,
 ) -> tuple[dict[str, Any], Errors]:
     """Measures one case on some stations.
 
@@ -339,6 +341,8 @@ def measure(
         predicted: The predictions of the case.
         chosen: Whether each station is measured.
         values: The hurdle values that turn the predictions into displays.
+        offset: The intensity added to every regression value, as
+            evaluate.display takes it.
 
     Returns:
         A tuple (measured, errors) of the summary, maxima, and calibration,
@@ -357,10 +361,18 @@ def measure(
         predicted.candidate_probability[candidate],
         predicted.candidate_regression[candidate],
         values,
+        offset=offset,
     )
     measured = {
         "summary": evaluate.summarize(
-            row_quake, felt, observed, weight, probability, regression, values
+            row_quake,
+            felt,
+            observed,
+            weight,
+            probability,
+            regression,
+            values,
+            offset=offset,
         ),
         "max": evaluate.max_per_quake(
             predicted.candidate_quake[candidate],
@@ -376,7 +388,7 @@ def measure(
         ],
     }
     known = felt & ~np.isnan(observed)
-    shown = evaluate.display(probability, regression, values)
+    shown = evaluate.display(probability, regression, values, offset=offset)
     return measured, (row_quake[known], shown[known] - observed[known])
 
 

@@ -140,14 +140,15 @@ class CompleteTest(unittest.TestCase):
 
 class MeasureTest(_Split):
 
-    def test_measure_uses_the_given_hurdle_values(self):
+    def setUp(self):
+        super().setUp()
         # Every probability lies between the previous felt probability and
         # 0.9, so that 0.9 shows every station as unfelt.
         rows = np.flatnonzero(self.split.test)
         quakes, stations = selection.candidates(
             self.data, self.split.test, self.eligible
         )
-        predicted = runs.Predictions(
+        self.predicted = runs.Predictions(
             test_rows=rows,
             test_probability=np.full(len(rows), 0.5),
             test_regression=np.full(len(rows), 2.0),
@@ -156,47 +157,69 @@ class MeasureTest(_Split):
             candidate_probability=np.full(len(quakes), 0.5),
             candidate_regression=np.full(len(quakes), 2.0),
         )
-        chosen = np.ones(len(self.data.station_number), dtype=np.bool_)
-        unfelt = evaluate.HurdleValues(felt_probability=0.9)
+        self.chosen = np.ones(len(self.data.station_number), dtype=np.bool_)
 
-        previous, previous_errors = runs.measure(self.data, predicted, chosen)
-        measured, errors = runs.measure(self.data, predicted, chosen, unfelt)
-
+    def _expected(self, values, offset):
+        """Measures the summary and the maxima apart from runs.measure."""
+        predicted = self.predicted
+        rows = predicted.test_rows
         row_quake = self.data.row_quake[rows]
-        felt = self.data.felt[rows]
         observed = self.data.observed[rows]
-        known = felt & ~np.isnan(observed)
-        np.testing.assert_allclose(
-            previous_errors[1] + observed[known], 2.0, rtol=1e-6
-        )
-        np.testing.assert_allclose(
-            errors[1] + observed[known], 0.49, rtol=1e-6
-        )
-        self.assertEqual(
-            measured["summary"],
-            evaluate.summarize(
-                row_quake,
-                felt,
-                observed,
-                self.data.weight[rows],
-                predicted.test_probability,
-                predicted.test_regression,
-                unfelt,
-            ),
+        summary = evaluate.summarize(
+            row_quake,
+            self.data.felt[rows],
+            observed,
+            self.data.weight[rows],
+            predicted.test_probability,
+            predicted.test_regression,
+            values,
+            offset=offset,
         )
         candidate_display = evaluate.display(
             predicted.candidate_probability,
             predicted.candidate_regression,
-            unfelt,
+            values,
+            offset=offset,
         )
-        self.assertEqual(
-            measured["max"],
-            evaluate.max_per_quake(
-                quakes, candidate_display, row_quake, observed
-            ),
+        maxima = evaluate.max_per_quake(
+            predicted.candidate_quake, candidate_display, row_quake, observed
         )
+        return summary, maxima
+
+    def _shown(self, errors):
+        """Returns the displayed intensity of each row behind the errors."""
+        rows = self.predicted.test_rows
+        observed = self.data.observed[rows]
+        known = self.data.felt[rows] & ~np.isnan(observed)
+        return errors[1] + observed[known]
+
+    def test_measure_uses_the_given_hurdle_values(self):
+        unfelt = evaluate.HurdleValues(felt_probability=0.9)
+
+        previous, previous_errors = runs.measure(
+            self.data, self.predicted, self.chosen
+        )
+        measured, errors = runs.measure(
+            self.data, self.predicted, self.chosen, unfelt
+        )
+
+        np.testing.assert_allclose(self._shown(previous_errors), 2.0, rtol=1e-6)
+        np.testing.assert_allclose(self._shown(errors), 0.49, rtol=1e-6)
+        summary, maxima = self._expected(unfelt, 0.0)
+        self.assertEqual(measured["summary"], summary)
+        self.assertEqual(measured["max"], maxima)
         self.assertNotEqual(measured["summary"], previous["summary"])
         self.assertNotEqual(measured["max"], previous["max"])
+
+    def test_measure_applies_the_offset(self):
+        measured, errors = runs.measure(
+            self.data, self.predicted, self.chosen, offset=0.2
+        )
+
+        np.testing.assert_allclose(self._shown(errors), 2.2, rtol=1e-6)
+        summary, maxima = self._expected(evaluate.PREVIOUS, 0.2)
+        self.assertEqual(measured["summary"], summary)
+        self.assertEqual(measured["max"], maxima)
 
 
 if __name__ == "__main__":

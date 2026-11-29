@@ -3,13 +3,19 @@
 """Measures predicted intensities against the observed ones.
 
 Every measure uses the displayed intensity, which is the regression value
-passed through the hurdle: a station whose felt probability reaches the
-threshold shows at least the felt floor, and any other at most the unfelt
-ceiling. Counts of rows are not weighted; counts of predictions and the
-contingency table are weighted, so that sampled unfelt rows stand for the
-rows they replace. A measure without any row to measure is None.
+plus an offset, passed through the hurdle: a station whose felt probability,
+with its logit raised in step with the offset, reaches the threshold shows
+at least the felt floor, and any other at most the unfelt ceiling. Counts of
+rows are not weighted; counts of predictions and the contingency table are
+weighted, so that sampled unfelt rows stand for the rows they replace. A
+measure without any row to measure is None.
+
+The hurdle values are chosen from the predictions of the years before the
+test: the threshold by sweep_thresholds and choose_threshold, and the logit
+per intensity by logit_slopes and choose_logit_slope.
 """
 
+from collections.abc import Sequence
 import dataclasses
 import math
 
@@ -18,6 +24,20 @@ import numpy.typing as npt
 
 CLASS_EDGES = (0.5, 1.5, 2.5, 3.5, 4.5, 5.0, 5.5, 6.0, 6.5)
 CALIBRATION_BINS = 10
+# The felt probabilities swept for the threshold.
+THRESHOLDS = (0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50)
+# The epicentral distances in kilometers between the bins over which the
+# frequency bias of a threshold should stay near 1.
+DISTANCE_EDGES = (50.0, 100.0, 200.0, 300.0)
+# How far below the largest ETS a threshold may fall to be chosen.
+ETS_TOLERANCE = 0.005
+# The felt probabilities between the bins whose logit slopes are measured.
+SLOPE_EDGES = (0.25, 0.30, 0.35, 0.40, 0.45, 0.50)
+# The step in intensity over which a logit slope is measured, from 0.5.
+SLOPE_STEP = 0.1
+# The depths in kilometers and the magnitudes between the bins of breakdown.
+DEPTH_EDGES = (60.0, 150.0, 300.0)
+MAGNITUDE_EDGES = (5.0, 6.0, 7.0)
 
 _FELT = 0.5
 _WEAK = 2.5
@@ -36,11 +56,14 @@ class HurdleValues:
             felt.
         felt_floor: The lowest intensity shown at a felt station.
         unfelt_ceiling: The highest intensity shown at any other station.
+        logit_per_intensity: How much the logit of the felt probability
+            rises for each unit of offset.
     """
 
     felt_probability: float = 0.35
     felt_floor: float = 0.5
     unfelt_ceiling: float = 0.49
+    logit_per_intensity: float = 1.5
 
 
 PREVIOUS = HurdleValues()
@@ -67,10 +90,55 @@ class CalibrationBin:
     felt: float | None
 
 
+@dataclasses.dataclass(frozen=True)
+class ThresholdScore:
+    """How well one threshold of the felt probability tells felt rows.
+
+    Attributes:
+        threshold: The felt probability from which a row is predicted felt.
+        ets: The ETS of the weighted table of felt against predicted rows.
+        frequency_bias: The weight of the predicted rows over that of the
+            felt rows.
+        frequency_bias_by_distance: The frequency bias in each bin of
+            DISTANCE_EDGES, None in a bin without felt rows.
+    """
+
+    threshold: float
+    ets: float
+    frequency_bias: float
+    frequency_bias_by_distance: tuple[float | None, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class SlopeBin:
+    """The rows whose felt probability falls in [low, high).
+
+    Attributes:
+        low: The lowest probability in the bin.
+        high: The probability above the bin.
+        weight: The total weight of the rows.
+        felt: The weighted share of rows observed at 0.5 or more, None
+            without rows.
+        above: The weighted share of rows observed at 0.5 + SLOPE_STEP or
+            more, None without rows.
+        slope: How much the logit of the share falls over SLOPE_STEP, per
+            unit of intensity; None unless both shares are between 0 and 1.
+    """
+
+    low: float
+    high: float
+    weight: float
+    felt: float | None
+    above: float | None
+    slope: float | None
+
+
 def display(
     probability: npt.NDArray[np.float64],
     regression: npt.NDArray[np.float64],
     values: HurdleValues,
+    *,
+    offset: float = 0.0,
 ) -> npt.NDArray[np.float64]:
     """Returns the displayed intensity of each row.
 
@@ -78,11 +146,22 @@ def display(
         probability: The felt probability of each row.
         regression: The regression value of each row.
         values: The hurdle values.
+        offset: The intensity added to every regression value; the logit of
+            the felt probability rises by values.logit_per_intensity times
+            it.
     """
+    if offset == 0.0:
+        # Comparing the probability itself keeps a zero offset exact, free of
+        # any rounding of the logit.
+        felt = probability >= values.felt_probability
+    else:
+        raised = _logit(probability) + values.logit_per_intensity * offset
+        felt = raised >= _logit(np.asarray(values.felt_probability))
+    value = regression + offset
     shown: npt.NDArray[np.float64] = np.where(
-        probability >= values.felt_probability,
-        np.maximum(regression, values.felt_floor),
-        np.minimum(regression, values.unfelt_ceiling),
+        felt,
+        np.maximum(value, values.felt_floor),
+        np.minimum(value, values.unfelt_ceiling),
     )
     return shown
 
@@ -95,6 +174,8 @@ def summarize(
     probability: npt.NDArray[np.float64],
     regression: npt.NDArray[np.float64],
     values: HurdleValues = PREVIOUS,
+    *,
+    offset: float = 0.0,
 ) -> Measures:
     """Measures the displayed intensity of some rows.
 
@@ -107,6 +188,8 @@ def summarize(
         probability: The felt probability of each row.
         regression: The regression value of each row.
         values: The hurdle values.
+        offset: The intensity added to every regression value, as display
+            takes it.
 
     Returns:
         The measures by name. The errors are displayed minus observed, over
@@ -123,7 +206,7 @@ def summarize(
         or more, and calibration_total is the weighted sum of the
         probabilities over the weighted number of felt rows.
     """
-    shown = display(probability, regression, values)
+    shown = display(probability, regression, values, offset=offset)
     known = felt & ~np.isnan(observed)
     error = shown - observed
     weights = weight.astype(np.float64)
@@ -291,6 +374,203 @@ def bootstrap_rmse_difference(
     return rmse_a - rmse_b, float(low), float(high)
 
 
+def sweep_thresholds(
+    felt: npt.NDArray[np.bool_],
+    weight: npt.NDArray[np.float32],
+    probability: npt.NDArray[np.float64],
+    epi: npt.NDArray[np.float64],
+    thresholds: Sequence[float] = THRESHOLDS,
+) -> list[ThresholdScore]:
+    """Scores each threshold of the felt probability.
+
+    Args:
+        felt: Whether each station recorded the quake.
+        weight: The weight of each row.
+        probability: The felt probability of each row.
+        epi: The epicentral distance of each row in kilometers.
+        thresholds: The thresholds to score.
+
+    Returns:
+        The score of each threshold, in the order given.
+
+    Raises:
+        ValueError: A distance is NaN, no row is felt, or a threshold leaves
+            the ETS undefined.
+    """
+    if np.isnan(epi).any():
+        raise ValueError("an epicentral distance is NaN")
+    weights = weight.astype(np.float64)
+    felt_weight = float(weights[felt].sum())
+    if felt_weight == 0:
+        raise ValueError("there are no felt rows to score thresholds on")
+    distance = np.digitize(epi, DISTANCE_EDGES)
+    bins = len(DISTANCE_EDGES) + 1
+    felt_by_distance = np.bincount(distance, weights * felt, bins)
+    scores = []
+    for threshold in thresholds:
+        predicted = probability >= threshold
+        ets = _contingency(felt, predicted, weights)["ets"]
+        if ets is None:
+            raise ValueError(f"the threshold {threshold} has no ETS")
+        predicted_by_distance = np.bincount(distance, weights * predicted, bins)
+        scores.append(
+            ThresholdScore(
+                threshold=threshold,
+                ets=ets,
+                frequency_bias=float(weights[predicted].sum()) / felt_weight,
+                frequency_bias_by_distance=tuple(
+                    _ratio(float(predicted_weight), float(felt_weight_of_bin))
+                    for predicted_weight, felt_weight_of_bin in zip(
+                        predicted_by_distance, felt_by_distance
+                    )
+                ),
+            )
+        )
+    return scores
+
+
+def choose_threshold(
+    scores: Sequence[ThresholdScore], tolerance: float = ETS_TOLERANCE
+) -> float:
+    """Chooses the threshold whose frequency bias depends least on distance.
+
+    Among the thresholds whose ETS is within tolerance of the largest, the
+    one whose largest |frequency bias - 1| over the distance bins is the
+    smallest is chosen; of equal ones, that of the larger ETS.
+
+    Args:
+        scores: The scores from sweep_thresholds.
+        tolerance: How far below the largest ETS a threshold may fall.
+
+    Returns:
+        The chosen threshold.
+
+    Raises:
+        ValueError: There are no scores.
+    """
+    if not scores:
+        raise ValueError("there are no thresholds to choose from")
+    best = max(score.ets for score in scores)
+    near = [score for score in scores if score.ets >= best - tolerance]
+    chosen = min(near, key=lambda score: (_imbalance(score), -score.ets))
+    return chosen.threshold
+
+
+def logit_slopes(
+    felt: npt.NDArray[np.bool_],
+    observed: npt.NDArray[np.float32],
+    weight: npt.NDArray[np.float32],
+    probability: npt.NDArray[np.float64],
+) -> list[SlopeBin]:
+    """Measures how the logit of the felt share falls with the intensity.
+
+    A felt row without an instrumental intensity is left out, and an unfelt
+    row counts as observed below 0.5.
+
+    Args:
+        felt: Whether each station recorded the quake.
+        observed: The instrumental intensity of each row, NaN when it is not
+            known.
+        weight: The weight of each row.
+        probability: The felt probability of each row.
+
+    Returns:
+        One bin between each two neighbors of SLOPE_EDGES.
+    """
+    kept = ~felt | ~np.isnan(observed)
+    weights = np.where(kept, weight.astype(np.float64), 0.0)
+    reached = felt & (observed >= _FELT)
+    above = felt & (observed >= _FELT + SLOPE_STEP)
+    bins = len(SLOPE_EDGES) - 1
+    index = np.digitize(probability, SLOPE_EDGES) - 1
+    inside = (index >= 0) & (index < bins)
+    totals = np.bincount(index[inside], weights[inside], bins)
+    reached_totals = np.bincount(
+        index[inside], (weights * reached)[inside], bins
+    )
+    above_totals = np.bincount(index[inside], (weights * above)[inside], bins)
+    slope_bins = []
+    for at in range(bins):
+        felt_share = _ratio(float(reached_totals[at]), float(totals[at]))
+        above_share = _ratio(float(above_totals[at]), float(totals[at]))
+        slope_bins.append(
+            SlopeBin(
+                low=SLOPE_EDGES[at],
+                high=SLOPE_EDGES[at + 1],
+                weight=float(totals[at]),
+                felt=felt_share,
+                above=above_share,
+                slope=_slope(felt_share, above_share),
+            )
+        )
+    return slope_bins
+
+
+def choose_logit_slope(bins: Sequence[SlopeBin]) -> float:
+    """Returns the smallest logit slope, rounded to one decimal.
+
+    Args:
+        bins: The bins from logit_slopes.
+
+    Raises:
+        ValueError: No bin has a slope.
+    """
+    slopes = [
+        slope_bin.slope for slope_bin in bins if slope_bin.slope is not None
+    ]
+    if not slopes:
+        raise ValueError("no probability bin has a logit slope")
+    return round(min(slopes), 1)
+
+
+def breakdown(
+    felt: npt.NDArray[np.bool_],
+    observed: npt.NDArray[np.float32],
+    shown: npt.NDArray[np.float64],
+    key: npt.NDArray[np.float64],
+    edges: Sequence[float],
+) -> list[dict[str, float | int | None]]:
+    """Measures the felt rows with an instrumental intensity by a key.
+
+    Args:
+        felt: Whether each station recorded the quake.
+        observed: The instrumental intensity of each row, NaN when it is not
+            known.
+        shown: The displayed intensity of each row.
+        key: The value of each row that places it in a bin.
+        edges: The values between the bins, in increasing order.
+
+    Returns:
+        For each bin from below the first edge to the last edge and above,
+        its bounds (low, high, None where open; a bin holds its low bound
+        but not its high one), the felt rows with an instrumental intensity
+        (rows), and the bias and the RMSE of their displayed minus observed
+        intensity.
+
+    Raises:
+        ValueError: A key is NaN.
+    """
+    if np.isnan(key).any():
+        raise ValueError("a key of breakdown is NaN")
+    known = felt & ~np.isnan(observed)
+    index = np.digitize(key, edges)
+    error = shown - observed
+    bounds = [None, *edges, None]
+    parts: list[dict[str, float | int | None]] = []
+    for at in range(len(edges) + 1):
+        chosen = known & (index == at)
+        parts.append(
+            {
+                "low": bounds[at],
+                "high": bounds[at + 1],
+                "rows": int(chosen.sum()),
+                "bias": _mean(error[chosen]),
+                "rmse": _rmse(error[chosen]),
+            }
+        )
+    return parts
+
+
 def _classes(values: npt.NDArray[np.floating]) -> npt.NDArray[np.intp]:
     """Returns the JMA class of each intensity, 0 below 0.5."""
     classes: npt.NDArray[np.intp] = np.digitize(values, CLASS_EDGES)
@@ -313,6 +593,47 @@ def _contingency(
         "pod": _ratio(hits, hits + misses),
         "far": _ratio(false_alarms, hits + false_alarms),
     }
+
+
+def _imbalance(score: ThresholdScore) -> float:
+    """Returns the largest |frequency bias - 1| over the distance bins.
+
+    A score without any bin of felt rows is infinitely imbalanced.
+    """
+    return max(
+        (
+            abs(bias - 1)
+            for bias in score.frequency_bias_by_distance
+            if bias is not None
+        ),
+        default=math.inf,
+    )
+
+
+def _slope(felt: float | None, above: float | None) -> float | None:
+    """Returns how much the logit falls from felt to above per intensity.
+
+    None unless both shares lie between 0 and 1, where the logit is finite.
+    """
+    if felt is None or above is None:
+        return None
+    if not 0 < felt < 1 or not 0 < above < 1:
+        return None
+    return (_scalar_logit(felt) - _scalar_logit(above)) / SLOPE_STEP
+
+
+def _logit(probability: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Returns the logit of each probability, infinite at 0 and 1."""
+    with np.errstate(divide="ignore"):
+        logit: npt.NDArray[np.float64] = (
+            np.log(probability) - np.log1p(-probability)
+        )
+    return logit
+
+
+def _scalar_logit(probability: float) -> float:
+    """Returns the logit of a probability between 0 and 1, as _logit."""
+    return math.log(probability) - math.log1p(-probability)
 
 
 def _mean(values: npt.NDArray[np.floating]) -> float | None:
