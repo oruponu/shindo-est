@@ -105,6 +105,61 @@ class TrainerTest(_Split):
         )
 
 
+class DistancesTest(_Split):
+
+    def test_distances_are_the_epi_feature_of_the_rows(self):
+        rows = np.flatnonzero(self.split.test)[::7]
+        values, names = selection.feature_matrix(
+            self.data,
+            self.data.row_quake[rows],
+            self.data.row_station[rows],
+            self.table,
+            "jshis",
+            features.read_slabs(),
+            threads=2,
+        )
+
+        epi = runs.distances(self.data, self.table, "jshis", rows, threads=2)
+
+        self.assertEqual(epi.dtype, np.float64)
+        np.testing.assert_array_equal(epi, values[:, names.index("epi")])
+
+
+class MarkdownTableTest(unittest.TestCase):
+
+    def test_markdown_table(self):
+        lines = runs.markdown_table(
+            ("Name", "Value", "Count", "Flag"),
+            [("a", 0.12345, 3, True), ("b", None, 0, False)],
+        )
+
+        self.assertEqual(
+            lines,
+            [
+                "| Name | Value | Count | Flag |",
+                "|---|---|---|---|",
+                "| a | 0.123 | 3 | True |",
+                "| b | - | 0 | False |",
+                "",
+            ],
+        )
+
+
+class RevisionTest(unittest.TestCase):
+
+    def test_revision_counts_untracked_files(self):
+        def git(*arguments):
+            return "abc\n" if arguments[0] == "rev-parse" else "?? new.py\n"
+
+        with mock.patch.object(runs, "_git", side_effect=git) as called:
+            self.assertEqual(runs.revision(), ("abc", True))
+
+        self.assertIn(
+            mock.call("status", "--porcelain", "--untracked-files=normal"),
+            called.call_args_list,
+        )
+
+
 class CompleteTest(unittest.TestCase):
 
     def setUp(self):

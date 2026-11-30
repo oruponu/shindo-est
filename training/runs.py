@@ -7,10 +7,11 @@ predictions of the test rows and of every candidate station of the test
 quakes, and the record. The record is written last and holds the inputs, so
 that complete tells a finished training from a stopped or outdated one. load
 reads the predictions back and checks that they are of the split, and
-measure turns them into the measures of training.evaluate.
+measure turns them into the measures of training.evaluate. distances and
+markdown_table serve the reports of training.tuning and training.final.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 import dataclasses
 import json
 import logging
@@ -239,11 +240,14 @@ class Trainer:
 def revision() -> tuple[str, bool]:
     """Returns the commit of the repository and whether it has changes.
 
+    Untracked files count as changes whatever git is set to show.
+
     Raises:
         subprocess.CalledProcessError: git cannot tell the commit.
     """
     head = _git("rev-parse", "HEAD").strip()
-    return head, bool(_git("status", "--porcelain").strip())
+    status = _git("status", "--porcelain", "--untracked-files=normal")
+    return head, bool(status.strip())
 
 
 def complete(directory: pathlib.Path, inputs: Mapping[str, object]) -> bool:
@@ -409,6 +413,78 @@ def difference(errors: Errors, first_errors: Errors) -> dict[str, float] | None:
         row_quake, error, first_errors[1]
     )
     return dict(zip(INTERVAL, interval))
+
+
+def distances(
+    data: dataset.Dataset,
+    table: selection.ArvTable,
+    case: str,
+    rows: npt.NDArray[np.intp],
+    *,
+    threads: int,
+) -> npt.NDArray[np.float64]:
+    """Returns the epicentral distance of some rows in kilometers.
+
+    Args:
+        data: The dataset.
+        table: The ARV table.
+        case: One of selection.CASES, whose features give the distance.
+        rows: The index of each row in the dataset.
+        threads: The number of threads computing features.
+
+    Returns:
+        The epi feature of each row, in the order of rows.
+
+    Raises:
+        ValueError: The station of a row has no ARV for the case.
+        features.StaleExtensionError: The installed extension is out of
+            date.
+    """
+    values, names = selection.feature_matrix(
+        data,
+        data.row_quake[rows],
+        data.row_station[rows],
+        table,
+        case,
+        features.read_slabs(),
+        threads=threads,
+    )
+    return values[:, names.index("epi")].astype(np.float64)
+
+
+def markdown_table(
+    header: Sequence[str], body: Sequence[Sequence[object]]
+) -> list[str]:
+    """Returns the lines of a Markdown table and a blank line after it.
+
+    Args:
+        header: The label of each column.
+        body: The rows, each with one cell for each column. A cell shows
+            None as "-", a float to three decimals, and anything else as
+            str gives it.
+
+    Returns:
+        The header, the rule under it, each row, and an empty line.
+    """
+    rule = "---|" * len(header)
+    lines = [_row(header), f"|{rule}"]
+    for row in body:
+        lines.append(_row([_cell(value) for value in row]))
+    return [*lines, ""]
+
+
+def _row(cells: Sequence[str]) -> str:
+    """Returns one row of a Markdown table."""
+    joined = " | ".join(cells)
+    return f"| {joined} |"
+
+
+def _cell(value: object) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value)
 
 
 def _git(*arguments: str) -> str:

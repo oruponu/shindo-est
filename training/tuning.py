@@ -284,7 +284,9 @@ def report(
         name: _record(directory, name, slab_digests, train_digest)
         for name, directory in directories.items()
     }
-    epi = _distances(data, table, year.test, threads)
+    epi = runs.distances(
+        data, table, CASE, np.flatnonzero(year.test), threads=threads
+    )
     groups = runs.groups(data)
     variants: _Json = {}
     errors: dict[str, dict[str, runs.Errors]] = {}
@@ -358,26 +360,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         _logger.error("%s", error)
         return 1
     return 0
-
-
-def _distances(
-    data: dataset.Dataset,
-    table: selection.ArvTable,
-    test: npt.NDArray[np.bool_],
-    threads: int,
-) -> npt.NDArray[np.float64]:
-    """Returns the epicentral distance of each test row in kilometers."""
-    test_rows = np.flatnonzero(test)
-    values, names = selection.feature_matrix(
-        data,
-        data.row_quake[test_rows],
-        data.row_station[test_rows],
-        table,
-        CASE,
-        features.read_slabs(),
-        threads=threads,
-    )
-    return values[:, names.index("epi")].astype(np.float64)
 
 
 def _record(
@@ -563,7 +545,7 @@ def _markdown(results: _Json) -> str:
 
 def _settings_table(variants: _Json) -> list[str]:
     """Returns the commit, settings, trees, and times of each variant."""
-    return _table(
+    return runs.markdown_table(
         (
             "Variant",
             "Commit",
@@ -604,7 +586,8 @@ def _measures_table(variants: _Json, group: str) -> list[str]:
     for name, variant in variants.items():
         measured = variant["groups"][group]
         body.append((name, *(measured[part][key] for part, key in _COLUMNS)))
-    return _table(("Variant", *(key for _, key in _COLUMNS)), body)
+    header = ("Variant", *(key for _, key in _COLUMNS))
+    return runs.markdown_table(header, body)
 
 
 def _differences_table(differences: _Json) -> list[str]:
@@ -617,7 +600,7 @@ def _differences_table(differences: _Json) -> list[str]:
                 None if rmse is None else rmse[key] for key in runs.INTERVAL
             ]
             body.append((name, group, *interval, compared["ets"]))
-    return _table(
+    return runs.markdown_table(
         (
             "Comparison",
             "Stations",
@@ -632,7 +615,7 @@ def _differences_table(differences: _Json) -> list[str]:
 
 def _hurdle_tables(variants: _Json) -> list[str]:
     """Returns the hurdle values, sweeps, and logit slopes as tables."""
-    lines = _table(
+    lines = runs.markdown_table(
         ("Variant", "Threshold", "Logit slope"),
         [
             (
@@ -646,7 +629,7 @@ def _hurdle_tables(variants: _Json) -> list[str]:
     distances = _distance_labels()
     for name, variant in variants.items():
         lines += [f"### Threshold sweep of {name}", ""]
-        lines += _table(
+        lines += runs.markdown_table(
             ("Threshold", "ETS", "FB", *(f"FB {label}" for label in distances)),
             [
                 (
@@ -659,7 +642,7 @@ def _hurdle_tables(variants: _Json) -> list[str]:
             ],
         )
         lines += [f"### Logit slopes of {name}", ""]
-        lines += _table(
+        lines += runs.markdown_table(
             _SLOPE_COLUMNS,
             [
                 tuple(part[key] for key in _SLOPE_COLUMNS)
@@ -667,23 +650,6 @@ def _hurdle_tables(variants: _Json) -> list[str]:
             ],
         )
     return lines
-
-
-def _table(
-    header: Sequence[str], body: Sequence[Sequence[object]]
-) -> list[str]:
-    """Returns the lines of a Markdown table and a blank line after it."""
-    rule = "---|" * len(header)
-    lines = [_row(header), f"|{rule}"]
-    for row in body:
-        lines.append(_row([_cell(value) for value in row]))
-    return [*lines, ""]
-
-
-def _row(cells: Sequence[str]) -> str:
-    """Returns one row of a Markdown table."""
-    joined = " | ".join(cells)
-    return f"| {joined} |"
 
 
 def _distance_labels() -> list[str]:
@@ -694,14 +660,6 @@ def _distance_labels() -> list[str]:
         *(f"{low}-{high} km" for low, high in zip(edges, edges[1:])),
         f">= {edges[-1]} km",
     ]
-
-
-def _cell(value: object) -> str:
-    if value is None:
-        return "-"
-    if isinstance(value, float):
-        return f"{value:.3f}"
-    return str(value)
 
 
 if __name__ == "__main__":

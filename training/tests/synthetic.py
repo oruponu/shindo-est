@@ -15,12 +15,16 @@ NUMBERS = tuple(str(number) for number in range(7654321, 7654340))
 _ONE_ARV = "7654323"
 
 
-def grid_dataset() -> dataset.Dataset:
-    """Returns quakes from 2004 to 2020 recorded on a grid of stations.
+def grid_dataset(last_year: int = 2020) -> dataset.Dataset:
+    """Returns quakes from 2004 to last_year recorded on a grid of stations.
 
     The stations, numbered NUMBERS, stand 20 minutes of arc apart, five to a
     row, so that the small quakes leave far stations unfelt and some of those
     are sampled out.
+
+    Args:
+        last_year: The last year with quakes, included. A later one adds
+            quakes without changing those of the earlier years.
     """
     period = bulletin.Period(datetime.datetime(1990, 1, 1), None)
     stations = [
@@ -35,7 +39,7 @@ def grid_dataset() -> dataset.Dataset:
     ]
     rng = np.random.default_rng(3)
     quakes = []
-    for year in range(2004, 2021):
+    for year in range(2004, last_year + 1):
         for month in range(1, 13):
             latitude = 35 + rng.uniform(0, 1.2)
             longitude = 139 + rng.uniform(0, 1.4)
