@@ -4,7 +4,7 @@ shindo-est predicts the JMA instrumental seismic intensity at given sites from a
 
 > **Status:** This is an experimental project under active development. The API, the model format, and the estimated intensities may change at any time.
 
-> **Notice:** shindo-est is for research and visualization only. Its output is not official information, it is not an earthquake prediction, and it must not be used for forecasting or warning services that require a license under the Japanese Meteorological Service Act.
+> **Notice:** shindo-est is intended for research and visualization only. Its outputs are estimates, not official earthquake information or earthquake predictions. It is not intended for ground-motion forecasting services or other safety-critical applications. Users must comply with applicable laws and regulations, including Japan's Meteorological Service Act. Under Article 17 of the Act, providing forecasting services for earthquake ground motion requires a license from the Director-General of the Japan Meteorological Agency (JMA).
 
 ## Model files
 
