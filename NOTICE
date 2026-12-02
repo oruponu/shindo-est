@@ -9,3 +9,21 @@ Slab2 (data/slab2/)
   U.S. Geological Survey data release, https://doi.org/10.5066/F7PV6JNV
   Credit: U.S. Geological Survey. The data are in the U.S. public domain.
   The files were converted and cropped; see data/slab2/SOURCE.md.
+
+The model card (docs/model-card.md) reports statistics and evaluation
+results derived from the following data sources. The source data are not
+included in this repository.
+
+JMA seismic intensity bulletin and station list (docs/model-card.md)
+  The dataset statistics and evaluation results in the model card were
+  obtained using these data.
+  Source: Japan Meteorological Agency website
+  (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html), edited.
+
+Cabinet Office seismic intensity increments (docs/model-card.md)
+  The dataset statistics in the model card are based on stations with ARV
+  values derived from these data, and the evaluation results are based on a
+  model trained using those ARV values.
+  Source: Cabinet Office's study group on the model of earthquakes directly
+  beneath the Tokyo metropolitan area
+  (https://www.geospatial.jp/ckan/dataset/1312), edited.

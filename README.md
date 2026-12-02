@@ -16,7 +16,7 @@ To pack a model file from a manifest, two models in LightGBM's text format, and 
 cargo run --release -p shindo-est-cli -- pack manifest.txt classifier.txt regressor.txt kuril.csv izu_bonin.csv model.bin
 ```
 
-No trained model is published yet. [tests/fixtures/bundle](tests/fixtures/bundle) has a small synthetic one.
+No trained model has been published yet. [tests/fixtures/bundle](tests/fixtures/bundle) contains a small synthetic model. [docs/model-card.md](docs/model-card.md) describes the model that the `training` package builds, including its evaluation results and limitations.
 
 ## Command line
 
@@ -146,7 +146,7 @@ print(features.shape, slab_top.round(1))
 
 ## Training
 
-The `training` package builds training data from the JMA seismic intensity bulletin and compares LightGBM models that use the ARV derived from the Cabinet Office's seismic intensity increments, the ARV provided by J-SHIS, or no ARV as a baseline. It computes the features with the `shindo_est` module. Users obtain the source files themselves; they are not included in the repository. [training/README.md](training/README.md) describes the requirements, the sources and their terms, and the commands.
+The `training` package builds training data from the JMA seismic intensity bulletin and compares LightGBM models that use the ARV derived from the Cabinet Office's seismic intensity increments, the ARV provided by J-SHIS, or no ARV as a baseline. It then compares variants of the training settings, evaluates the selected settings once on earthquakes from 2020 to 2024, and trains the model described in [docs/model-card.md](docs/model-card.md). It computes the features using the `shindo_est` module. Users obtain the source files themselves; they are not included in the repository. [training/README.md](training/README.md) describes the requirements, the sources and their terms, and the commands.
 
 ## License
 

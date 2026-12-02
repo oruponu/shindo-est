@@ -3,14 +3,22 @@
 The `training` package builds training data from public sources and compares
 three ARV cases: the ARV derived from the Cabinet Office's seismic intensity
 increments (`cabinet_office`), the ARV provided by J-SHIS (`jshis`), and no
-ARV (`none`, as a baseline). It saves the LightGBM models it trains for the
-comparison, but does not produce a shindo-est model file yet.
+ARV (`none`, as a baseline). It then compares variants of the training
+settings, evaluates the selected settings once, and trains the model that
+`shindo-est pack` turns into a model file.
+[docs/model-card.md](../docs/model-card.md) describes that model.
 
 For each split, all three cases use the same rows: earthquakes from 2004 to
 2019 at stations with an ARV from both sources. About 20% of the stations
 are held out from training, allowing separate evaluation on training and
 held-out stations. The dataset also includes earthquakes from 2020 to 2024,
 which are excluded from the comparison and reserved for a final evaluation.
+
+The later stages use only the Cabinet Office's ARV and include all stations
+for which it is available. They exclude the suspicious unfelt rows of
+earthquakes shallower than 150 km: an unfelt row is suspicious when another
+station within 20 km recorded an instrumental intensity of 2.5 or more,
+which suggests that the unfelt station may have been out of operation.
 
 ## Requirements
 
@@ -34,9 +42,9 @@ training/.venv/bin/python -m pip install ./crates/shindo-est-py
 ```
 
 The extension is built from the repository when it is installed. Install it
-again after changing the core or `crates/shindo-est-py`. Before training,
-`compare_arv run` checks the features that the installed extension computes
-against `tests/fixtures/bundle/expected.csv`, and raises
+again after changing the core or `crates/shindo-est-py`. Before computing
+features, the commands check the features that the installed extension
+computes against `tests/fixtures/bundle/expected.csv`, and raise
 `StaleExtensionError` if they differ.
 
 To run the tests:
@@ -55,11 +63,12 @@ under `training/data/`, which git ignores.
   to another format.
 - Do not distribute `arv.csv` or `dataset.npz`. They hold values taken from
   the sources for each station.
-- The models are trained on the dataset, and those using ARV may contain
-  split thresholds derived from ARV values. The predictions are probabilities
-  and intensities computed by the models, and `results.md` and `results.json`
-  hold aggregate measures. Both ARV sources allow distributing processed
-  products under their respective terms, including attribution requirements.
+- The models, including those packed in a model file, are trained on the
+  dataset, and those using ARV may contain split thresholds derived from
+  ARV values. The predictions are probabilities and intensities computed by
+  the models, and `results.md` and `results.json` hold aggregate measures.
+  Both ARV sources allow distributing processed products under their
+  respective terms, including attribution requirements.
   `dataset-summary.json` holds counts taken only from the JMA files, some of
   them for each station. Check that these files comply with the terms before
   publishing them.
@@ -175,3 +184,84 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    ```sh
    training/.venv/bin/python -m training.compare_arv report --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/compare-arv
    ```
+
+6. Train a model for each variant of the training settings on the `year`
+   split. Without `--variant`, `run` trains the five default variants in turn:
+   `baseline`, `guard` (the classifier's leaf outputs capped), `guard-long`
+   (up to 10,000 trees), `guard-weighted` (the regressor's rows weighted by
+   their intensity class), and `guard-long-weighted`. Each took 3 to 6 min
+   and used 1.9 GB of memory, about 23 min in total. A stopped run resumes
+   as in step 4.
+
+   ```sh
+   training/.venv/bin/python -m training.tuning run --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/tuning
+   ```
+
+   Use `--variant` to train only the named variants, which can include the
+   other variants defined in `VARIANTS` in `training/tuning.py`:
+
+   ```sh
+   training/.venv/bin/python -m training.tuning run --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/tuning --variant guard
+   ```
+
+7. Evaluate the variants, select a hurdle threshold and a logit slope per
+   unit of intensity (`logit_per_intensity`) for each, and write `results.md`
+   and `results.json` in the same directory (about 2 s). The settings chosen
+   from these results, with their hurdle values, are the constants
+   `SETTINGS` and `HURDLE` in `training/final.py`.
+
+   ```sh
+   training/.venv/bin/python -m training.tuning report --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/tuning
+   ```
+
+8. Evaluate the selected settings once on the earthquakes from 2020 to 2024,
+   after training on those from 2004 to 2019 (about 6 min, 1.9 GB of
+   memory). The command writes `results.md` and `results.json` in
+   `training/data/final/evaluation/` and prints `results.md`.
+
+   ```sh
+   training/.venv/bin/python -m training.final evaluate --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
+   ```
+
+   The earthquakes from 2020 to 2024 are used for evaluation only once.
+   `evaluate` records its inputs: the files, the version of `shindo_est`,
+   the commit, `SETTINGS`, and `HURDLE`. With the same inputs, it resumes a
+   stopped evaluation or prints the results again. If the inputs differ or
+   the working tree has changes, including untracked files, it stops
+   without writing anything. To run the evaluation again, delete
+   `training/data/final/evaluation/`.
+
+9. Train the final model, the one to distribute, on all eligible rows from
+   2004 to 2024, including those at held-out stations (about 8 min, 2.6 GB
+   of memory). Early stopping on 10% of the earthquakes, with a cap of 3,000
+   rounds, determines the number of trees. The models are then retrained on
+   all eligible rows with 10% more trees. `build` needs a clean working tree
+   and a finished evaluation from the same inputs, except for the commit.
+   It writes `classifier.txt`, `regressor.txt`, `manifest.txt`, and
+   `build.json` in `training/data/final/model/` and prints `build.json`.
+
+   ```sh
+   training/.venv/bin/python -m training.final build --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
+   ```
+
+10. Pack the model file and print its manifest (a few seconds):
+
+    ```sh
+    cargo run --release -p shindo-est-cli -- pack training/data/final/model/manifest.txt training/data/final/model/classifier.txt training/data/final/model/regressor.txt data/slab2/kur.csv data/slab2/izu.csv training/data/final/model/model.bin
+    cargo run --release -p shindo-est-cli -- info training/data/final/model/model.bin
+    ```
+
+11. Check the model file against the LightGBM models on all candidate
+    stations for the earthquakes from 2020 to 2024, about 4.9 million pairs
+    (about 4 min, 1.7 GB of memory). The probabilities and the regression
+    values must agree within 1e-6, and the displayed intensity classes must
+    match. `check` stops if the dataset, the ARV table, or the slab grids
+    differ from those in `build.json`, or if the manifest differs from the
+    one `build` writes. It writes `check.json` in `training/data/final/model/`
+    with the number of pairs, the maximum differences, the size of the model
+    file, and the median time to predict the intensities at the stations in
+    operation. It then prints `check.json`.
+
+    ```sh
+    training/.venv/bin/python -m training.final check --model training/data/final/model/model.bin --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
+    ```
