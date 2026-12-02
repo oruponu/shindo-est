@@ -4,6 +4,7 @@ members = [
     "crates/shindo-est-cli",
     "crates/shindo-est-ffi",
     "crates/shindo-est-py",
+    "crates/shindo-est-wasm",
 ]
 resolver = "3"
 
