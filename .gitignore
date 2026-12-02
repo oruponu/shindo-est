@@ -3,3 +3,6 @@ __pycache__/
 training/.venv/
 crates/shindo-est-py/.venv/
 training/data/
+web/node_modules/
+web/dist/
+web/src/wasm/
