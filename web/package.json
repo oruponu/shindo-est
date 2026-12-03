@@ -17,6 +17,7 @@
     "wasm": "node scripts/build-wasm.js"
   },
   "devDependencies": {
+    "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.11",
     "globals": "^17.15.0",
     "gts": "^7.0.0",

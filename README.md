@@ -144,6 +144,10 @@ print(features.shape, slab_top.round(1))
 
 `features` does not validate its inputs. NaN inputs propagate to the features that depend on them, except that `path_frac` is 0 when any latitude, longitude, or depth is NaN. Convert the features to float32 before passing them to LightGBM, which rounds them to float32 when it compares them in its trees.
 
+## Web page
+
+[web/](web) contains a page that runs the model in the browser using WebAssembly and shows the predicted intensity class of each station on a map, alongside the intensity classes observed in a past quake. It is built and run locally and is not published. [web/README.md](web/README.md) describes how to build it, how to open it, and the files it reads.
+
 ## Training
 
 The `training` package builds training data from the JMA seismic intensity bulletin and compares LightGBM models that use the ARV derived from the Cabinet Office's seismic intensity increments, the ARV provided by J-SHIS, or no ARV as a baseline. It then compares variants of the training settings, evaluates the selected settings once on earthquakes from 2020 to 2024, and trains the model described in [docs/model-card.md](docs/model-card.md). It computes the features using the `shindo_est` module. Users obtain the source files themselves; they are not included in the repository. [training/README.md](training/README.md) describes the requirements, the sources and their terms, and the commands.

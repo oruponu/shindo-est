@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>shindo-est map</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <header class="banner">
+      <h1>shindo-est</h1>
+      <p>
+        For research and visualization only. Not official information, and not
+        an earthquake forecast.
+      </p>
+    </header>
+
+    <div class="layout">
+      <aside class="panel">
+        <section>
+          <h2>Files</h2>
+          <div class="field">
+            <label for="model-file">Model (model.bin)</label>
+            <input
+              id="model-file"
+              data-ref="model-file"
+              type="file"
+              accept=".bin"
+            />
+            <ul class="status" data-ref="model-status"></ul>
+          </div>
+          <div class="field">
+            <label for="arv-file">ARV table (arv.csv)</label>
+            <input
+              id="arv-file"
+              data-ref="arv-file"
+              type="file"
+              accept=".csv"
+            />
+            <ul class="status" data-ref="arv-status"></ul>
+          </div>
+          <div class="field">
+            <label for="station-file">Station list (code_p.dat)</label>
+            <input
+              id="station-file"
+              data-ref="station-file"
+              type="file"
+              accept=".dat"
+            />
+            <ul class="status" data-ref="station-status"></ul>
+          </div>
+          <div class="field">
+            <label for="quake-file">Quakes (JSON, one or more)</label>
+            <input
+              id="quake-file"
+              data-ref="quake-file"
+              type="file"
+              accept=".json"
+              multiple
+            />
+            <ul class="status" data-ref="quake-status"></ul>
+          </div>
+        </section>
+
+        <section>
+          <h2>Quake</h2>
+          <ul class="quakes" data-ref="quake-list">
+            <li class="empty">No quake files read.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Hypocenter</h2>
+          <div class="hypocenter">
+            <label>
+              Latitude
+              <input data-ref="latitude" type="number" step="any" />
+            </label>
+            <label>
+              Longitude
+              <input data-ref="longitude" type="number" step="any" />
+            </label>
+            <label>
+              Depth (km)
+              <input data-ref="depth" type="number" step="any" />
+            </label>
+            <label>
+              Magnitude
+              <input data-ref="magnitude" type="number" step="any" />
+            </label>
+            <label>
+              Offset
+              <select data-ref="offset">
+                <option value="0">0</option>
+                <option value="0.2">0.2</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section>
+          <h2>Prediction</h2>
+          <p data-ref="prediction-status">
+            Read the four files and choose a quake.
+          </p>
+          <p class="error" data-ref="prediction-error" hidden></p>
+          <div class="buttons">
+            <button data-ref="time-runs" type="button" disabled>
+              Time 20 runs
+            </button>
+            <button data-ref="download-csv" type="button" disabled>
+              Download CSV
+            </button>
+          </div>
+          <p data-ref="timing"></p>
+        </section>
+
+        <section>
+          <h2>Comparison</h2>
+          <div class="summary" data-ref="summary">
+            <p>No comparison yet.</p>
+          </div>
+        </section>
+      </aside>
+
+      <main class="content">
+        <div class="maps">
+          <figure class="map-frame">
+            <figcaption>Predicted</figcaption>
+            <div class="map" data-ref="predicted-map"></div>
+          </figure>
+          <figure class="map-frame">
+            <figcaption>Observed</figcaption>
+            <div class="map" data-ref="observed-map"></div>
+            <p class="notice" data-ref="edited-notice" hidden>
+              Hypocenter edited: not a comparison with the observation.
+            </p>
+          </figure>
+        </div>
+        <div class="legend" data-ref="legend"></div>
+        <footer class="sources">
+          <p>
+            Hypocenters, seismic intensities, and stations: Japan Meteorological
+            Agency (edited). ARV: derived from the Cabinet Office's seismic
+            intensity increments. Base map:
+            <a
+              href="https://maps.gsi.go.jp/development/ichiran.html"
+              target="_blank"
+              rel="noopener"
+              >GSI Tiles</a
+            >.
+          </p>
+          <p data-ref="quake-source" hidden></p>
+        </footer>
+      </main>
+    </div>
+  </body>
+</html>

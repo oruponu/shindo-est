@@ -1,0 +1,698 @@
+// Copyright 2026 oruponu
+// SPDX-License-Identifier: MIT
+
+/**
+ * @fileoverview Wires the page: reads the chosen files, predicts with the
+ * model in WebAssembly, and shows the predicted and observed classes.
+ */
+
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+import {Map as MapLibreMap, Popup} from 'maplibre-gl';
+
+import {parseArvTable} from './arv';
+import {Summary, summarize} from './compare';
+import {PredictionColumns, predictionCsv} from './export';
+import {LoadedFile, errorMessage, watchFileInput} from './files';
+import {COLORS, LABELS, STATUS_OK} from './intensity';
+import {
+  PointProperties,
+  createMap,
+  fitPositions,
+  onPointClick,
+  showEpicenter,
+  showPoints,
+  syncMaps,
+  whenLoaded,
+} from './map';
+import {
+  Hypocenter,
+  LATITUDE_LIMIT,
+  LONGITUDE_LIMIT,
+  Quake,
+  isEdited,
+  parseQuake,
+} from './quake';
+import {SiteSet, quakeSites} from './sites';
+import {Station, parseStationList} from './stations';
+import init, {Model} from './wasm/shindo_est';
+
+type Points = GeoJSON.FeatureCollection<GeoJSON.Point, PointProperties>;
+
+/** A prediction for the hypocenter and offset on the page. */
+interface Result {
+  quake: Quake;
+  hypocenter: Hypocenter;
+  offset: number;
+  edited: boolean;
+  sites: SiteSet;
+  columns: PredictionColumns;
+}
+
+const WARM_UP_RUNS = 3;
+const TIMED_RUNS = 20;
+const LOWEST_DRAWN_CLASS = 1;
+const EDITED_NOTICE =
+  'Hypocenter edited: not a comparison with the observation.';
+const STATUS_NAMES = ['ok', 'out of scope', 'invalid input'];
+const EMPTY: Points = {type: 'FeatureCollection', features: []};
+
+/** Returns the element of a type that the page marks with a data-ref. */
+function element<T extends HTMLElement>(ref: string, type: new () => T): T {
+  const found = document.querySelector(`[data-ref="${ref}"]`);
+  if (!(found instanceof type)) {
+    throw new Error(`the page has no ${type.name} marked ${ref}`);
+  }
+  return found;
+}
+
+/** The state of the page and its controls. */
+class Page {
+  private model: Model | null = null;
+  private arv: Map<string, number> | null = null;
+  private stations: Station[] | null = null;
+  private stationsByNumber = new Map<string, Station>();
+  private readonly quakes: Quake[] = [];
+  private quake: Quake | null = null;
+  private result: Result | null = null;
+  private fitPending = false;
+  private popup: Popup | null = null;
+
+  private readonly hypocenterInputs = {
+    latitude: element('latitude', HTMLInputElement),
+    longitude: element('longitude', HTMLInputElement),
+    depth: element('depth', HTMLInputElement),
+    magnitude: element('magnitude', HTMLInputElement),
+  };
+  private readonly offset = element('offset', HTMLSelectElement);
+  private readonly quakeList = element('quake-list', HTMLElement);
+  private readonly predictionStatus = element('prediction-status', HTMLElement);
+  private readonly predictionError = element('prediction-error', HTMLElement);
+  private readonly timing = element('timing', HTMLElement);
+  private readonly timeRunsButton = element('time-runs', HTMLButtonElement);
+  private readonly downloadButton = element('download-csv', HTMLButtonElement);
+  private readonly summary = element('summary', HTMLElement);
+  private readonly editedNotice = element('edited-notice', HTMLElement);
+  private readonly quakeSource = element('quake-source', HTMLElement);
+
+  constructor(
+    private readonly predictedMap: MapLibreMap,
+    private readonly observedMap: MapLibreMap,
+  ) {
+    const fields: Array<[string, (file: File) => Promise<LoadedFile>]> = [
+      ['model', file => this.readModel(file)],
+      ['arv', file => this.readArv(file)],
+      ['station', file => this.readStations(file)],
+      ['quake', file => this.readQuake(file)],
+    ];
+    for (const [field, read] of fields) {
+      watchFileInput(
+        element(`${field}-file`, HTMLInputElement),
+        element(`${field}-status`, HTMLElement),
+        read,
+      );
+    }
+    for (const input of Object.values(this.hypocenterInputs)) {
+      input.addEventListener('input', () => {
+        this.update();
+      });
+    }
+    this.offset.addEventListener('change', () => {
+      this.update();
+    });
+    this.timeRunsButton.addEventListener('click', () => {
+      this.timeRuns();
+    });
+    this.downloadButton.addEventListener('click', () => {
+      this.download();
+    });
+    for (const map of [predictedMap, observedMap]) {
+      onPointClick(map, (number, longitude, latitude) => {
+        this.showStation(map, number, longitude, latitude);
+      });
+    }
+  }
+
+  /** Opens a model file, which replaces the model read before. */
+  private async readModel(file: File): Promise<LoadedFile> {
+    const model = Model.fromBytes(new Uint8Array(await file.arrayBuffer()));
+    return {
+      description: `model ${model.modelId}`,
+      apply: () => {
+        this.model?.free();
+        this.model = model;
+        this.update();
+      },
+      discard: () => {
+        model.free();
+      },
+    };
+  }
+
+  /** Reads an ARV table. */
+  private async readArv(file: File): Promise<LoadedFile> {
+    const arv = parseArvTable(await file.text());
+    return {
+      description: `${quantity(arv.size, 'station')} with an ARV`,
+      apply: () => {
+        this.arv = arv;
+        this.update();
+      },
+    };
+  }
+
+  /** Reads a station list. */
+  private async readStations(file: File): Promise<LoadedFile> {
+    const stations = parseStationList(await file.text());
+    const operating = stations.filter(station => station.inOperation).length;
+    return {
+      description:
+        `${quantity(stations.length, 'station')}, ` +
+        `${count(operating)} in operation now`,
+      apply: () => {
+        this.stations = stations;
+        this.stationsByNumber = new Map(
+          stations.map(station => [station.number, station]),
+        );
+        this.update();
+      },
+    };
+  }
+
+  /**
+   * Reads a quake file, which joins the list or replaces a quake with the
+   * same ID. The first quake read is chosen.
+   */
+  private async readQuake(file: File): Promise<LoadedFile> {
+    const quake = parseQuake(await file.text());
+    return {
+      description: `quake ${quake.id}`,
+      apply: () => {
+        this.addQuake(quake);
+      },
+    };
+  }
+
+  /** Adds a quake to the list, replacing a quake with the same ID. */
+  private addQuake(quake: Quake): void {
+    const index = this.quakes.findIndex(other => other.id === quake.id);
+    if (index === -1) {
+      this.quakes.push(quake);
+    } else {
+      this.quakes[index] = quake;
+    }
+    if (this.quake === null || this.quake.id === quake.id) {
+      this.selectQuake(quake);
+    } else {
+      this.renderQuakeList();
+    }
+  }
+
+  /** Chooses a quake and puts its hypocenter in the fields. */
+  private selectQuake(quake: Quake): void {
+    this.quake = quake;
+    for (const [field, input] of Object.entries(this.hypocenterInputs)) {
+      // hypocenterInputs has exactly the fields of Hypocenter.
+      input.value = String(quake.hypocenter[field as keyof Hypocenter]);
+    }
+    this.fitPending = true;
+    this.renderQuakeList();
+    this.update();
+  }
+
+  /** Lists the quakes read, with the chosen one checked. */
+  private renderQuakeList(): void {
+    if (this.quakes.length === 0) {
+      return;
+    }
+    const items = this.quakes.map(quake => {
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'quake';
+      input.checked = quake === this.quake;
+      input.addEventListener('change', () => {
+        this.selectQuake(quake);
+      });
+      const text = document.createElement('span');
+      text.textContent = quakeTitle(quake);
+      const label = document.createElement('label');
+      label.append(input, text);
+      const item = document.createElement('li');
+      item.append(label);
+      return item;
+    });
+    this.quakeList.replaceChildren(...items);
+  }
+
+  /**
+   * Returns the hypocenter in the fields, or null if one is not a number or
+   * the epicenter is not on the globe.
+   */
+  private readHypocenter(): Hypocenter | null {
+    const inputs = this.hypocenterInputs;
+    const hypocenter: Hypocenter = {
+      latitude: inputs.latitude.valueAsNumber,
+      longitude: inputs.longitude.valueAsNumber,
+      depth: inputs.depth.valueAsNumber,
+      magnitude: inputs.magnitude.valueAsNumber,
+    };
+    const valid =
+      Object.values(hypocenter).every(value => Number.isFinite(value)) &&
+      Math.abs(hypocenter.latitude) <= LATITUDE_LIMIT &&
+      Math.abs(hypocenter.longitude) <= LONGITUDE_LIMIT;
+    return valid ? hypocenter : null;
+  }
+
+  /** Predicts again from the files and fields, and redraws the page. */
+  private update(): void {
+    this.result = null;
+    this.predictionError.hidden = true;
+    const quake = this.quake;
+    const hypocenter = this.readHypocenter();
+    if (
+      this.model === null ||
+      this.arv === null ||
+      this.stations === null ||
+      quake === null
+    ) {
+      this.predictionStatus.textContent =
+        'Read the four files and choose a quake.';
+    } else if (hypocenter === null) {
+      this.predictionStatus.textContent =
+        'Enter the four hypocenter values, with a latitude from ' +
+        `-${LATITUDE_LIMIT} to ${LATITUDE_LIMIT} and a longitude from ` +
+        `-${LONGITUDE_LIMIT} to ${LONGITUDE_LIMIT}.`;
+    } else {
+      const sites = quakeSites(this.stations, this.arv, quake);
+      this.predict(this.model, quake, hypocenter, sites);
+    }
+    this.timing.textContent = '';
+    this.draw(hypocenter);
+  }
+
+  /** Predicts at the sites and keeps the result, or shows why it failed. */
+  private predict(
+    model: Model,
+    quake: Quake,
+    hypocenter: Hypocenter,
+    sites: SiteSet,
+  ): void {
+    const offset = Number(this.offset.value);
+    if (!Number.isFinite(offset)) {
+      this.showFailure(`the offset ${this.offset.value} is not a number`);
+      return;
+    }
+    let columns: PredictionColumns;
+    const start = performance.now();
+    try {
+      columns = predictColumns(model, hypocenter, sites, offset);
+    } catch (error) {
+      this.showFailure(errorMessage(error));
+      return;
+    }
+    const elapsed = performance.now() - start;
+    const edited = isEdited(quake, hypocenter);
+    this.result = {quake, hypocenter, offset, edited, sites, columns};
+    this.predictionStatus.textContent = predictionText(sites, elapsed);
+  }
+
+  /** Shows why there is no prediction. */
+  private showFailure(reason: string): void {
+    this.predictionStatus.textContent = 'No prediction.';
+    this.predictionError.textContent = `Prediction failed: ${reason}`;
+    this.predictionError.hidden = false;
+  }
+
+  /** Draws the points, the epicenter, the summary, and the source. */
+  draw(hypocenter: Hypocenter | null = this.readHypocenter()): void {
+    this.popup?.remove();
+    const quake = this.quake;
+    const result = this.result;
+    const observed = quake === null ? EMPTY : this.observedPoints(quake);
+    showPoints(this.observedMap, observed);
+    showPoints(
+      this.predictedMap,
+      result === null ? EMPTY : predictedPoints(result),
+    );
+    for (const map of [this.predictedMap, this.observedMap]) {
+      showEpicenter(map, hypocenter);
+    }
+    if (quake !== null) {
+      this.fitFirstView(quake, observed, hypocenter);
+    }
+    // An edited hypocenter, even one that cannot be predicted, is not the
+    // hypocenter of the observed quake.
+    const edited =
+      quake !== null && (hypocenter === null || isEdited(quake, hypocenter));
+    this.editedNotice.hidden = !edited;
+    this.timeRunsButton.disabled = result === null;
+    this.downloadButton.disabled = result === null;
+    this.showSummary(edited, result);
+    this.quakeSource.hidden = quake === null;
+    this.quakeSource.textContent = quake === null ? '' : quake.source;
+  }
+
+  /**
+   * Fits the view to the observations and the epicenter once after a quake
+   * is chosen. The first view waits for the station list, which places the
+   * observations.
+   */
+  private fitFirstView(
+    quake: Quake,
+    observed: Points,
+    hypocenter: Hypocenter | null,
+  ): void {
+    if (!this.fitPending || this.stations === null) {
+      return;
+    }
+    const positions = observed.features.map((feature): [number, number] => {
+      const [longitude, latitude] = feature.geometry.coordinates;
+      return [longitude, latitude];
+    });
+    const epicenter = hypocenter ?? quake.hypocenter;
+    positions.push([epicenter.longitude, epicenter.latitude]);
+    fitPositions(this.predictedMap, positions);
+    this.fitPending = false;
+  }
+
+  /** Shows the comparison, or why there is none. */
+  private showSummary(edited: boolean, result: Result | null): void {
+    if (edited) {
+      this.showSummaryLines([EDITED_NOTICE]);
+    } else if (result === null) {
+      this.showSummaryLines(['No comparison yet.']);
+    } else {
+      const summary = summarize(
+        result.quake,
+        result.sites,
+        result.columns.status,
+        result.columns.intensityClass,
+      );
+      this.showSummaryLines(summaryLines(summary));
+    }
+  }
+
+  /** Returns the observed classes at stations with a position. */
+  private observedPoints(quake: Quake): Points {
+    const features: Points['features'] = [];
+    for (const [number, observedClass] of quake.observations) {
+      const station = this.stationsByNumber.get(number);
+      if (station !== undefined) {
+        features.push(
+          point(station.longitude, station.latitude, number, observedClass),
+        );
+      }
+    }
+    return {type: 'FeatureCollection', features};
+  }
+
+  /** Shows one paragraph per line in the summary. */
+  private showSummaryLines(lines: string[]): void {
+    this.summary.replaceChildren(
+      ...lines.map(line => {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = line;
+        return paragraph;
+      }),
+    );
+  }
+
+  /** Shows what is known about a station in a popup on a map. */
+  private showStation(
+    map: MapLibreMap,
+    number: string,
+    longitude: number,
+    latitude: number,
+  ): void {
+    const name = this.stationsByNumber.get(number)?.name ?? number;
+    this.popup?.remove();
+    this.popup = new Popup({maxWidth: '280px'})
+      .setLngLat([longitude, latitude])
+      .setDOMContent(popupContent(name, this.stationRows(number)))
+      .addTo(map);
+  }
+
+  /** Returns the terms and values that the popup of a station lists. */
+  private stationRows(number: string): Array<[string, string]> {
+    const rows: Array<[string, string]> = [['Number', number]];
+    const result = this.result;
+    const index = result?.sites.stations.findIndex(
+      station => station.number === number,
+    );
+    if (result !== null && index !== undefined && index !== -1) {
+      const columns = result.columns;
+      rows.push(['ARV', String(result.sites.arv[index])]);
+      if (columns.status[index] === STATUS_OK) {
+        rows.push(
+          ['Probability felt', percent(columns.probability[index])],
+          ['Predicted intensity', columns.instrumental[index].toFixed(2)],
+          ['Predicted class', LABELS[columns.intensityClass[index]]],
+        );
+      } else {
+        rows.push(['Prediction', STATUS_NAMES[columns.status[index]]]);
+      }
+    } else {
+      rows.push(['Prediction', 'none']);
+    }
+    const observed = this.quake?.observations.get(number);
+    rows.push([
+      'Observed class',
+      observed === undefined ? 'not listed' : LABELS[observed],
+    ]);
+    return rows;
+  }
+
+  /**
+   * Predicts the current result again, three times to warm up and then 20
+   * times, and shows the median time.
+   */
+  private timeRuns(): void {
+    const result = this.result;
+    const model = this.model;
+    if (result === null || model === null) {
+      return;
+    }
+    const run = () => {
+      predictColumns(model, result.hypocenter, result.sites, result.offset);
+    };
+    const times: number[] = [];
+    try {
+      for (let i = 0; i < WARM_UP_RUNS; i++) {
+        run();
+      }
+      for (let i = 0; i < TIMED_RUNS; i++) {
+        const start = performance.now();
+        run();
+        times.push(performance.now() - start);
+      }
+    } catch (error) {
+      this.timing.textContent = `Timing failed: ${errorMessage(error)}`;
+      return;
+    }
+    this.timing.textContent =
+      `Median of ${TIMED_RUNS} runs: ${median(times).toFixed(2)} ms ` +
+      `for ${quantity(result.sites.stations.length, 'site')}.`;
+  }
+
+  /** Saves the current prediction as a CSV file. */
+  private download(): void {
+    const result = this.result;
+    if (result === null) {
+      return;
+    }
+    const parts = ['predictions', result.quake.id];
+    if (result.edited) {
+      parts.push('edited');
+    }
+    if (result.offset !== 0) {
+      parts.push(`offset-${result.offset}`);
+    }
+    const csv = predictionCsv(result.sites, result.columns);
+    const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${parts.join('-')}.csv`;
+    link.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+    });
+  }
+}
+
+/** Predicts at the sites and copies the columns out of the prediction. */
+function predictColumns(
+  model: Model,
+  hypocenter: Hypocenter,
+  sites: SiteSet,
+  offset: number,
+): PredictionColumns {
+  const prediction = model.predict(
+    hypocenter.latitude,
+    hypocenter.longitude,
+    hypocenter.depth,
+    hypocenter.magnitude,
+    sites.latitude,
+    sites.longitude,
+    sites.arv,
+    offset,
+  );
+  try {
+    return {
+      status: prediction.status,
+      intensityClass: prediction.intensityClass,
+      instrumental: prediction.instrumental,
+      probability: prediction.probability,
+      regression: prediction.regression,
+    };
+  } finally {
+    prediction.free();
+  }
+}
+
+/** Returns the predicted classes of 1 or more as points. */
+function predictedPoints(result: Result): Points {
+  const {sites, columns} = result;
+  const features: Points['features'] = [];
+  sites.stations.forEach((station, index) => {
+    const predictedClass = columns.intensityClass[index];
+    if (
+      columns.status[index] === STATUS_OK &&
+      predictedClass >= LOWEST_DRAWN_CLASS
+    ) {
+      features.push(
+        point(
+          station.longitude,
+          station.latitude,
+          station.number,
+          predictedClass,
+        ),
+      );
+    }
+  });
+  return {type: 'FeatureCollection', features};
+}
+
+/** Returns a point feature for a station and class. */
+function point(
+  longitude: number,
+  latitude: number,
+  number: string,
+  intensityClass: number,
+): Points['features'][number] {
+  return {
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [longitude, latitude]},
+    properties: {number, class: intensityClass},
+  };
+}
+
+/** Returns the content of a popup: a name and a list of terms and values. */
+function popupContent(
+  name: string,
+  rows: Array<[string, string]>,
+): HTMLElement {
+  const content = document.createElement('div');
+  content.className = 'popup';
+  const title = document.createElement('strong');
+  title.textContent = name;
+  const list = document.createElement('dl');
+  for (const [term, value] of rows) {
+    const termElement = document.createElement('dt');
+    termElement.textContent = term;
+    const valueElement = document.createElement('dd');
+    valueElement.textContent = value;
+    list.append(termElement, valueElement);
+  }
+  content.append(title, list);
+  return content;
+}
+
+/** Returns the lines of the summary. */
+function summaryLines(summary: Summary): string[] {
+  const compared =
+    summary.compared === 0
+      ? 'Compared 0 stations.'
+      : `Compared ${quantity(summary.compared, 'station')}: same class ` +
+        `${percent(summary.sameClass / summary.compared)}, within one ` +
+        `class ${percent(summary.withinOne / summary.compared)}.`;
+  return [
+    compared,
+    `Predicted below intensity 1 among them: ${count(summary.predictedBelowOne)}`,
+    'Observed without a prediction (no ARV or no result): ' +
+      count(summary.observedWithoutPrediction),
+    `Sites not listed in the database: ${count(summary.notListed)} ` +
+      `(predicted at intensity 1 or more: ${count(summary.notListedPredictedFelt)})`,
+    `Observations at stations not in operation: ${count(summary.unmatched)}`,
+    `Observations of an unknown class: ${count(summary.unknownClasses)}`,
+  ];
+}
+
+/** Returns the line that reports a prediction. */
+function predictionText(sites: SiteSet, elapsed: number): string {
+  const text = `${quantity(sites.stations.length, 'site')}, ${elapsed.toFixed(1)} ms`;
+  return sites.withoutArv === 0
+    ? text
+    : `${text} (${quantity(sites.withoutArv, 'station')} without an ARV left out)`;
+}
+
+/** Returns the line that names a quake in the list. */
+function quakeTitle(quake: Quake): string {
+  const time = quake.originTime.slice(0, 19).replace('T', ' ');
+  return `${time} JST ${quake.epicenterName} M${quake.hypocenter.magnitude}`;
+}
+
+/** Returns a whole number with thousands separators. */
+function count(value: number): string {
+  return value.toLocaleString('en-US');
+}
+
+/** Returns a count with a noun, adding "s" unless the count is one. */
+function quantity(value: number, noun: string): string {
+  return `${count(value)} ${value === 1 ? noun : `${noun}s`}`;
+}
+
+/** Returns a fraction as a percentage with one decimal place. */
+function percent(fraction: number): string {
+  return `${(fraction * 100).toFixed(1)}%`;
+}
+
+/** Returns the median of numbers. */
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
+/** Shows the classes the maps draw, below the maps. */
+function showLegend(legend: HTMLElement): void {
+  const title = document.createElement('span');
+  title.textContent = 'Intensity class';
+  const items = LABELS.slice(LOWEST_DRAWN_CLASS).map((label, offset) => {
+    const swatch = document.createElement('i');
+    swatch.style.background = COLORS[LOWEST_DRAWN_CLASS + offset];
+    const item = document.createElement('span');
+    item.append(swatch, label);
+    return item;
+  });
+  legend.replaceChildren(title, ...items);
+}
+
+/** Starts the page once the WebAssembly module is ready. */
+async function main(): Promise<void> {
+  showLegend(element('legend', HTMLElement));
+  const predictedMap = createMap(element('predicted-map', HTMLElement));
+  const observedMap = createMap(element('observed-map', HTMLElement));
+  syncMaps(predictedMap, observedMap);
+  await init();
+  const page = new Page(predictedMap, observedMap);
+  await Promise.all([whenLoaded(predictedMap), whenLoaded(observedMap)]);
+  page.draw();
+}
+
+main().catch(error => {
+  const message = element('prediction-error', HTMLElement);
+  message.textContent = `The page could not start: ${errorMessage(error)}`;
+  message.hidden = false;
+});
