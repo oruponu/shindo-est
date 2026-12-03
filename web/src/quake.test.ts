@@ -84,6 +84,21 @@ describe('parseQuake', () => {
     }).toThrow(/depth/);
   });
 
+  it('rejects a latitude or longitude out of range', () => {
+    const latitude = fixtureWith({
+      hypocenter: {latitude: 91, longitude: 140, depth: 19, magnitude: 7},
+    });
+    const longitude = fixtureWith({
+      hypocenter: {latitude: 35, longitude: -181, depth: 19, magnitude: 7},
+    });
+    expect(() => {
+      parseQuake(latitude);
+    }).toThrow(/hypocenter\.latitude/);
+    expect(() => {
+      parseQuake(longitude);
+    }).toThrow(/hypocenter\.longitude/);
+  });
+
   it('rejects a count that is not a whole number', () => {
     expect(() => {
       parseQuake(fixtureWith({unmatched_stations: -1}));

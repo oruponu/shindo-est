@@ -83,4 +83,13 @@ describe('parseStationList', () => {
       parseStationList('7654301\tTest\t3560\t14001\t199604011200\t\n');
     }).toThrow(/line 1/);
   });
+
+  it('rejects a latitude or longitude out of range', () => {
+    expect(() => {
+      parseStationList('7654301\tTest\t9100\t14001\t199604011200\t\n');
+    }).toThrow(/line 1: latitude/);
+    expect(() => {
+      parseStationList('7654301\tTest\t3501\t18100\t199604011200\t\n');
+    }).toThrow(/line 1: longitude/);
+  });
 });

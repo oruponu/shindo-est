@@ -5,6 +5,8 @@
  * @fileoverview Reads the JMA station list, code_p.dat.
  */
 
+import {LATITUDE_LIMIT, LONGITUDE_LIMIT} from './quake';
+
 /** A station in the station list. */
 export interface Station {
   /** The 7-digit station number. */
@@ -30,12 +32,13 @@ const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
  * Reads code_p.dat, a tab-separated list of the number, the name, the
  * latitude and the longitude in degrees and minutes (DDMM and DDDMM), the
  * start of operation (YYYYMMDDhhmm), and its end, empty while the station
- * operates. A station is in operation when its start can be read and its end
- * is empty.
+ * operates. A station is in operation when its start is a date whose year is
+ * not 9999 (unknown) and its end is empty.
  * @return The stations in the order of the file.
  * @throws {Error} A line has fewer than five columns, a coordinate that is
- *     not degrees and minutes, or a number listed before, or the file lists
- *     no stations. The message names the line.
+ *     not degrees and minutes or is beyond 90 degrees of latitude or 180 of
+ *     longitude, or a number listed before, or the file lists no stations.
+ *     The message names the line, except when no stations are listed.
  */
 export function parseStationList(text: string): Station[] {
   const stations: Station[] = [];
@@ -76,18 +79,28 @@ function readStation(columns: string[]): Station {
   return {
     number: columns[0].trim(),
     name: columns[1],
-    latitude: degrees(columns[2]),
-    longitude: degrees(columns[3]),
+    latitude: degrees(columns[2], LATITUDE_LIMIT, 'latitude'),
+    longitude: degrees(columns[3], LONGITUDE_LIMIT, 'longitude'),
     inOperation:
       START.test(start) && !start.startsWith(UNKNOWN_YEAR) && end === '',
   };
 }
 
-/** Converts degrees and minutes (DDMM or DDDMM) to degrees. */
-function degrees(text: string): number {
+/**
+ * Converts degrees and minutes (DDMM or DDDMM) to degrees.
+ * @param limit The largest number of degrees.
+ * @param field The name of the coordinate, for the message.
+ */
+function degrees(text: string, limit: number, field: string): number {
   const match = DEGREES_MINUTES.exec(text.trim());
   if (match === null || Number(match[2]) >= MINUTES_PER_DEGREE) {
-    throw new Error(`${JSON.stringify(text)} is not degrees and minutes`);
+    throw new Error(
+      `${field} ${JSON.stringify(text)} is not degrees and minutes`,
+    );
   }
-  return Number(match[1]) + Number(match[2]) / MINUTES_PER_DEGREE;
+  const value = Number(match[1]) + Number(match[2]) / MINUTES_PER_DEGREE;
+  if (value > limit) {
+    throw new Error(`${field} ${JSON.stringify(text)} is beyond ${limit}`);
+  }
+  return value;
 }

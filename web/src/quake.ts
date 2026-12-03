@@ -44,6 +44,10 @@ const STATION = /^\d{7}$/;
 const LOWEST_CLASS = 1;
 const HIGHEST_CLASS = 9;
 const HYPOCENTER_FIELDS = ['latitude', 'longitude', 'depth', 'magnitude'];
+/** The largest absolute latitude in degrees. */
+export const LATITUDE_LIMIT = 90;
+/** The largest absolute longitude in degrees. */
+export const LONGITUDE_LIMIT = 180;
 
 type Json = Record<string, unknown>;
 
@@ -67,6 +71,8 @@ export function parseQuake(text: string): Quake {
   const finite = HYPOCENTER_FIELDS.map(field =>
     finiteNumber(hypocenterFile[field], `hypocenter.${field}`),
   );
+  checkRange(finite[0], LATITUDE_LIMIT, 'hypocenter.latitude');
+  checkRange(finite[1], LONGITUDE_LIMIT, 'hypocenter.longitude');
   return {
     id: textField(file.id, 'id'),
     originTime: textField(file.origin_time, 'origin_time'),
@@ -123,6 +129,13 @@ function finiteNumber(value: unknown, field: string): number {
     throw new Error(`${field} is not a finite number`);
   }
   return value;
+}
+
+/** Checks that a value lies from -bound to bound. */
+function checkRange(value: number, bound: number, field: string): void {
+  if (Math.abs(value) > bound) {
+    throw new Error(`${field} is not from -${bound} to ${bound}`);
+  }
 }
 
 /** Returns a value that must be a whole number of 0 or more. */
