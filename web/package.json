@@ -8,6 +8,23 @@
     "node": ">=26"
   },
   "scripts": {
+    "dev": "vite",
+    "build": "npm run wasm && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "wasm": "node scripts/build-wasm.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "globals": "^17.15.0",
+    "gts": "^7.0.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.20.0"
   }
 }

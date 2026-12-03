@@ -1,0 +1,106 @@
+// Copyright 2026 oruponu
+// SPDX-License-Identifier: MIT
+
+import {readFileSync} from 'node:fs';
+import {describe, expect, it} from 'vitest';
+
+import {isEdited, parseQuake} from './quake';
+
+const FIXTURE = readFileSync(
+  new URL('../fixtures/quake-fixture.json', import.meta.url),
+  'utf8',
+);
+
+/** Returns the fixture with some fields replaced. */
+function fixtureWith(changes: Record<string, unknown>): string {
+  return JSON.stringify({...JSON.parse(FIXTURE), ...changes});
+}
+
+describe('parseQuake', () => {
+  it('reads the fixture', () => {
+    const quake = parseQuake(FIXTURE);
+    expect(quake.id).toBe('20260101120000');
+    expect(quake.originTime).toBe('2026-01-01T12:00:00.0+09:00');
+    expect(quake.epicenterName).toBe('Fixture');
+    expect(quake.hypocenter).toEqual({
+      latitude: 35.02,
+      longitude: 140.02,
+      depth: 80,
+      magnitude: 6.5,
+    });
+    expect(quake.operating).toHaveLength(7);
+    expect(quake.observations.get('7654301')).toBe(4);
+    expect(quake.observations.size).toBe(4);
+    expect(quake.unmatchedStations).toBe(1);
+    expect(quake.unknownClasses).toBe(0);
+  });
+
+  it('rejects text that is not JSON', () => {
+    expect(() => {
+      parseQuake('number,cabinet_office,jshis\n');
+    }).toThrow(/JSON/);
+  });
+
+  it('rejects another format', () => {
+    expect(() => {
+      parseQuake(fixtureWith({format: 'x'}));
+    }).toThrow(/format/);
+  });
+
+  it('rejects a class out of range', () => {
+    const text = fixtureWith({
+      observations: [{station: '7654301', class: 10}],
+    });
+    expect(() => {
+      parseQuake(text);
+    }).toThrow(/class/);
+  });
+
+  it('rejects a duplicated operating station', () => {
+    const text = fixtureWith({operating: ['7654301', '7654301']});
+    expect(() => {
+      parseQuake(text);
+    }).toThrow(/operating/);
+  });
+
+  it('rejects a duplicated observed station', () => {
+    const text = fixtureWith({
+      observations: [
+        {station: '7654301', class: 2},
+        {station: '7654301', class: 3},
+      ],
+    });
+    expect(() => {
+      parseQuake(text);
+    }).toThrow(/observations/);
+  });
+
+  it('rejects a hypocenter that is not finite', () => {
+    const text = fixtureWith({
+      hypocenter: {latitude: 35, longitude: 140, depth: '19 km', magnitude: 7},
+    });
+    expect(() => {
+      parseQuake(text);
+    }).toThrow(/depth/);
+  });
+
+  it('rejects a count that is not a whole number', () => {
+    expect(() => {
+      parseQuake(fixtureWith({unmatched_stations: -1}));
+    }).toThrow(/unmatched_stations/);
+  });
+
+  it('rejects a name that is not text', () => {
+    expect(() => {
+      parseQuake(fixtureWith({epicenter_name: 3}));
+    }).toThrow(/epicenter_name/);
+  });
+});
+
+describe('isEdited', () => {
+  it('is false for the quake hypocenter and true after one change', () => {
+    const quake = parseQuake(FIXTURE);
+    expect(isEdited(quake, {...quake.hypocenter})).toBe(false);
+    expect(isEdited(quake, {...quake.hypocenter, depth: 81})).toBe(true);
+  });
+});

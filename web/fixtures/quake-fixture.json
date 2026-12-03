@@ -1,0 +1,30 @@
+{
+ "format": "shindo-est-quake-1",
+ "id": "20260101120000",
+ "origin_time": "2026-01-01T12:00:00.0+09:00",
+ "epicenter_name": "Fixture",
+ "hypocenter": {
+  "latitude": 35.02,
+  "longitude": 140.02,
+  "depth": 80.0,
+  "magnitude": 6.5
+ },
+ "source": "Fictional data for tests, not from any database",
+ "operating": [
+  "7654301",
+  "7654302",
+  "7654303",
+  "7654304",
+  "7654305",
+  "7654306",
+  "7654308"
+ ],
+ "observations": [
+  {"station": "7654301", "class": 4},
+  {"station": "7654302", "class": 3},
+  {"station": "7654303", "class": 2},
+  {"station": "7654306", "class": 3}
+ ],
+ "unmatched_stations": 1,
+ "unknown_classes": 0
+}
