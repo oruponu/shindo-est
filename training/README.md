@@ -265,3 +265,37 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
     ```sh
     training/.venv/bin/python -m training.final check --model training/data/final/model/model.bin --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
     ```
+
+## Replaying a quake
+
+`training.replay` writes a quake file for the web page (`web/`), which
+compares the predicted intensities with those observed in a particular quake.
+It reads the hypocenter and the intensity class of each station that recorded
+an intensity of 1 or higher from the JMA Seismic Intensity Database
+(https://www.data.jma.go.jp/eqdb/data/shindo/), which provides intensity
+classes but not instrumental intensities, and lists the stations in
+`code_p.zip` that were in operation at the origin time. It needs `code_p.zip`
+from step 1 above, read from `training/data/jma/` or the directory given with
+`--jma`. The quake file goes to `training/data/replay/<ID>.json`, or under
+the directory given with `--out`.
+
+Give the time of the quake in Japan Standard Time to the minute. If several
+quakes occurred within that minute, the command lists them and stops; give
+the ID of one with `--id` instead:
+
+```sh
+training/.venv/bin/python -m training.replay --time 2026-07-28T16:27
+training/.venv/bin/python -m training.replay --id 20260728162715
+```
+
+Each run with `--time` searches the database once. The response for a quake
+is saved along with its retrieval date in the `raw` directory under the
+output directory and reused on later runs, so `--id` queries the database
+only when no saved response is available for that quake. To retrieve the
+quake again, delete the saved response.
+
+The database is part of the JMA website and may be used under the same
+Public Data License as the bulletin; the quake file identifies the database
+as its source and includes the retrieval date. As with the other generated
+files, keep the quake files and the saved responses out of the repository;
+under the default `training/data/`, git ignores them.
