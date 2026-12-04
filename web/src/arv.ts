@@ -5,7 +5,8 @@
  * @fileoverview Reads the ARV table that training.arv writes.
  */
 
-const HEADER = 'number,cabinet_office,jshis';
+/** The header line of the table. */
+export const ARV_HEADER = 'number,cabinet_office,jshis';
 const COLUMNS = 3;
 // A decimal number as Python's repr() of a float writes it, such as 1.25 or
 // 1e-05, so that forms such as 0x10 that Number() also reads are refused.
@@ -23,8 +24,8 @@ const DECIMAL = /^\d+(\.\d+)?(e[-+]?\d+)?$/;
  */
 export function parseArvTable(text: string): Map<string, number> {
   const lines = text.split('\n').map(line => line.replace(/\r$/, ''));
-  if (lines[0] !== HEADER) {
-    throw new Error(`the header is not ${HEADER}`);
+  if (lines[0] !== ARV_HEADER) {
+    throw new Error(`the header is not ${ARV_HEADER}`);
   }
   const table = new Map<string, number>();
   const seen = new Set<string>();

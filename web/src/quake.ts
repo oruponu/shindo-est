@@ -39,7 +39,8 @@ export interface Quake {
   unknownClasses: number;
 }
 
-const FORMAT = 'shindo-est-quake-1';
+/** The format that a quake file names. */
+export const QUAKE_FORMAT = 'shindo-est-quake-1';
 const STATION = /^\d{7}$/;
 const LOWEST_CLASS = 1;
 const HIGHEST_CLASS = 9;
@@ -64,8 +65,8 @@ export function parseQuake(text: string): Quake {
     throw new Error('the file is not JSON');
   }
   const file = object(value, 'the file');
-  if (file.format !== FORMAT) {
-    throw new Error(`the format is not ${FORMAT}`);
+  if (file.format !== QUAKE_FORMAT) {
+    throw new Error(`the format is not ${QUAKE_FORMAT}`);
   }
   const hypocenterFile = object(file.hypocenter, 'hypocenter');
   const finite = HYPOCENTER_FIELDS.map(field =>

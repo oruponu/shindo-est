@@ -13,7 +13,13 @@ import {Map as MapLibreMap, Popup} from 'maplibre-gl';
 import {parseArvTable} from './arv';
 import {Summary, summarize} from './compare';
 import {PredictionColumns, predictionCsv} from './export';
-import {LoadedFile, errorMessage, watchFileInput} from './files';
+import {
+  Field,
+  LoadedFile,
+  errorMessage,
+  watchDrops,
+  watchFileInput,
+} from './files';
 import {COLORS, LABELS, STATUS_OK} from './intensity';
 import {
   PointProperties,
@@ -114,19 +120,26 @@ class Page {
     private readonly predictedMap: MapLibreMap,
     private readonly observedMap: MapLibreMap,
   ) {
-    const fields: Array<[string, (file: File) => Promise<LoadedFile>]> = [
+    const fields: Array<[Field, (file: File) => Promise<LoadedFile>]> = [
       ['model', file => this.readModel(file)],
       ['arv', file => this.readArv(file)],
       ['station', file => this.readStations(file)],
       ['quake', file => this.readQuake(file)],
     ];
+    const fileInputs: Record<Field, HTMLInputElement> = {
+      model: element('model-file', HTMLInputElement),
+      arv: element('arv-file', HTMLInputElement),
+      station: element('station-file', HTMLInputElement),
+      quake: element('quake-file', HTMLInputElement),
+    };
     for (const [field, read] of fields) {
       watchFileInput(
-        element(`${field}-file`, HTMLInputElement),
+        fileInputs[field],
         element(`${field}-status`, HTMLElement),
         read,
       );
     }
+    watchDrops(document.body, fileInputs, element('drop-status', HTMLElement));
     for (const [mode, input] of Object.entries(this.modeInputs)) {
       input.addEventListener('change', () => {
         // modeInputs has exactly the modes as keys.

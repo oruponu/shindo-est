@@ -112,6 +112,14 @@ button:disabled {
   gap: 6px;
 }
 
+.hint {
+  color: var(--muted);
+}
+
+.hint + .status:not(:empty) {
+  margin: 0 0 10px;
+}
+
 .field {
   margin: 0 0 10px;
 }

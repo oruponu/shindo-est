@@ -49,7 +49,8 @@ map to appear, because the base map tiles are loaded from the GSI website.
 
 ## Files to choose
 
-The page reads four kinds of files, chosen in the fields on the left:
+The page reads four kinds of files, chosen in the fields on the left or
+dropped anywhere on the page:
 
 - Model: a model file, such as the `model.bin` produced by following the
   steps for `training.final build` in
@@ -59,6 +60,17 @@ The page reads four kinds of files, chosen in the fields on the left:
   does not read ZIP files.
 - Quakes: one or more quake files from `training.replay`. The page lists
   them; choosing one fills in the hypocenter fields and runs the prediction.
+
+A dropped file is placed in a field according to its name and content: a
+`.bin` file is a model, a `.dat` file a station list, a file whose first
+line is `number,cabinet_office,jshis` an ARV table, and JSON whose `format`
+is `shindo-est-quake-1` a quake file. Files that match no field, or that
+cannot be read to tell which field they belong to, are listed below
+`Files`. So are files dropped together for the same model, ARV table, or
+station list field, each of which takes only one file. The same goes for
+files whose destination field receives a manually chosen file while they
+are being placed. None of these files is loaded. A file placed in a field
+is loaded as if it had been chosen there, and the field shows the outcome.
 
 ## Modes
 
