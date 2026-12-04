@@ -21,6 +21,8 @@ export interface SiteSet {
   arv: Float64Array;
   /** Chosen stations left out because they have no ARV. */
   withoutArv: number;
+  /** Chosen station numbers left out because the station list lacks them. */
+  withoutPosition: number;
 }
 
 /**
@@ -35,12 +37,13 @@ export function scenarioSites(
   return siteSet(
     stations.filter(station => station.inOperation),
     arv,
+    /* withoutPosition= */ 0,
   );
 }
 
 /**
  * Returns the stations in operation at the origin time of a quake that have
- * an ARV, skipping numbers missing from the station list.
+ * an ARV, skipping and counting numbers missing from the station list.
  * @param stations The station list, which gives the positions.
  * @param arv The ARV of each station number.
  * @return The sites, in the order of the quake's operating stations.
@@ -58,11 +61,15 @@ export function quakeSites(
       chosen.push(station);
     }
   }
-  return siteSet(chosen, arv);
+  return siteSet(chosen, arv, quake.operating.length - chosen.length);
 }
 
 /** Returns the columns of the chosen stations that have an ARV. */
-function siteSet(chosen: Station[], arv: Map<string, number>): SiteSet {
+function siteSet(
+  chosen: Station[],
+  arv: Map<string, number>,
+  withoutPosition: number,
+): SiteSet {
   const stations: Station[] = [];
   const values: number[] = [];
   for (const station of chosen) {
@@ -78,5 +85,6 @@ function siteSet(chosen: Station[], arv: Map<string, number>): SiteSet {
     longitude: Float64Array.from(stations, station => station.longitude),
     arv: Float64Array.from(values),
     withoutArv: chosen.length - stations.length,
+    withoutPosition,
   };
 }

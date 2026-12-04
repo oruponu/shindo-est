@@ -30,6 +30,7 @@ describe('scenarioSites', () => {
       '7654308',
     ]);
     expect(sites.withoutArv).toBe(1);
+    expect(sites.withoutPosition).toBe(0);
     expect(Array.from(sites.arv)).toEqual([1.2, 2.0, 1.5, 0.9, 1.1, 1.3]);
     expect(sites.latitude[0]).toBe(35 + 1 / 60);
     expect(sites.longitude[0]).toBe(140 + 1 / 60);
@@ -37,10 +38,11 @@ describe('scenarioSites', () => {
 });
 
 describe('quakeSites', () => {
-  it('skips operating numbers missing from the station list', () => {
+  it('skips and counts operating numbers missing from the station list', () => {
     const quake: Quake = {...QUAKE, operating: ['7654301', '7654399']};
     const sites = quakeSites(STATIONS, ARV, quake);
     expect(sites.stations.map(station => station.number)).toEqual(['7654301']);
+    expect(sites.withoutPosition).toBe(1);
   });
 
   it('counts stations without an ARV', () => {

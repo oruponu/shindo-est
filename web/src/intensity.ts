@@ -8,6 +8,12 @@
 /** The status of a site that got an intensity, as the WebAssembly API gives. */
 export const STATUS_OK = 0;
 
+/** The status of the sites of a call out of scope. */
+export const STATUS_OUT_OF_SCOPE = 1;
+
+/** The status of a site whose input is invalid. */
+export const STATUS_INVALID_INPUT = 2;
+
 /** The label of each class number, 0 to 9. */
 export const LABELS: readonly string[] = [
   '0',

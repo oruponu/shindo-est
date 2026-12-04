@@ -27,6 +27,7 @@ const SITES: SiteSet = {
   longitude: Float64Array.of(140.1, 140.2),
   arv: Float64Array.of(1.5, 2),
   withoutArv: 0,
+  withoutPosition: 0,
 };
 
 describe('predictionCsv', () => {

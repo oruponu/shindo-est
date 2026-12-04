@@ -11,7 +11,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import {Map as MapLibreMap, Popup} from 'maplibre-gl';
 
 import {parseArvTable} from './arv';
-import {Summary, summarize} from './compare';
+import {summarize} from './compare';
 import {PredictionColumns, predictionCsv} from './export';
 import {
   Field,
@@ -21,6 +21,7 @@ import {
   watchFileInput,
 } from './files';
 import {COLORS, LABELS, STATUS_OK} from './intensity';
+import {count, percent, predictionText, quantity, summaryLines} from './lines';
 import {
   PointProperties,
   createMap,
@@ -389,7 +390,11 @@ class Page {
     const elapsed = performance.now() - start;
     const edited = quake !== null && isEdited(quake, hypocenter);
     this.result = {quake, hypocenter, offset, edited, sites, columns};
-    this.predictionStatus.textContent = predictionText(sites, elapsed);
+    this.predictionStatus.textContent = predictionText(
+      sites,
+      columns.status,
+      elapsed,
+    );
   }
 
   /** Shows why there is no prediction. */
@@ -686,53 +691,10 @@ function popupContent(
   return content;
 }
 
-/** Returns the lines of the summary. */
-function summaryLines(summary: Summary): string[] {
-  const compared =
-    summary.compared === 0
-      ? 'Compared 0 stations.'
-      : `Compared ${quantity(summary.compared, 'station')}: same class ` +
-        `${percent(summary.sameClass / summary.compared)}, within one ` +
-        `class ${percent(summary.withinOne / summary.compared)}.`;
-  return [
-    compared,
-    `Predicted below intensity 1 among them: ${count(summary.predictedBelowOne)}`,
-    'Observed without a prediction (no ARV or no result): ' +
-      count(summary.observedWithoutPrediction),
-    `Sites not listed in the database: ${count(summary.notListed)} ` +
-      `(predicted at intensity 1 or more: ${count(summary.notListedPredictedFelt)})`,
-    `Observations at stations not in operation: ${count(summary.unmatched)}`,
-    `Observations of an unknown class: ${count(summary.unknownClasses)}`,
-  ];
-}
-
-/** Returns the line that reports a prediction. */
-function predictionText(sites: SiteSet, elapsed: number): string {
-  const text = `${quantity(sites.stations.length, 'site')}, ${elapsed.toFixed(1)} ms`;
-  return sites.withoutArv === 0
-    ? text
-    : `${text} (${quantity(sites.withoutArv, 'station')} without an ARV left out)`;
-}
-
 /** Returns the line that names a quake in the list. */
 function quakeTitle(quake: Quake): string {
   const time = quake.originTime.slice(0, 19).replace('T', ' ');
   return `${time} JST ${quake.epicenterName} M${quake.hypocenter.magnitude}`;
-}
-
-/** Returns a whole number with thousands separators. */
-function count(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
-/** Returns a count with a noun, adding "s" unless the count is one. */
-function quantity(value: number, noun: string): string {
-  return `${count(value)} ${value === 1 ? noun : `${noun}s`}`;
-}
-
-/** Returns a fraction as a percentage with one decimal place. */
-function percent(fraction: number): string {
-  return `${(fraction * 100).toFixed(1)}%`;
 }
 
 /** Returns the median of numbers. */

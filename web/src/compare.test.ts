@@ -30,6 +30,7 @@ function sites(numbers: string[], withoutArv = 0): SiteSet {
     longitude: new Float64Array(numbers.length).fill(140),
     arv: new Float64Array(numbers.length).fill(1),
     withoutArv,
+    withoutPosition: 0,
   };
 }
 
