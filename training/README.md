@@ -1,24 +1,24 @@
 # Training
 
-The `training` package builds training data from public sources and compares
-three ARV cases: the ARV derived from the Cabinet Office's seismic intensity
-increments (`cabinet_office`), the ARV provided by J-SHIS (`jshis`), and no
-ARV (`none`, as a baseline). It then compares variants of the training
-settings, evaluates the selected settings once, and trains the model that
-`shindo-est pack` turns into a model file.
-[docs/model-card.md](../docs/model-card.md) describes that model.
+The `training` package builds training data from public sources, compares
+variants of the training settings, evaluates the selected settings once, and
+trains the model that `shindo-est pack` turns into a model file.
+[docs/model-card.md](../docs/model-card.md) describes that model. The ARV is
+derived from the Cabinet Office's seismic intensity increments.
 
-For each split, all three cases use the same rows: earthquakes from 2004 to
-2019 at stations with an ARV from both sources. About 20% of the stations
-are held out from training, allowing separate evaluation on training and
-held-out stations. The dataset also includes earthquakes from 2020 to 2024,
-which are excluded from the comparison and reserved for a final evaluation.
+The settings are compared on earthquakes from 2004 to 2019 at stations with
+an ARV. About 20% of the stations are held out from training, allowing
+separate evaluation on training and held-out stations. The dataset also
+includes earthquakes from 2020 to 2024, which are excluded from the
+comparison and reserved for a final evaluation.
 
-The later stages use only the Cabinet Office's ARV and include all stations
-for which it is available. They exclude the suspicious unfelt rows of
-earthquakes shallower than 150 km: an unfelt row is suspicious when another
-station within 20 km recorded an instrumental intensity of 2.5 or more,
-which suggests that the unfelt station may have been out of operation.
+Training and evaluation at every stage leave out the suspicious unfelt
+rows of earthquakes shallower than 150 km: an unfelt row is suspicious when
+another station within 20 km recorded an instrumental intensity of 2.5 or
+more, which suggests that the unfelt station may have been out of
+operation. The largest prediction for each earthquake is still taken over
+every station that has an ARV and was in operation, including the stations
+whose rows were left out.
 
 ## Requirements
 
@@ -58,17 +58,16 @@ training/.venv/bin/python -m unittest discover -s training/tests -t .
 The source files and the data, models, and results generated from them go
 under `training/data/`, which git ignores.
 
-- Do not commit or redistribute the source files. The terms of both ARV
-  sources forbid distributing copies of the data, including copies converted
-  to another format.
+- Do not commit or redistribute the source files. The Cabinet Office's terms
+  forbid distributing copies of the data.
 - Do not distribute `arv.csv` or `dataset.npz`. They hold values taken from
   the sources for each station.
 - The models, including those packed in a model file, are trained on the
-  dataset, and those using ARV may contain split thresholds derived from
-  ARV values. The predictions are probabilities and intensities computed by
-  the models, and `results.md` and `results.json` hold aggregate measures.
-  Both ARV sources allow distributing processed products under their
-  respective terms, including attribution requirements.
+  dataset and may contain split thresholds derived from ARV values. The
+  predictions are probabilities and intensities computed by the models, and
+  `results.md` and `results.json` hold aggregate measures. The Cabinet
+  Office's terms allow distributing products edited from the data, citing
+  the study group named below.
   `dataset-summary.json` holds counts taken only from the JMA files, some of
   them for each station. Check that these files comply with the terms before
   publishing them.
@@ -77,30 +76,20 @@ under `training/data/`, which git ignores.
 |---|---|---|
 | JMA seismic intensity bulletin and station list | `i2004.zip` to `i2024.zip`, `code_p.zip` | `training/data/jma/` |
 | Cabinet Office, nationwide seismic intensity increments on a 250 m mesh | `to250mr3japan.zip` | `training/data/ground/` |
-| J-SHIS (NIED), surface ground model, Vs 400 m/s to the surface | `Z-V4-JAPAN-AMP-VS400_M250.zip` | `training/data/ground/` |
 
 - **JMA**: `training.sources` fetches the files listed on
-  https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html . They may be
+  https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html. They may be
   used under the Public Data License (Version 1.0), citing the source as
   "Source: Japan Meteorological Agency website (URL of the page)" and,
   when the content is edited, stating so
   (https://www.jma.go.jp/jma/en/copyright.html).
 - **Cabinet Office**: download `to250mr3japan.zip` from the dataset
-  https://www.geospatial.jp/ckan/dataset/1312 on G-Spatial Information
-  Center, which requires logging in. The data come from the Cabinet Office's
-  study group on the model of earthquakes directly beneath the Tokyo
-  metropolitan area. Its terms of use (published on the same page) require
+  https://www.geospatial.jp/ckan/dataset/1312 on the G-Spatial Information
+  Center website, which requires logging in. The data come from the Cabinet
+  Office's study group on the model of earthquakes directly beneath the
+  Tokyo metropolitan area. Its terms of use (published on the same page) require
   citing that study group, allow distributing products edited from the data,
   and forbid distributing copies of the data.
-- **J-SHIS**: download
-  https://www.j-shis.bosai.go.jp/map/JSHIS2/data/Z/V4/JAPAN/AMP/Z-V4-JAPAN-AMP-VS400_M250.zip .
-  The terms (https://www.j-shis.bosai.go.jp/agreement) allow distributing
-  edited products and forbid distributing copies of the data. Work that
-  quotes the surface ground data cites the references in the rules for the
-  surface ground data files on the J-SHIS download page, such as
-  Wakamatsu, K. and Matsuoka, M. (2013): Nationwide 7.5-Arc-Second Japan
-  Engineering Geomorphologic Classification Map and Vs30 Zoning, Journal of
-  Disaster Research, Vol. 8, No. 5, pp. 904-911.
 
 Keep the downloaded files unchanged; the ZIP files are read without
 extracting them.
@@ -113,18 +102,18 @@ source files they read against it and stop when one differs, so that a
 replaced source does not silently change the data. To check files by hand:
 
 ```sh
-training/.venv/bin/python -m training.sources verify training/data/ground/to250mr3japan.zip training/data/ground/Z-V4-JAPAN-AMP-VS400_M250.zip
+training/.venv/bin/python -m training.sources verify training/data/ground/to250mr3japan.zip
 ```
 
 When a check fails:
 
 - If the file was downloaded by hand, download it again; the copy may be
   broken.
-- A JMA file whose download differs is left as `<name>.part`. If JMA has
-  replaced the file, the data built from it may change. To accept the new
-  file, delete the old file, the `.part` file, and the line in `SHA256SUMS`,
-  then run `training.sources fetch --record <name>`, which downloads the file
-  and records it.
+- A downloaded JMA file whose SHA-256 differs from the recorded one is left
+  as `<name>.part`. If JMA has replaced the file, the data built from it may
+  change. To accept the new file, delete the old file, the `.part` file, and
+  the line in `SHA256SUMS`, then run `training.sources fetch --record <name>`,
+  which downloads the file and records it.
 - To accept a new ground data file, delete its line in `SHA256SUMS` and run
   `training.sources record <path>`.
 
@@ -139,9 +128,9 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    training/.venv/bin/python -m training.sources fetch
    ```
 
-2. Look up each station's ARV in both ground data files and write
+2. Look up each station's ARV in the Cabinet Office's file and write
    `training/data/arv.csv` (about 3 s). Stations outside the first-order
-   meshes, or in a mesh without data, get no ARV from that source.
+   meshes, or in a mesh without data, get no ARV and are left out.
 
    ```sh
    training/.venv/bin/python -m training.arv
@@ -154,48 +143,24 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    training/.venv/bin/python -m training.dataset --jma training/data/jma --out training/data/dataset.npz
    ```
 
-4. Train each ARV case on each split (about 90 min for the 21 trainings,
-   2.4 GB of memory, 2.6 GB on disk). The `year` split trains on the
-   earthquakes from 2004 to 2016 and tests on those from 2017 to 2019. Each
-   `region:<name>` split groups the earthquakes from 2004 to 2019 into six
-   regions by epicenter, and tests on one region after training on the
-   others, so no earthquake appears in both the training and test sets.
-
-   ```sh
-   training/.venv/bin/python -m training.compare_arv run --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/compare-arv
-   ```
-
-   `--case` and `--split` train only some of them:
-
-   ```sh
-   training/.venv/bin/python -m training.compare_arv run --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/compare-arv --case cabinet_office --split year
-   ```
-
-   A stopped run picks up where it left off: a case and split is skipped
-   when its files are there and were made from the same inputs and commit.
-   If the working tree has changes, including untracked files, nothing is
-   skipped: every selected case and split is trained again. Commit or remove
-   the changes before running.
-
-5. Evaluate the trained models and write `results.md` and `results.json` in
-   the same directory (about 5 s). Pass the same `--dataset` and `--arv`; the
-   report stops if the predictions were made from other files.
-
-   ```sh
-   training/.venv/bin/python -m training.compare_arv report --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/compare-arv
-   ```
-
-6. Train a model for each variant of the training settings on the `year`
-   split. Without `--variant`, `run` trains the five default variants in turn:
-   `baseline`, `guard` (the classifier's leaf outputs capped), `guard-long`
-   (up to 10,000 trees), `guard-weighted` (the regressor's rows weighted by
-   their intensity class), and `guard-long-weighted`. Each took 3 to 6 min
-   and used 1.9 GB of memory, about 23 min in total. A stopped run resumes
-   as in step 4.
+4. Train a model for each variant of the training settings on the `year`
+   split, which uses the earthquakes from 2004 to 2016 for training and
+   those from 2017 to 2019 for testing. Without `--variant`, `run` trains
+   the five default variants in turn: `baseline`, `guard` (the classifier's
+   leaf outputs capped), `guard-long` (up to 10,000 trees), `guard-weighted`
+   (the regressor's rows weighted by their intensity class), and
+   `guard-long-weighted`. Each took 3 to 6 min and used 1.9 GB of memory,
+   about 23 min in total.
 
    ```sh
    training/.venv/bin/python -m training.tuning run --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/tuning
    ```
+
+   Running the command again resumes a stopped run: a variant is skipped
+   when its files exist and were made from the same inputs and commit. If the
+   working tree has changes, including untracked files, nothing is skipped:
+   every selected variant is trained again. Commit or remove the changes
+   before running.
 
    Use `--variant` to train only the named variants, which can include the
    other variants defined in `VARIANTS` in `training/tuning.py`:
@@ -204,17 +169,17 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    training/.venv/bin/python -m training.tuning run --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/tuning --variant guard
    ```
 
-7. Evaluate the variants, select a hurdle threshold and a logit slope per
+5. Evaluate the variants, select a hurdle threshold and a logit slope per
    unit of intensity (`logit_per_intensity`) for each, and write `results.md`
    and `results.json` in the same directory (about 2 s). The settings chosen
-   from these results, with their hurdle values, are the constants
+   from these results and their hurdle values are stored in the constants
    `SETTINGS` and `HURDLE` in `training/final.py`.
 
    ```sh
    training/.venv/bin/python -m training.tuning report --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/tuning
    ```
 
-8. Evaluate the selected settings once on the earthquakes from 2020 to 2024,
+6. Evaluate the selected settings once on the earthquakes from 2020 to 2024,
    after training on those from 2004 to 2019 (about 6 min, 1.9 GB of
    memory). The command writes `results.md` and `results.json` in
    `training/data/final/evaluation/` and prints `results.md`.
@@ -231,40 +196,41 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    without writing anything. To run the evaluation again, delete
    `training/data/final/evaluation/`.
 
-9. Train the final model, the one to distribute, on all eligible rows from
+7. Train the final model, the one to distribute, on all eligible rows from
    2004 to 2024, including those at held-out stations (about 8 min, 2.6 GB
-   of memory). Early stopping on 10% of the earthquakes, with a cap of 3,000
-   rounds, determines the number of trees. The models are then retrained on
-   all eligible rows with 10% more trees. `build` needs a clean working tree
-   and a finished evaluation from the same inputs, except for the commit.
-   It writes `classifier.txt`, `regressor.txt`, `manifest.txt`, and
-   `build.json` in `training/data/final/model/` and prints `build.json`.
+   of memory). Early stopping on a validation set of 10% of the earthquakes,
+   with a cap of 3,000 rounds, determines the number of trees. The models
+   are then retrained on all eligible rows with 10% more trees. `build`
+   needs a clean working tree and a finished evaluation from the same
+   inputs, except for the commit. It writes `classifier.txt`,
+   `regressor.txt`, `manifest.txt`, and `build.json` in
+   `training/data/final/model/` and prints `build.json`.
 
    ```sh
    training/.venv/bin/python -m training.final build --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
    ```
 
-10. Pack the model file and print its manifest (a few seconds):
+8. Pack the model file and print its manifest (a few seconds):
 
-    ```sh
-    cargo run --release -p shindo-est-cli -- pack training/data/final/model/manifest.txt training/data/final/model/classifier.txt training/data/final/model/regressor.txt data/slab2/kur.csv data/slab2/izu.csv training/data/final/model/model.bin
-    cargo run --release -p shindo-est-cli -- info training/data/final/model/model.bin
-    ```
+   ```sh
+   cargo run --release -p shindo-est-cli -- pack training/data/final/model/manifest.txt training/data/final/model/classifier.txt training/data/final/model/regressor.txt data/slab2/kur.csv data/slab2/izu.csv training/data/final/model/model.bin
+   cargo run --release -p shindo-est-cli -- info training/data/final/model/model.bin
+   ```
 
-11. Check the model file against the LightGBM models on all candidate
-    stations for the earthquakes from 2020 to 2024, about 4.9 million pairs
-    (about 4 min, 1.7 GB of memory). The probabilities and the regression
-    values must agree within 1e-6, and the displayed intensity classes must
-    match. `check` stops if the dataset, the ARV table, or the slab grids
-    differ from those in `build.json`, or if the manifest differs from the
-    one `build` writes. It writes `check.json` in `training/data/final/model/`
-    with the number of pairs, the maximum differences, the size of the model
-    file, and the median time to predict the intensities at the stations in
-    operation. It then prints `check.json`.
+9. Check the model file against the LightGBM models on all candidate
+   stations for the earthquakes from 2020 to 2024, about 4.9 million pairs
+   (about 4 min, 1.7 GB of memory). The probabilities and the regression
+   values must agree within 1e-6, and the displayed intensity classes must
+   match. `check` stops if the dataset, the ARV table, or the slab grids
+   differ from those in `build.json`, or if the manifest differs from the
+   one `build` writes. It writes `check.json` in `training/data/final/model/`
+   with the number of pairs, the maximum differences, the size of the model
+   file, and the median time to predict the intensities at the stations in
+   operation. It then prints `check.json`.
 
-    ```sh
-    training/.venv/bin/python -m training.final check --model training/data/final/model/model.bin --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
-    ```
+   ```sh
+   training/.venv/bin/python -m training.final check --model training/data/final/model/model.bin --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
+   ```
 
 ## Replaying a quake
 

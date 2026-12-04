@@ -103,9 +103,8 @@ class _Directory(unittest.TestCase):
 class SplitTest(_Directory):
 
     def test_evaluation_split(self):
-        # One station loses its Cabinet Office ARV.
         number = synthetic.NUMBERS[7]
-        self.table[number] = (None, self.table[number][1])
+        del self.table[number]
         station = list(self.data.station_number).index(number)
 
         split = final.evaluation_split(self.data, self.table)
@@ -116,13 +115,10 @@ class SplitTest(_Directory):
         self.assertIn(station, self.data.row_station)
         self.assertTrue(held_out[split.test].any())
         # Every quake is 10 km deep, so every suspicious row is left out.
-        cabinet = np.array(
-            [
-                self.table[str(number)][0] is not None
-                for number in self.data.station_number
-            ]
+        has_arv = np.array(
+            [str(number) in self.table for number in self.data.station_number]
         )
-        kept = cabinet[self.data.row_station] & ~self.data.suspicious
+        kept = has_arv[self.data.row_station] & ~self.data.suspicious
         np.testing.assert_array_equal(
             split.train, kept & ~held_out & (2004 <= year) & (year <= 2019)
         )
@@ -150,11 +146,14 @@ class EvaluateTest(_Directory):
         np.testing.assert_array_equal(
             predicted.test_rows, np.flatnonzero(split.test)
         )
-        (number,) = [
-            number for number, (_, jshis) in self.table.items() if jshis is None
-        ]
-        station = list(self.data.station_number).index(number)
-        self.assertIn(station, predicted.candidate_station)
+        candidates = selection.candidates(
+            self.data,
+            split.test,
+            selection.stations_with_arv(self.data, self.table),
+        )
+        np.testing.assert_array_equal(
+            predicted.candidate_station, candidates[1]
+        )
 
     @mock.patch.object(final, "HURDLE", _HURDLE)
     def test_evaluate_writes_results_for_each_offset(self):
@@ -205,9 +204,7 @@ class EvaluateTest(_Directory):
             predicted.test_regression,
             final.HURDLE,
         )
-        epi = runs.distances(
-            self.data, self.table, final.CASE, rows, threads=2
-        )
+        epi = runs.distances(self.data, self.table, rows, threads=2)
         for name, key, edges in (
             ("depth", self.data.quake_depth[quakes], evaluate.DEPTH_EDGES),
             (
@@ -615,13 +612,10 @@ class BuildTest(_Directory):
 
                 self.assertFalse((self.out / "model").exists())
 
-    def test_build_rows_need_the_cabinet_office_arv(self):
-        # One station loses its Cabinet Office ARV; another has only that.
+    def test_build_rows_need_an_arv(self):
         lost = synthetic.NUMBERS[5]
-        self.table[lost] = (None, self.table[lost][1])
-        (kept,) = [
-            number for number, (_, jshis) in self.table.items() if jshis is None
-        ]
+        kept = synthetic.NUMBERS[6]
+        del self.table[lost]
 
         rows = final.build_rows(self.data, self.table)
 
@@ -738,7 +732,7 @@ class CheckTest(_Directory):
         return selection.candidates(
             self.data,
             split.test,
-            selection.stations_with_arv(self.data, self.table, final.SOURCES),
+            selection.stations_with_arv(self.data, self.table),
         )
 
     def _pair(self, at):
@@ -754,16 +748,15 @@ class CheckTest(_Directory):
         # only the leaf that the first candidate does not reach makes a
         # later pair the first to differ.
         quakes, stations = self._candidates()
-        values, names = selection.feature_matrix(
+        values = selection.feature_matrix(
             self.data,
             quakes,
             stations,
             self.table,
-            final.CASE,
             _fixture_slabs(),
             threads=2,
         )
-        left = values[:, names.index("log_hypo")] <= 2
+        left = values[:, features.FEATURE_NAMES.index("log_hypo")] <= 2
         first = int(np.argmax(left != left[0]))
         self.assertGreater(first, 0)
         original = (self.model / "classifier.txt").read_text()
@@ -785,7 +778,7 @@ class CheckTest(_Directory):
         quakes, _ = selection.candidates(
             self.data,
             split.test,
-            selection.stations_with_arv(self.data, self.table, final.SOURCES),
+            selection.stations_with_arv(self.data, self.table),
         )
         self.assertEqual(record["pairs"], len(quakes))
         self.assertEqual(record["predict_quake"], self._pair(0)[0])
@@ -913,7 +906,7 @@ class CheckTest(_Directory):
             self.data, station_start=start, station_end=end
         ).save(self.dataset_path)
         number = str(self.data.station_number[1])
-        self.table[number] = (None, self.table[number][1])
+        del self.table[number]
         arv.write_table(self.arv_path, self.table)
         self._record_build()
 

@@ -61,8 +61,7 @@ evaluation, and were not changed after it.
 - **ARV**: derived from the Cabinet Office's seismic intensity increments on
   a 250 m mesh (minus one sigma) as ARV = 10^(increment / 1.72), rounded to
   3 decimals, and looked up at each station's position in `code_p.dat`,
-  which is given in whole minutes. The ARV provided by J-SHIS was compared
-  at an earlier stage and is not used by this model.
+  which is given in whole minutes.
 - **Felt and unfelt rows**: a station that the bulletin lists for an
   earthquake, at intensity 1 or more, contributes a felt row, with its
   instrumental intensity where available. A station in operation that the
@@ -234,7 +233,6 @@ Agency (JMA).
 - **Cabinet Office**: the ARV is derived from data of the Cabinet Office's
   study group on the model of earthquakes directly beneath the Tokyo
   metropolitan area (https://www.geospatial.jp/ckan/dataset/1312), edited.
-- **J-SHIS**: not used by this model.
 - **Slab2**: Hayes, G., 2018, Slab2 - A Comprehensive Subduction Zone
   Geometry Model: U.S. Geological Survey data release,
   https://doi.org/10.5066/F7PV6JNV

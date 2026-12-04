@@ -1,6 +1,6 @@
 # Copyright 2026 oruponu
 # SPDX-License-Identifier: MIT
-"""Tests training a case on a split and measuring its predictions."""
+"""Tests training on a split and measuring the predictions."""
 
 import dataclasses
 import json
@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import lightgbm
 import numpy as np
 
 from training import evaluate
@@ -19,7 +20,9 @@ from training import selection
 from training.tests import synthetic
 
 _ROUNDS = 20
-_INPUTS = {"case": "jshis", "split": "year"}
+_INPUTS = {"split": "year"}
+# The SHA-256 that LoadTest records for its ARV table.
+_DIGEST = "a" * 64
 
 
 class _Split(unittest.TestCase):
@@ -33,9 +36,7 @@ class _Split(unittest.TestCase):
         cls.split = selection.splits(
             cls.data, selection.rows(cls.data, cls.table)
         )[0]
-        cls.eligible = selection.stations_with_arv(
-            cls.data, cls.table, selection.COMPARED_SOURCES
-        )
+        cls.eligible = selection.stations_with_arv(cls.data, cls.table)
 
     def setUp(self):
         super().setUp()
@@ -58,7 +59,7 @@ class TrainerTest(_Split):
         self.settings = hurdle.Settings(max_rounds=_ROUNDS)
 
     def _train(self, trainer):
-        trainer.train("jshis", self.split, self.settings, self.out, _INPUTS)
+        trainer.train(self.split, self.settings, self.out, _INPUTS)
 
     def test_trainer_writes_the_files_and_the_record_last(self):
         self._train(self.trainer)
@@ -83,7 +84,7 @@ class TrainerTest(_Split):
         stopping = mock.patch.object(hurdle, "fit", side_effect=RuntimeError)
 
         with stopping as fit, self.assertRaises(RuntimeError):
-            self.trainer.train("jshis", self.split, settings, self.out, {})
+            self.trainer.train(self.split, settings, self.out, {})
 
         self.assertIs(fit.call_args.kwargs["settings"], settings)
 
@@ -104,25 +105,115 @@ class TrainerTest(_Split):
             selection.candidates(self.data, self.split.test, eligible)[1],
         )
 
+    def test_trainer_saves_what_it_predicts(self):
+        batch = 97
+        with mock.patch.object(runs, "_PREDICTION_BATCH", batch):
+            self._train(self.trainer)
+
+        rows = np.flatnonzero(self.split.test)
+        quakes, stations = selection.candidates(
+            self.data, self.split.test, self.eligible
+        )
+        self.assertGreater(min(len(rows), len(quakes)), 2 * batch)
+        model = hurdle.Hurdle(
+            *(
+                lightgbm.Booster(model_file=self.out / name)
+                for name in ("classifier.txt", "regressor.txt")
+            )
+        )
+        predicted = runs.Predictions.load(self.out / runs.PREDICTIONS)
+
+        np.testing.assert_array_equal(predicted.test_rows, rows)
+        np.testing.assert_array_equal(predicted.candidate_quake, quakes)
+        np.testing.assert_array_equal(predicted.candidate_station, stations)
+        for part, pair_quakes, pair_stations in (
+            ("test", self.data.row_quake[rows], self.data.row_station[rows]),
+            ("candidate", quakes, stations),
+        ):
+            with self.subTest(part=part):
+                values = selection.feature_matrix(
+                    self.data,
+                    pair_quakes,
+                    pair_stations,
+                    self.table,
+                    features.read_slabs(),
+                    threads=2,
+                )
+                probability, regression = model.predict(values)
+                np.testing.assert_array_equal(
+                    getattr(predicted, f"{part}_probability"), probability
+                )
+                np.testing.assert_array_equal(
+                    getattr(predicted, f"{part}_regression"), regression
+                )
+
+
+class LoadTest(_Split):
+
+    def setUp(self):
+        super().setUp()
+        trainer = runs.Trainer(
+            self.data,
+            self.table,
+            features.read_slabs(),
+            threads=2,
+            eligible=self.eligible,
+        )
+        settings = hurdle.Settings(max_rounds=_ROUNDS)
+        trainer.train(self.split, settings, self.out, {"arv": _DIGEST})
+        self.candidates = selection.candidates(
+            self.data, self.split.test, self.eligible
+        )
+
+    def _load(self, digest=_DIGEST):
+        return runs.load(self.out, {"arv": digest}, self.split, self.candidates)
+
+    def test_load_reads_the_predictions_of_the_split(self):
+        predicted = self._load()
+
+        np.testing.assert_array_equal(
+            predicted.test_rows, np.flatnonzero(self.split.test)
+        )
+        np.testing.assert_array_equal(
+            predicted.candidate_station, self.candidates[1]
+        )
+
+    def test_load_refuses_another_input_file(self):
+        with self.assertRaisesRegex(ValueError, "trained on another arv"):
+            self._load("b" * 64)
+
+    def test_load_refuses_predictions_of_other_pairs(self):
+        path = self.out / runs.PREDICTIONS
+        original = runs.Predictions.load(path)
+        for name in ("test_rows", "candidate_quake", "candidate_station"):
+            with self.subTest(name=name):
+                changed = getattr(original, name).copy()
+                changed[0] += 1
+                dataclasses.replace(original, **{name: changed}).save(path)
+                with self.assertRaisesRegex(ValueError, "not of the split"):
+                    self._load()
+        original.save(path)
+        self._load()
+
 
 class DistancesTest(_Split):
 
     def test_distances_are_the_epi_feature_of_the_rows(self):
         rows = np.flatnonzero(self.split.test)[::7]
-        values, names = selection.feature_matrix(
+        values = selection.feature_matrix(
             self.data,
             self.data.row_quake[rows],
             self.data.row_station[rows],
             self.table,
-            "jshis",
             features.read_slabs(),
             threads=2,
         )
 
-        epi = runs.distances(self.data, self.table, "jshis", rows, threads=2)
+        epi = runs.distances(self.data, self.table, rows, threads=2)
 
         self.assertEqual(epi.dtype, np.float64)
-        np.testing.assert_array_equal(epi, values[:, names.index("epi")])
+        column = features.FEATURE_NAMES.index("epi")
+        np.testing.assert_array_equal(epi, values[:, column])
 
 
 class MarkdownTableTest(unittest.TestCase):
@@ -177,7 +268,7 @@ class CompleteTest(unittest.TestCase):
     def test_complete_needs_every_file_and_the_same_inputs(self):
         self.assertTrue(runs.complete(self.directory, _INPUTS))
         self.assertFalse(
-            runs.complete(self.directory, {**_INPUTS, "case": "none"})
+            runs.complete(self.directory, {**_INPUTS, "split": "other"})
         )
         self.assertFalse(runs.complete(self.directory / "nowhere", _INPUTS))
         for name in runs.FILES:

@@ -75,8 +75,8 @@ dropped anywhere on the page:
 
 A dropped file is placed in a field according to its name and content: a
 `.bin` file is a model, a `.dat` file a station list, a file whose first
-line is `number,cabinet_office,jshis` an ARV table, and JSON whose `format`
-is `shindo-est-quake-1` a quake file. Files that match no field, or that
+line is `number,arv` an ARV table, and JSON whose `format` is
+`shindo-est-quake-1` a quake file. Files that match no field, or that
 cannot be read to tell which field they belong to, are listed below
 `Files`. So are files dropped together for the same model, ARV table, or
 station list field, each of which takes only one file. The same goes for

@@ -150,7 +150,7 @@ print(features.shape, slab_top.round(1))
 
 ## Training
 
-The `training` package builds training data from the JMA seismic intensity bulletin and compares LightGBM models that use the ARV derived from the Cabinet Office's seismic intensity increments, the ARV provided by J-SHIS, or no ARV as a baseline. It then compares variants of the training settings, evaluates the selected settings once on earthquakes from 2020 to 2024, and trains the model described in [docs/model-card.md](docs/model-card.md). It computes the features using the `shindo_est` module. Users obtain the source files themselves; they are not included in the repository. [training/README.md](training/README.md) describes the requirements, the sources and their terms, and the commands.
+The `training` package builds training data from the JMA seismic intensity bulletin and ARV values derived from the Cabinet Office's seismic intensity increments. It compares variants of the LightGBM training settings, evaluates the selected settings once on earthquakes from 2020 to 2024, and trains the model described in [docs/model-card.md](docs/model-card.md). It computes the features using the `shindo_est` module. Users must obtain the source files themselves; they are not included in the repository. [training/README.md](training/README.md) describes the requirements, the sources and their terms, and the commands.
 
 ## License
 

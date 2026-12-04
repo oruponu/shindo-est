@@ -144,13 +144,8 @@ class _Directory(unittest.TestCase):
         rng = np.random.default_rng(5)
         self._rewrite_probabilities(lambda size: rng.uniform(0.2, 0.4, size))
 
-    def _year(self, keep_suspicious=False):
-        allowed = selection.rows(
-            self.data,
-            self.table,
-            sources=tuning.SOURCES,
-            keep_suspicious=keep_suspicious,
-        )
+    def _year(self):
+        allowed = selection.rows(self.data, self.table)
         return selection.splits(self.data, allowed)[0]
 
 
@@ -180,13 +175,15 @@ class RunTest(_Directory):
                     )
 
     def test_tuning_leaves_out_suspicious_rows(self):
-        kept = self._year(keep_suspicious=True)
-        self.assertTrue(np.any(self.data.suspicious & kept.train))
-        self.assertTrue(np.any(self.data.suspicious & kept.test))
+        quake_year = self.data.quake_year[self.data.row_quake]
+        for years in ((2004, 2016), (2017, 2019)):
+            inside = (years[0] <= quake_year) & (quake_year <= years[1])
+            self.assertTrue(np.any(self.data.suspicious & inside))
 
         self._run()
 
         year = self._year()
+        self.assertFalse(np.any(self.data.suspicious & year.train))
         for name in _VARIANTS:
             with self.subTest(name=name):
                 record = self._record(name)
@@ -195,17 +192,18 @@ class RunTest(_Directory):
                 test_rows = self._saved(name)["test_rows"]
                 self.assertFalse(self.data.suspicious[test_rows].any())
 
-    def test_tuning_takes_the_stations_with_the_cabinet_office_arv(self):
-        (number,) = [
-            number for number, (_, jshis) in self.table.items() if jshis is None
-        ]
+    def test_tuning_leaves_out_a_station_without_an_arv(self):
+        number = synthetic.NUMBERS[7]
+        del self.table[number]
+        arv.write_table(self.arv_path, self.table)
         station = list(self.data.station_number).index(number)
+        self.assertIn(station, self.data.row_station)
 
         self._run(variants=(tuning.REFERENCE,))
 
         saved = self._saved(tuning.REFERENCE)
-        self.assertIn(station, self.data.row_station[saved["test_rows"]])
-        self.assertIn(station, saved["candidate_station"])
+        self.assertNotIn(station, self.data.row_station[saved["test_rows"]])
+        self.assertNotIn(station, saved["candidate_station"])
 
     def test_run_records_the_inputs_of_each_variant(self):
         train = np.flatnonzero(self._year().train).astype("<i8")
@@ -217,8 +215,7 @@ class RunTest(_Directory):
             with self.subTest(name=name):
                 inputs = self._record(name)["inputs"]
                 self.assertEqual(
-                    (inputs["variant"], inputs["case"], inputs["split"]),
-                    (name, tuning.CASE, "year"),
+                    (inputs["variant"], inputs["split"]), (name, "year")
                 )
                 self.assertEqual(inputs["parameters"], settings.parameters())
                 self.assertEqual(inputs["train_rows_sha256"], digest)
@@ -269,7 +266,7 @@ class RunTest(_Directory):
             )
 
             table = synthetic.arv_table()
-            table[synthetic.NUMBERS[0]] = (2.0, 2.0)
+            table[synthetic.NUMBERS[0]] = 2.0
             arv.write_table(self.arv_path, table)
             self._run()
             self.assertEqual(fit.call_count, 5)
@@ -333,16 +330,15 @@ class ReportTest(_Directory):
         self.assertTrue(
             self.data.station_held_out[self.data.row_station[rows]].any()
         )
-        values, names = selection.feature_matrix(
+        values = selection.feature_matrix(
             self.data,
             self.data.row_quake[rows],
             self.data.row_station[rows],
             self.table,
-            tuning.CASE,
             features.read_slabs(),
             threads=2,
         )
-        epi = values[:, names.index("epi")].astype(np.float64)
+        epi = values[:, features.FEATURE_NAMES.index("epi")].astype(np.float64)
         felt = self.data.felt[rows]
         weight = self.data.weight[rows]
 
@@ -507,12 +503,6 @@ class ReportTest(_Directory):
         self._rewrite_input("shindo_est", "0.0.0")
 
         with self.assertRaisesRegex(ValueError, "other shindo_est$"):
-            self._report()
-
-    def test_report_refuses_another_case(self):
-        self._rewrite_input("case", "jshis")
-
-        with self.assertRaisesRegex(ValueError, "other case$"):
             self._report()
 
     def test_report_without_a_logit_slope(self):

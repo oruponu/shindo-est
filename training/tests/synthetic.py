@@ -11,8 +11,6 @@ from training import bulletin
 from training import dataset
 
 NUMBERS = tuple(str(number) for number in range(7654321, 7654340))
-# The one station whose ARV is known from the first source only.
-_ONE_ARV = "7654323"
 
 
 def grid_dataset(last_year: int = 2020) -> dataset.Dataset:
@@ -77,14 +75,6 @@ def grid_dataset(last_year: int = 2020) -> dataset.Dataset:
     return data
 
 
-def arv_table() -> dict[str, tuple[float | None, float | None]]:
-    """Returns an ARV table of the stations of grid_dataset.
-
-    Every station has both ARVs except one, which has only the first.
-    """
-    table: dict[str, tuple[float | None, float | None]] = {
-        number: (1.0 + 0.05 * at, 1.2 + 0.03 * at)
-        for at, number in enumerate(NUMBERS)
-    }
-    table[_ONE_ARV] = (1.1, None)
-    return table
+def arv_table() -> dict[str, float]:
+    """Returns an ARV table of the stations of grid_dataset."""
+    return {number: 1.0 + 0.05 * at for at, number in enumerate(NUMBERS)}

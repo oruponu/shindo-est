@@ -4,14 +4,14 @@
 
 run trains each variant of the hurdle settings on the year split of the rows
 whose station has an ARV from the Cabinet Office, without the suspicious
-unfelt rows of shallow quakes, and writes the files of runs.Trainer. As in
-training.compare_arv, a variant is trained again unless its files are there
-and its inputs are the same, and always while the repository has changes.
+unfelt rows of shallow quakes, and writes the files of runs.Trainer. A
+variant is trained again unless its files are there and its inputs are the
+same, and always while the repository has changes.
 Nothing after selection.LAST_YEAR is trained on or predicted.
 
 report checks that each variant was trained from the inputs of now: the
-files, the training rows, the version of shindo_est, the case, and the
-settings of VARIANTS. It then measures each variant on the stations trained
+files, the training rows, the version of shindo_est, and the settings of
+VARIANTS. It then measures each variant on the stations trained
 on, the held-out stations, and all stations with the previous hurdle values,
 and compares it with REFERENCE. From the test rows of all stations it
 chooses the threshold and the logit per intensity of each variant's
@@ -48,8 +48,6 @@ from training import runs
 from training import selection
 from training import sources
 
-SOURCES = ("cabinet_office",)
-CASE = "cabinet_office"
 DEFAULT_OUT = features.REPOSITORY / "training" / "data" / "tuning"
 BASELINE = "baseline"
 REFERENCE = "guard"
@@ -119,24 +117,8 @@ _logger = logging.getLogger(__name__)
 type _Json = dict[str, Any]
 
 
-def rows(
-    data: dataset.Dataset, table: selection.ArvTable
-) -> npt.NDArray[np.bool_]:
-    """Returns the rows that choosing may use.
-
-    Args:
-        data: The dataset.
-        table: The ARV table.
-
-    Returns:
-        The rows of selection.rows whose station has an ARV from SOURCES,
-        without the suspicious rows of shallow quakes.
-    """
-    return selection.rows(data, table, sources=SOURCES, keep_suspicious=False)
-
-
 def split(data: dataset.Dataset, table: selection.ArvTable) -> selection.Split:
-    """Returns the year split of rows.
+    """Returns the year split of selection.rows.
 
     Args:
         data: The dataset.
@@ -147,7 +129,7 @@ def split(data: dataset.Dataset, table: selection.ArvTable) -> selection.Split:
         stations not held out and measures the rows of selection.TEST_YEARS
         at every station.
     """
-    return selection.splits(data, rows(data, table))[0]
+    return selection.splits(data, selection.rows(data, table))[0]
 
 
 def run(
@@ -192,7 +174,7 @@ def run(
         table,
         features.read_slabs(),
         threads,
-        selection.stations_with_arv(data, table, SOURCES),
+        selection.stations_with_arv(data, table),
     )
     head, dirty = runs.revision()
     common = {
@@ -202,7 +184,6 @@ def run(
         "shindo_est": shindo_est.__version__,
         "head": head,
         "dirty": dirty,
-        "case": CASE,
         "split": year.name,
         "train_rows_sha256": _rows_digest(year.train),
     }
@@ -219,7 +200,7 @@ def run(
             _logger.info("%s: trained already", name)
             continue
         _logger.info("%s: training", name)
-        trainer.train(CASE, year, settings, directory, inputs)
+        trainer.train(year, settings, directory, inputs)
 
 
 def report(
@@ -254,7 +235,7 @@ def report(
         ValueError: Nothing has been trained, a file cannot be read as a
             dataset or an ARV table, a variant was not trained from the
             inputs of now (the files, the training rows, the version of
-            shindo_est, the case, and the settings of VARIANTS), its
+            shindo_est, and the settings of VARIANTS), its
             predictions are not of the test rows and the candidates of the
             split, or its threshold cannot be chosen.
         OSError: A file cannot be read or written.
@@ -274,7 +255,7 @@ def report(
         raise ValueError(f"{out_directory}: no variant has been trained")
     year = split(data, table)
     candidates = selection.candidates(
-        data, year.test, selection.stations_with_arv(data, table, SOURCES)
+        data, year.test, selection.stations_with_arv(data, table)
     )
     slab_digests = [
         sources.file_sha256(path) for path in features.SLAB_GRIDS
@@ -285,7 +266,7 @@ def report(
         for name, directory in directories.items()
     }
     epi = runs.distances(
-        data, table, CASE, np.flatnonzero(year.test), threads=threads
+        data, table, np.flatnonzero(year.test), threads=threads
     )
     groups = runs.groups(data)
     variants: _Json = {}
@@ -377,11 +358,14 @@ def _record(
             their order.
         train_digest: The digest of the training rows of the split now.
 
+    Returns:
+        The record, read from runs.RECORD in directory.
+
     Raises:
         ValueError: The record names other slab grids than those of
             slab_digests, other training rows than those of train_digest,
-            another version of shindo_est, another case than CASE, another
-            variant, or other settings than VARIANTS gives it now.
+            another version of shindo_est, another variant, or other
+            settings than VARIANTS gives it now.
     """
     record: _Json = json.loads(
         (directory / runs.RECORD).read_text(encoding="ascii")
@@ -390,7 +374,6 @@ def _record(
         "slabs": list(slab_digests),
         "train_rows_sha256": train_digest,
         "shindo_est": shindo_est.__version__,
-        "case": CASE,
         "variant": name,
         "parameters": VARIANTS[name].parameters(),
     }
@@ -489,8 +472,9 @@ def _differences(
     if REFERENCE not in variants:
         return {group: {} for group in runs.GROUPS}
     reference = variants[REFERENCE]["groups"]
-    return {
-        group: {
+    differences = {}
+    for group in runs.GROUPS:
+        differences[group] = {
             f"{name} - {REFERENCE}": _difference(
                 errors[name][group],
                 errors[REFERENCE][group],
@@ -500,8 +484,7 @@ def _differences(
             for name, variant in variants.items()
             if name != REFERENCE
         }
-        for group in runs.GROUPS
-    }
+    return differences
 
 
 def _difference(

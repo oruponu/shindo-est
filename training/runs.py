@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Trains the hurdle model on a split and measures its predictions.
 
-Trainer.train writes, for one case and split, the two models, the
+Trainer.train writes, for one split, the two models, the
 predictions of the test rows and of every candidate station of the test
 quakes, and the record. The record is written last and holds the inputs, so
 that complete tells a finished training from a stopped or outdated one. load
@@ -56,7 +56,7 @@ type Errors = tuple[npt.NDArray[np.int32], npt.NDArray[np.float64]]
 
 @dataclasses.dataclass(frozen=True)
 class Predictions:
-    """The predictions of one case on one split.
+    """The predictions on one split.
 
     Attributes:
         test_rows: The index of each test row in the dataset.
@@ -96,7 +96,7 @@ class Predictions:
 
 @dataclasses.dataclass(frozen=True)
 class Trainer:
-    """Trains and predicts the cases on the splits of one dataset.
+    """A dataset and what training and predicting on its splits need.
 
     Attributes:
         data: The dataset.
@@ -115,16 +115,14 @@ class Trainer:
 
     def train(
         self,
-        case: str,
         split: selection.Split,
         settings: hurdle.Settings,
         directory: pathlib.Path,
         inputs: Mapping[str, object],
     ) -> None:
-        """Trains one case on one split and writes FILES, the record last.
+        """Trains on one split and writes FILES, the record last.
 
         Args:
-            case: One of selection.CASES.
             split: The split to train and predict.
             settings: The training settings.
             directory: The directory to write FILES to.
@@ -136,12 +134,10 @@ class Trainer:
         started = time.monotonic()
         data = self.data
         train = np.flatnonzero(split.train)
-        values, names = self._features(
-            data.row_quake[train], data.row_station[train], case
-        )
+        values = self._features(data.row_quake[train], data.row_station[train])
         model = hurdle.fit(
             values,
-            names,
+            features.FEATURE_NAMES,
             data.row_quake[train],
             data.felt[train],
             data.observed[train],
@@ -152,13 +148,13 @@ class Trainer:
         del values
         test = np.flatnonzero(split.test)
         test_probability, test_regression = self.predict(
-            model, data.row_quake[test], data.row_station[test], case
+            model, data.row_quake[test], data.row_station[test]
         )
         quakes, stations = selection.candidates(
             data, split.test, self.eligible
         )
         candidate_probability, candidate_regression = self.predict(
-            model, quakes, stations, case
+            model, quakes, stations
         )
         model.classifier.save_model(directory / "classifier.txt")
         model.regressor.save_model(directory / "regressor.txt")
@@ -191,14 +187,13 @@ class Trainer:
         (directory / RECORD).write_text(
             json.dumps(record, indent=2) + "\n", encoding="ascii"
         )
-        _logger.info("%s/%s: trained in %.1f s", case, split.name, seconds)
+        _logger.info("%s: trained in %.1f s", split.name, seconds)
 
     def predict(
         self,
         model: hurdle.Hurdle,
         quakes: npt.NDArray[np.int32],
         stations: npt.NDArray[np.int32],
-        case: str,
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """Predicts pairs of a quake and a station a batch at a time.
 
@@ -206,7 +201,6 @@ class Trainer:
             model: The trained models.
             quakes: The quake of each pair.
             stations: The station of each pair.
-            case: The case the model was trained on.
 
         Returns:
             A tuple (probability, regression) of the felt probability and the
@@ -216,7 +210,7 @@ class Trainer:
         regression = np.empty(len(quakes))
         for start in range(0, len(quakes), _PREDICTION_BATCH):
             batch = slice(start, start + _PREDICTION_BATCH)
-            values, _ = self._features(quakes[batch], stations[batch], case)
+            values = self._features(quakes[batch], stations[batch])
             probability[batch], regression[batch] = model.predict(values)
         return probability, regression
 
@@ -224,14 +218,12 @@ class Trainer:
         self,
         quakes: npt.NDArray[np.int32],
         stations: npt.NDArray[np.int32],
-        case: str,
-    ) -> tuple[npt.NDArray[np.float32], tuple[str, ...]]:
+    ) -> npt.NDArray[np.float32]:
         return selection.feature_matrix(
             self.data,
             quakes,
             stations,
             self.table,
-            case,
             self.slabs,
             threads=self.threads,
         )
@@ -251,7 +243,7 @@ def revision() -> tuple[str, bool]:
 
 
 def complete(directory: pathlib.Path, inputs: Mapping[str, object]) -> bool:
-    """Returns whether a case and split was trained from the same inputs.
+    """Returns whether a split was trained from the same inputs.
 
     A record that cannot be read, as after a stop while writing it, counts
     as not trained.
@@ -285,7 +277,7 @@ def load(
     split: selection.Split,
     candidates: tuple[npt.NDArray[np.int32], npt.NDArray[np.int32]],
 ) -> Predictions:
-    """Reads the predictions of a case on a split and checks what they are of.
+    """Reads the predictions on a split and checks what they are of.
 
     Args:
         directory: The directory Trainer.train wrote to.
@@ -338,11 +330,11 @@ def measure(
     *,
     offset: float = 0.0,
 ) -> tuple[dict[str, Any], Errors]:
-    """Measures one case on some stations.
+    """Measures predictions on some stations.
 
     Args:
         data: The dataset.
-        predicted: The predictions of the case.
+        predicted: The predictions.
         chosen: Whether each station is measured.
         values: The hurdle values that turn the predictions into displays.
         offset: The intensity added to every regression value, as
@@ -397,11 +389,11 @@ def measure(
 
 
 def difference(errors: Errors, first_errors: Errors) -> dict[str, float] | None:
-    """Returns the RMSE difference from the first case and its interval.
+    """Returns the RMSE difference from another model and its interval.
 
     Args:
-        errors: The errors of a case, as measure returns them.
-        first_errors: The errors of the first case on the same rows.
+        errors: The errors of a model, as measure returns them.
+        first_errors: The errors of the other model on the same rows.
 
     Returns:
         The difference and its interval by INTERVAL, None without rows.
@@ -418,7 +410,6 @@ def difference(errors: Errors, first_errors: Errors) -> dict[str, float] | None:
 def distances(
     data: dataset.Dataset,
     table: selection.ArvTable,
-    case: str,
     rows: npt.NDArray[np.intp],
     *,
     threads: int,
@@ -428,7 +419,6 @@ def distances(
     Args:
         data: The dataset.
         table: The ARV table.
-        case: One of selection.CASES, whose features give the distance.
         rows: The index of each row in the dataset.
         threads: The number of threads computing features.
 
@@ -436,20 +426,20 @@ def distances(
         The epi feature of each row, in the order of rows.
 
     Raises:
-        ValueError: The station of a row has no ARV for the case.
+        ValueError: The station of a row has no ARV.
         features.StaleExtensionError: The installed extension is out of
             date.
     """
-    values, names = selection.feature_matrix(
+    values = selection.feature_matrix(
         data,
         data.row_quake[rows],
         data.row_station[rows],
         table,
-        case,
         features.read_slabs(),
         threads=threads,
     )
-    return values[:, names.index("epi")].astype(np.float64)
+    epi = features.FEATURE_NAMES.index("epi")
+    return values[:, epi].astype(np.float64)
 
 
 def markdown_table(

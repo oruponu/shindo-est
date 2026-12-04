@@ -25,7 +25,7 @@ describe('fieldOf', () => {
   });
 
   it('finds an ARV table and a quake file by their content', async () => {
-    const arv = new File(['number,cabinet_office,jshis\r\n'], 'renamed.txt');
+    const arv = new File(['number,arv\r\n'], 'renamed.txt');
     const quake = new File(['{"format": "shindo-est-quake-1"}'], 'quake');
     expect(await fieldOf(arv)).toBe('arv');
     expect(await fieldOf(quake)).toBe('quake');
@@ -33,7 +33,7 @@ describe('fieldOf', () => {
 
   it('places no other file', async () => {
     const files = [
-      new File(['number,cabinet_office\n'], 'arv.csv'),
+      new File(['number,value\n'], 'arv.csv'),
       new File(['{"format": "x"}'], 'other.json'),
       new File(['[1, 2]'], 'list.json'),
       new File(['not json'], 'notes.json'),
@@ -74,7 +74,7 @@ describe('placementsOf', () => {
   it('places the other files when one cannot be read', async () => {
     const files = [
       new GoneFile([''], 'arv.csv'),
-      new File(['number,cabinet_office,jshis\n'], 'arv.csv'),
+      new File(['number,arv\n'], 'arv.csv'),
       new File(['notes'], 'notes.txt'),
     ];
     expect(await placementsOf(files)).toEqual([

@@ -37,7 +37,7 @@ describe('parseQuake', () => {
 
   it('rejects text that is not JSON', () => {
     expect(() => {
-      parseQuake('number,cabinet_office,jshis\n');
+      parseQuake('number,arv\n');
     }).toThrow(/JSON/);
   });
 

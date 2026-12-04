@@ -17,15 +17,6 @@ from training import mesh
 _MINUS_SIGMA = chr(0xFF0D) + chr(0x03C3)
 _MEAN = chr(0x5E73) + chr(0x5747)
 _HEADER = f'"MeshCode","{_MINUS_SIGMA}","{_MEAN}","Longuitude","Laitude"'
-_JSHIS_COMMENTS = [
-    "#",
-    "# VER. = 1.0",
-    "# DATE = 2022-05-30",
-    "#",
-    "# UPDATED",
-    "#",
-    "# CODE, JCODE, AVS, ARV, AVS_EB, AVS_REF",
-]
 _STATIONS = (
     "7654321\tTest\t3520\t13900\t199604011200\t\n"
     "7654322\tOther\t3540\t13945\t199604011200\t\n"
@@ -64,13 +55,6 @@ class ArvTest(unittest.TestCase):
         text = "\r\n".join([_HEADER, *lines]) + "\r\n"
         return self._zip(
             arv.CABINET_OFFICE, {"to250mr3japan.csv": text}, "cp932"
-        )
-
-    def _jshis(self, lines, comments=None):
-        comments = _JSHIS_COMMENTS if comments is None else comments
-        text = "\r\n".join([*comments, *lines]) + "\r\n"
-        return self._zip(
-            arv.JSHIS, {"Z-V4/Z-V4-JAPAN-AMP-VS400_M250.csv": text}
         )
 
     def test_cabinet_office_uses_the_minus_sigma_column(self):
@@ -123,57 +107,12 @@ class ArvTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, _FIRST):
             arv.read_cabinet_office(path, {_FIRST})
 
-    def test_jshis_reads_the_arv_column(self):
-        path = self._jshis([
-            f"{_FIRST}, 4,510.4,   0.8125,-,0",
-            f"{_SECOND}, 4,250.0,   1.2500,-,0",
-        ])
-
-        self.assertEqual(arv.read_jshis(path, {_FIRST}), {_FIRST: 0.8125})
-
-    def test_jshis_skips_values_that_are_not_positive(self):
-        path = self._jshis([
-            f"{_FIRST}, 4,510.4,-,-,0",
-            f"{_SECOND}, 0,  0.0,   0.0000,-,0",
-            "5339000012, 4,510.4,  -1.2000,-,0",
-            "5339000021, 4,510.4,      nan,-,0",
-            f"5339000022, 4,510.4,   0.8{chr(0xB2)}25,-,0",
-        ])
-
-        table = arv.read_jshis(
-            path, {_FIRST, _SECOND, "5339000012", "5339000021", "5339000022"}
-        )
-
-        self.assertEqual(table, {})
-
-    def test_jshis_checks_the_columns(self):
-        for comments in (
-            [*_JSHIS_COMMENTS[:-1], "# CODE, JCODE, ARV, AVS"],
-            [],
-        ):
-            with self.subTest(comments=comments):
-                path = self._jshis([f"{_FIRST}, 4,510.4,0.8,-,0"], comments)
-                with self.assertRaisesRegex(ValueError, "ARV"):
-                    arv.read_jshis(path, {_FIRST})
-
-    def test_jshis_rejects_repeated_meshes(self):
-        path = self._jshis([
-            f"{_FIRST}, 4,510.4,   0.8125,-,0",
-            f"{_FIRST}, 4,510.4,   0.9000,-,0",
-        ])
-
-        with self.assertRaisesRegex(ValueError, _FIRST):
-            arv.read_jshis(path, {_FIRST})
-
     def test_zip_needs_one_csv(self):
         for entries in ({}, {"a.csv": "", "b.CSV": ""}):
-            for read in (arv.read_cabinet_office, arv.read_jshis):
-                with self.subTest(entries=list(entries), read=read.__name__):
-                    path = self._zip(
-                        "ground.zip", {"readme.txt": "", **entries}
-                    )
-                    with self.assertRaisesRegex(ValueError, "ground.zip"):
-                        read(path, {_FIRST})
+            with self.subTest(entries=list(entries)):
+                path = self._zip("ground.zip", {"readme.txt": "", **entries})
+                with self.assertRaisesRegex(ValueError, "ground.zip"):
+                    arv.read_cabinet_office(path, {_FIRST})
 
     def test_station_meshes_hold_the_stations(self):
         stations = [
@@ -217,11 +156,7 @@ class ArvTest(unittest.TestCase):
         )
 
     def test_table_round_trips(self):
-        table = {
-            "7654322": (1.514, None),
-            "7654321": (0.1 + 0.2, 0.8125),
-            "7654323": (None, None),
-        }
+        table = {"7654322": 1.514, "7654321": 0.1 + 0.2}
         path = self.root / "arv.csv"
 
         arv.write_table(path, table)
@@ -229,18 +164,18 @@ class ArvTest(unittest.TestCase):
         self.assertEqual(arv.read_table(path), table)
         self.assertEqual(
             path.read_text(encoding="ascii"),
-            "number,cabinet_office,jshis\n"
-            "7654321,0.30000000000000004,0.8125\n"
-            "7654322,1.514,\n"
-            "7654323,,\n",
+            "number,arv\n7654321,0.30000000000000004\n7654322,1.514\n",
         )
 
     def test_read_table_rejects_other_files(self):
         path = self.root / "arv.csv"
         for text in (
-            "number,jshis,cabinet_office\n",
-            "number,cabinet_office,jshis\n7654321,1.0\n",
-            "number,cabinet_office,jshis\n7654321,x,\n",
+            "number,value\n7654321,1.0\n",
+            "number,arv\n7654321\n",
+            "number,arv\n7654321,1.0,1.1\n",
+            "number,arv\n7654321,\n",
+            "number,arv\n7654321,x\n",
+            "number,arv\n7654321,1.0\n7654321,1.1\n",
         ):
             with self.subTest(text=text):
                 path.write_text(text, encoding="ascii")
@@ -257,17 +192,8 @@ class ArvTest(unittest.TestCase):
         cabinet_office = self._cabinet_office(
             [f'"{_FIRST}",0.310,0.229,139.0,35.3']
         )
-        jshis = self._jshis([
-            f"{_FIRST}, 4,510.4,   0.8125,-,0",
-            f"{_SECOND}, 4,250.0,   1.2500,-,0",
-        ])
         cabinet_office.rename(ground / arv.CABINET_OFFICE)
-        jshis.rename(ground / arv.JSHIS)
-        paths = [
-            jma / "code_p.zip",
-            ground / arv.CABINET_OFFICE,
-            ground / arv.JSHIS,
-        ]
+        paths = [jma / "code_p.zip", ground / arv.CABINET_OFFICE]
         sums = "".join(
             f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
             for path in paths
@@ -292,17 +218,9 @@ class ArvTest(unittest.TestCase):
             ])
 
         self.assertEqual(status, 0)
-        self.assertEqual(
-            arv.read_table(out),
-            {
-                "7654321": (1.514, 0.8125),
-                "7654322": (None, 1.25),
-                "7654323": (None, None),
-            },
-        )
+        self.assertEqual(arv.read_table(out), {"7654321": 1.514})
         self.assertIn(
-            str(arv.Coverage(stations=3, cabinet_office=1, jshis=2, both=1)),
-            output.getvalue(),
+            str(arv.Coverage(stations=3, with_arv=1)), output.getvalue()
         )
         self.assertEqual(len(logs.output), 1)
         self.assertIn("7654323", logs.output[0])
@@ -311,7 +229,7 @@ class ArvTest(unittest.TestCase):
         jma, ground, sums = self._sources()
         lines = sums.splitlines(keepends=True)
         (self.root / "SHA256SUMS").write_text(
-            "".join(lines[:2]), encoding="ascii"
+            "".join(lines[:1]), encoding="ascii"
         )
         out = self.root / "arv.csv"
 

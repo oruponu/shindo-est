@@ -68,8 +68,6 @@ HURDLE = metrics.HurdleValues(
     unfelt_ceiling=0.49,
     logit_per_intensity=1.4,
 )
-SOURCES = ("cabinet_office",)
-CASE = "cabinet_office"
 TRAINING_YEARS = (2004, 2019)
 TEST_YEARS = (2020, 2024)
 # The years of the distributed model, which the manifest names.
@@ -162,12 +160,9 @@ def evaluation_split(
     Returns:
         The split that trains on the rows of TRAINING_YEARS at the stations
         not held out and measures the rows of TEST_YEARS at every station,
-        both among the rows of selection.usable with an ARV from SOURCES and
-        without the suspicious rows of shallow quakes.
+        both among the rows of selection.usable.
     """
-    usable = selection.usable(
-        data, table, sources=SOURCES, keep_suspicious=False
-    )
+    usable = selection.usable(data, table)
     year = data.quake_year[data.row_quake]
     trainable = usable & ~data.station_held_out[data.row_station]
     return selection.Split(
@@ -223,7 +218,7 @@ def evaluate(
     data = dataset.Dataset.load(dataset_path)
     table = arv.read_table(arv_path)
     split = evaluation_split(data, table)
-    eligible = selection.stations_with_arv(data, table, SOURCES)
+    eligible = selection.stations_with_arv(data, table)
     if not evaluated:
         if not split.test.any():
             raise FinalRunError(
@@ -233,7 +228,7 @@ def evaluate(
         trainer = runs.Trainer(
             data, table, features.read_slabs(), threads, eligible
         )
-        trainer.train(CASE, split, SETTINGS, directory, inputs)
+        trainer.train(split, SETTINGS, directory, inputs)
     predicted = runs.load(
         directory,
         digests,
@@ -298,12 +293,9 @@ def build_rows(
 
     Returns:
         The rows of BUILD_YEARS at every station, the held-out ones too,
-        among the stations with an ARV from SOURCES and without the
-        suspicious rows of shallow quakes.
+        among the rows of selection.usable.
     """
-    usable = selection.usable(
-        data, table, sources=SOURCES, keep_suspicious=False
-    )
+    usable = selection.usable(data, table)
     year = data.quake_year[data.row_quake]
     return usable & _between(year, BUILD_YEARS)
 
@@ -443,7 +435,7 @@ def check(
     (directory / CHECK_RECORD).unlink(missing_ok=True)
     data = dataset.Dataset.load(dataset_path)
     table = arv.read_table(arv_path)
-    eligible = selection.stations_with_arv(data, table, SOURCES)
+    eligible = selection.stations_with_arv(data, table)
     pairs = _test_candidates(data, table, eligible)
     expected = _lightgbm_predictions(
         boosters,
@@ -771,15 +763,15 @@ def _train(
         A tuple (early, rounds, model) of the models that stopped early, the
         rounds of the refit, and the models refitted on every row.
     """
-    values, names = selection.feature_matrix(
+    values = selection.feature_matrix(
         data,
         data.row_quake[rows],
         data.row_station[rows],
         table,
-        CASE,
         features.read_slabs(),
         threads=threads,
     )
+    names = features.FEATURE_NAMES
     felt = data.felt[rows]
     observed = data.observed[rows]
     weight = data.weight[rows]
@@ -802,14 +794,10 @@ def _train(
 def _station_arv(
     data: dataset.Dataset, table: selection.ArvTable
 ) -> npt.NDArray[np.float64]:
-    """Returns the Cabinet Office ARV of each station, NaN without one."""
-    station_arv = np.full(len(data.station_number), math.nan)
-    for at, number in enumerate(data.station_number):
-        # The Cabinet Office's ARV comes first in each entry of the table.
-        value = table.get(str(number), (None, None))[0]
-        if value is not None:
-            station_arv[at] = value
-    return station_arv
+    """Returns the ARV of each station, NaN without one."""
+    return np.array(
+        [table.get(str(number), math.nan) for number in data.station_number]
+    )
 
 
 def _hypocenter(data: dataset.Dataset, quake: int) -> shindo_est.Hypocenter:
@@ -850,8 +838,8 @@ def _lightgbm_predictions(
         order of the pairs.
     """
     quakes, stations = pairs
-    features_of_pairs, _ = selection.feature_matrix(
-        data, quakes, stations, table, CASE, slabs, threads=threads
+    features_of_pairs = selection.feature_matrix(
+        data, quakes, stations, table, slabs, threads=threads
     )
     probability, regression = boosters.predict(features_of_pairs)
     shown = metrics.display(probability, regression, values)
@@ -1108,7 +1096,7 @@ def _breakdown(
 
     Args:
         data: The dataset.
-        table: The ARV table, for the distances of CASE.
+        table: The ARV table, for the distances.
         predicted: The predictions of the test rows.
         threads: The number of threads computing the distances.
 
@@ -1125,7 +1113,7 @@ def _breakdown(
         "depth": (data.quake_depth[quakes], metrics.DEPTH_EDGES),
         "magnitude": (data.quake_magnitude[quakes], metrics.MAGNITUDE_EDGES),
         "distance": (
-            runs.distances(data, table, CASE, rows, threads=threads),
+            runs.distances(data, table, rows, threads=threads),
             metrics.DISTANCE_EDGES,
         ),
     }

@@ -1,14 +1,13 @@
 # Copyright 2026 oruponu
 # SPDX-License-Identifier: MIT
-"""Looks up the ARV of each station in the two sources of ground data.
+"""Looks up the ARV of each station in the Cabinet Office's ground data.
 
 The ARV is the amplification of peak ground velocity from the engineering
 bedrock to the surface. The Cabinet Office's nationwide intensity increments
 give it as 10 ** (increment / 1.72), rounded to three decimals, from the
-increment one sigma below the mean. J-SHIS gives it directly for its surface
-ground model. Both are read from the ZIP files as distributed, and each
-station takes the value of the 250 m mesh holding its position. A value that
-is missing is left out instead of being filled in.
+increment one sigma below the mean. They are read from the ZIP file as
+distributed, and each station takes the value of the 250 m mesh holding its
+position. A value that is missing is left out instead of being filled in.
 
 Usage:
     python -m training.arv [--sums PATH] [--jma DIR] [--ground DIR]
@@ -20,7 +19,6 @@ from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 import contextlib
 import dataclasses
 import io
-import itertools
 import logging
 import math
 import pathlib
@@ -34,35 +32,28 @@ from training import mesh
 from training import sources
 
 CABINET_OFFICE = "to250mr3japan.zip"
-JSHIS = "Z-V4-JAPAN-AMP-VS400_M250.zip"
 DEFAULT_GROUND_DIRECTORY = features.REPOSITORY / "training" / "data" / "ground"
 DEFAULT_TABLE = features.REPOSITORY / "training" / "data" / "arv.csv"
 
 _INCREMENT_PER_DECADE = 1.72
 _DECIMALS = 3
 _CODE_LENGTH = 10
-_JSHIS_COLUMNS = ["CODE", "JCODE", "AVS", "ARV"]
-_JSHIS_ARV = 3
-_TABLE_HEADER = "number,cabinet_office,jshis"
+_TABLE_HEADER = "number,arv"
 
 _logger = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
 class Coverage:
-    """How many stations have an ARV from each source.
+    """How many stations have an ARV.
 
     Attributes:
         stations: Every station in code_p.dat.
-        cabinet_office: The stations with an ARV from the Cabinet Office.
-        jshis: The stations with an ARV from J-SHIS.
-        both: The stations with an ARV from both.
+        with_arv: The stations with an ARV.
     """
 
     stations: int
-    cabinet_office: int
-    jshis: int
-    both: int
+    with_arv: int
 
 
 def read_cabinet_office(
@@ -109,50 +100,6 @@ def read_cabinet_office(
                 table[code] = round(
                     10 ** (increment / _INCREMENT_PER_DECADE), _DECIMALS
                 )
-    return table
-
-
-def read_jshis(
-    path: pathlib.Path, meshes: Collection[str]
-) -> dict[str, float]:
-    """Reads the ARV of some meshes from J-SHIS's surface ground model.
-
-    The CSV file starts with comment lines, the last of which names the
-    columns, and the ARV is the fourth column.
-
-    Args:
-        path: The ZIP file holding the CSV file.
-        meshes: The mesh codes to read.
-
-    Returns:
-        The ARV of each mesh in meshes whose ARV is a positive number.
-
-    Raises:
-        ValueError: The ZIP file does not hold exactly one CSV file, the
-            columns do not start with CODE, JCODE, AVS, and ARV, or a mesh in
-            meshes appears twice.
-        zipfile.BadZipFile: The file is not a ZIP file.
-        OSError: The file cannot be read.
-    """
-    wanted = {code.encode("ascii") for code in meshes}
-    table: dict[str, float] = {}
-    seen: set[str] = set()
-    with _open_csv(path) as file:
-        first_row = file.readline()
-        comment = b""
-        while first_row.startswith(b"#"):
-            comment = first_row
-            first_row = file.readline()
-        _check_jshis_columns(comment, path)
-        for row in itertools.chain([first_row], file):
-            columns = row.split(b",")
-            if columns[0] not in wanted or len(columns) <= _JSHIS_ARV:
-                continue
-            code = columns[0].decode("ascii")
-            _see(seen, code, path)
-            value = _finite(columns[_JSHIS_ARV])
-            if value is not None and value > 0:
-                table[code] = value
     return table
 
 
@@ -204,39 +151,31 @@ def station_arv(
     }
 
 
-def write_table(
-    path: pathlib.Path, table: Mapping[str, tuple[float | None, float | None]]
-) -> None:
-    """Writes the ARVs of the stations as CSV in the order of the numbers.
+def write_table(path: pathlib.Path, table: Mapping[str, float]) -> None:
+    """Writes the ARV of each station as CSV in the order of the numbers.
 
     Args:
         path: The CSV file.
-        table: The ARVs from the Cabinet Office and from J-SHIS of each
-            station number, None where a source has none.
+        table: The ARV of each station number.
 
     Raises:
         OSError: The file cannot be written.
     """
     lines = [_TABLE_HEADER]
-    for number in sorted(table):
-        cabinet_office, jshis = table[number]
-        lines.append(f"{number},{_text(cabinet_office)},{_text(jshis)}")
+    lines += [f"{number},{table[number]!r}" for number in sorted(table)]
     path.write_text(
         "".join(f"{line}\n" for line in lines), encoding="ascii", newline=""
     )
 
 
-def read_table(
-    path: pathlib.Path,
-) -> dict[str, tuple[float | None, float | None]]:
+def read_table(path: pathlib.Path) -> dict[str, float]:
     """Reads a table written by write_table.
 
     Args:
         path: The CSV file.
 
     Returns:
-        The ARVs from the Cabinet Office and from J-SHIS of each station
-        number, None where a source has none.
+        The ARV of each station number.
 
     Raises:
         ValueError: The file is not a table of ARVs. The message names the
@@ -246,13 +185,13 @@ def read_table(
     lines = path.read_text(encoding="ascii").splitlines()
     if not lines or lines[0] != _TABLE_HEADER:
         raise ValueError(f"{path}: the header is not {_TABLE_HEADER}")
-    table: dict[str, tuple[float | None, float | None]] = {}
+    table: dict[str, float] = {}
     for number, line in enumerate(lines[1:], start=2):
         columns = line.split(",")
-        if len(columns) != 3 or columns[0] in table:
-            raise ValueError(f"{path}:{number}: not a new station and 2 ARVs")
+        if len(columns) != 2 or columns[0] in table:
+            raise ValueError(f"{path}:{number}: not a new station and an ARV")
         try:
-            table[columns[0]] = (_value(columns[1]), _value(columns[2]))
+            table[columns[0]] = float(columns[1])
         except ValueError as error:
             raise ValueError(f"{path}:{number}: {error}") from error
     return table
@@ -268,12 +207,12 @@ def build(
 
     Args:
         jma: The directory holding code_p.zip.
-        ground: The directory holding the Cabinet Office and J-SHIS files.
+        ground: The directory holding the Cabinet Office's file.
         out: The CSV file to write.
         sums_path: The SHA256SUMS file.
 
     Returns:
-        How many stations have an ARV from each source.
+        How many stations have an ARV.
 
     Raises:
         sources.SourceError: A source fails its check.
@@ -284,32 +223,15 @@ def build(
     sums = sources.read_sums(sums_path)
     station_list = jma / "code_p.zip"
     cabinet_office_path = ground / CABINET_OFFICE
-    jshis_path = ground / JSHIS
-    for path in (station_list, cabinet_office_path, jshis_path):
+    for path in (station_list, cabinet_office_path):
         sources.verify(path, sums)
     stations = bulletin.read_stations(bulletin.read_zip(station_list))
     meshes = station_meshes(stations)
-    codes = set(meshes.values())
-    cabinet_office = station_arv(
-        meshes, read_cabinet_office(cabinet_office_path, codes)
+    table = station_arv(
+        meshes, read_cabinet_office(cabinet_office_path, set(meshes.values()))
     )
-    jshis = station_arv(meshes, read_jshis(jshis_path, codes))
-    write_table(
-        out,
-        {
-            station.number: (
-                cabinet_office.get(station.number),
-                jshis.get(station.number),
-            )
-            for station in stations
-        },
-    )
-    return Coverage(
-        stations=len(stations),
-        cabinet_office=len(cabinet_office),
-        jshis=len(jshis),
-        both=len(cabinet_office.keys() & jshis.keys()),
-    )
+    write_table(out, table)
+    return Coverage(stations=len(stations), with_arv=len(table))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -370,36 +292,18 @@ def _open_csv(path: pathlib.Path) -> Iterator[IO[bytes]]:
             yield file
 
 
-def _check_jshis_columns(comment: bytes, path: pathlib.Path) -> None:
-    text = comment.removeprefix(b"#").decode("ascii", "replace")
-    names = [name.strip() for name in text.split(",")]
-    if names[: len(_JSHIS_COLUMNS)] != _JSHIS_COLUMNS:
-        raise ValueError(
-            f"{path}: the columns are {text.strip()!r}, not starting with"
-            f" {", ".join(_JSHIS_COLUMNS)}"
-        )
-
-
 def _see(seen: set[str], code: str, path: pathlib.Path) -> None:
     if code in seen:
         raise ValueError(f"{path}: mesh {code} appears twice")
     seen.add(code)
 
 
-def _finite(text: str | bytes) -> float | None:
+def _finite(text: str) -> float | None:
     try:
         value = float(text)
     except ValueError:
         return None
     return value if math.isfinite(value) else None
-
-
-def _text(value: float | None) -> str:
-    return "" if value is None else repr(value)
-
-
-def _value(text: str) -> float | None:
-    return None if text == "" else float(text)
 
 
 if __name__ == "__main__":

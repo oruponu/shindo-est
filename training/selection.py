@@ -4,12 +4,9 @@
 
 Every row given to training or evaluation while choosing passes rows(): a
 quake from FIRST_YEAR to LAST_YEAR, so the later quakes stay unseen for the
-final report, and a station with an ARV from the given sources. The ARV
-comparison asks for both sources, so that every case learns and is measured
-on the same rows; later choices ask for the chosen source only, and may
-leave out the suspicious unfelt rows of shallow quakes. Training never
-uses a held-out station; the tests use every station, so that held-out
-stations can be measured apart.
+final report, a station with an ARV, and not a suspicious unfelt row of a
+shallow quake. Training never uses a held-out station; the tests use every
+station, so that held-out stations can be measured apart.
 """
 
 from collections.abc import Mapping
@@ -32,14 +29,8 @@ TEST_YEARS = (2017, LAST_YEAR)
 # rows: a deep quake can leave a station unshaken next to one that
 # recorded 2.5, so its rows are kept as likely real.
 DEEP_QUAKE_DEPTH = 150.0
-CASES = ("cabinet_office", "jshis", "none")
-COMPARED_SOURCES = ("cabinet_office", "jshis")
 
-# The column of the ARV table that each case takes.
-_SOURCES = {"cabinet_office": 0, "jshis": 1, "none": 0}
-_ARV_FEATURE = "log_arv"
-
-type ArvTable = Mapping[str, tuple[float | None, float | None]]
+type ArvTable = Mapping[str, float]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,95 +49,49 @@ class Split:
 
 
 def stations_with_arv(
-    data: dataset.Dataset, table: ArvTable, sources: Sequence[str]
+    data: dataset.Dataset, table: ArvTable
 ) -> npt.NDArray[np.bool_]:
-    """Returns whether each station has an ARV from every given source.
+    """Returns whether each station has an ARV.
 
     Args:
         data: The dataset.
-        table: The ARVs from the Cabinet Office and from J-SHIS of each
-            station number, None where a source has none.
-        sources: Some of COMPARED_SOURCES.
-
-    Raises:
-        ValueError: A source is not one of COMPARED_SOURCES.
+        table: The ARV of each station number.
     """
-    unknown = [name for name in sources if name not in COMPARED_SOURCES]
-    if unknown:
-        raise ValueError(
-            f"unknown sources {unknown}; known: {COMPARED_SOURCES}"
-        )
-    columns = [_SOURCES[name] for name in sources]
     return np.array(
-        [
-            all(
-                table.get(str(number), (None, None))[column] is not None
-                for column in columns
-            )
-            for number in data.station_number
-        ],
+        [str(number) in table for number in data.station_number],
         dtype=np.bool_,
     )
 
 
-def usable(
-    data: dataset.Dataset,
-    table: ArvTable,
-    *,
-    sources: Sequence[str] = COMPARED_SOURCES,
-    keep_suspicious: bool = True,
-) -> npt.NDArray[np.bool_]:
+def usable(data: dataset.Dataset, table: ArvTable) -> npt.NDArray[np.bool_]:
     """Returns the rows of any year that training or evaluation may use.
 
     Args:
         data: The dataset.
         table: The ARV table given to stations_with_arv().
-        sources: The sources each station needs an ARV from.
-        keep_suspicious: Whether to keep the suspicious unfelt rows of
-            quakes shallower than DEEP_QUAKE_DEPTH.
 
     Returns:
-        Whether each row has a station with an ARV from every source and,
-        unless keep_suspicious, is not a suspicious row of a quake
-        shallower than DEEP_QUAKE_DEPTH.
-
-    Raises:
-        ValueError: A source is not one of COMPARED_SOURCES.
+        Whether each row has a station with an ARV and is not a suspicious
+        row of a quake shallower than DEEP_QUAKE_DEPTH.
     """
-    chosen = stations_with_arv(data, table, sources)[data.row_station]
-    if keep_suspicious:
-        return chosen
+    chosen = stations_with_arv(data, table)[data.row_station]
     shallow = data.quake_depth[data.row_quake] < DEEP_QUAKE_DEPTH
     kept: npt.NDArray[np.bool_] = chosen & ~(data.suspicious & shallow)
     return kept
 
 
-def rows(
-    data: dataset.Dataset,
-    table: ArvTable,
-    *,
-    sources: Sequence[str] = COMPARED_SOURCES,
-    keep_suspicious: bool = True,
-) -> npt.NDArray[np.bool_]:
+def rows(data: dataset.Dataset, table: ArvTable) -> npt.NDArray[np.bool_]:
     """Returns the rows that may be used while choosing.
 
     Args:
         data: The dataset.
         table: The ARV table given to stations_with_arv().
-        sources: The sources each station needs an ARV from.
-        keep_suspicious: The keep_suspicious given to usable().
 
     Returns:
         The rows of usable() with a quake from FIRST_YEAR to LAST_YEAR.
-
-    Raises:
-        ValueError: A source is not one of COMPARED_SOURCES.
     """
     year = data.quake_year[data.row_quake]
-    chosen = usable(
-        data, table, sources=sources, keep_suspicious=keep_suspicious
-    )
-    return _between(year, (FIRST_YEAR, LAST_YEAR)) & chosen
+    return _between(year, (FIRST_YEAR, LAST_YEAR)) & usable(data, table)
 
 
 def splits(
@@ -227,47 +172,37 @@ def feature_matrix(
     quakes: npt.NDArray[np.int32],
     stations: npt.NDArray[np.int32],
     table: ArvTable,
-    case: str,
     slabs: shindo_est.SlabGeometry,
     *,
     threads: int,
-) -> tuple[npt.NDArray[np.float32], tuple[str, ...]]:
-    """Computes the features of quake and station pairs for one case.
+) -> npt.NDArray[np.float32]:
+    """Computes the features of quake and station pairs.
 
     Args:
         data: The dataset.
         quakes: The quake of each pair.
         stations: The station of each pair.
         table: The ARV table given to stations_with_arv().
-        case: One of CASES. cabinet_office and jshis take the ARV of that
-            source; none takes the Cabinet Office's and drops log_arv.
         slabs: The slab geometry.
         threads: The number of threads.
 
     Returns:
-        A tuple (values, names) of the features of each pair and the name of
-        each column.
+        The features of each pair, in the columns of features.FEATURE_NAMES.
 
     Raises:
-        ValueError: case is not one of CASES, or a station has no ARV from
-            the source of the case.
+        ValueError: A station has no ARV.
         features.StaleExtensionError: The installed extension is out of
             date.
     """
-    if case not in _SOURCES:
-        raise ValueError(f"the case {case!r} is not one of {CASES}")
-    source = _SOURCES[case]
-    station_arv = np.full(len(data.station_number), math.nan)
-    for at, number in enumerate(data.station_number):
-        value = table.get(str(number), (None, None))[source]
-        if value is not None:
-            station_arv[at] = value
+    station_arv = np.array(
+        [table.get(str(number), math.nan) for number in data.station_number]
+    )
     arv = station_arv[stations]
     missing = np.isnan(arv)
     if missing.any():
         number = data.station_number[stations[np.argmax(missing)]]
-        raise ValueError(f"station {number} has no ARV for {case!r}")
-    values = features.compute(
+        raise ValueError(f"station {number} has no ARV")
+    return features.compute(
         slabs,
         hypocenter_latitude=data.quake_latitude[quakes],
         hypocenter_longitude=data.quake_longitude[quakes],
@@ -278,13 +213,6 @@ def feature_matrix(
         site_arv=arv,
         threads=threads,
     )
-    if case != "none":
-        return values, features.FEATURE_NAMES
-    column = features.FEATURE_NAMES.index(_ARV_FEATURE)
-    names = tuple(
-        name for name in features.FEATURE_NAMES if name != _ARV_FEATURE
-    )
-    return np.delete(values, column, axis=1), names
 
 
 def _between(
@@ -294,5 +222,5 @@ def _between(
     return inside
 
 
-def _join(arrays: list[npt.NDArray[np.int32]]) -> npt.NDArray[np.int32]:
+def _join(arrays: Sequence[npt.NDArray[np.int32]]) -> npt.NDArray[np.int32]:
     return np.concatenate(arrays) if arrays else np.empty(0, dtype=np.int32)
