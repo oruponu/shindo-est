@@ -29,8 +29,20 @@ types, and writes the page to `dist/`. Other scripts:
 
 - `npm run dev`: serves the page with live reloading. Run `npm run wasm`
   first.
-- `npm test`: runs the tests.
+- `npm test`: runs the tests. Run `npm run wasm` first.
 - `npm run lint` and `npm run typecheck`: check the style and the types.
+
+The tests include a check of the WebAssembly module using the synthetic model
+in [tests/fixtures/bundle](../tests/fixtures/bundle): its predictions must
+match `expected.csv` bit for bit, as those of the Rust library and the Python
+binding do; two NaN values count as equal. The tests use the module in
+`src/wasm/`, so after changing the core or `crates/shindo-est-wasm`, rebuild it:
+
+```sh
+npm run wasm && npm test
+```
+
+Continuous integration does not yet run these tests.
 
 ## Opening the page
 
