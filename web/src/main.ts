@@ -12,6 +12,7 @@ import {Map as MapLibreMap, Popup} from 'maplibre-gl';
 
 import {parseArvTable} from './arv';
 import {summarize} from './compare';
+import {debounce} from './debounce';
 import {PredictionColumns, predictionCsv} from './export';
 import {
   Field,
@@ -65,6 +66,10 @@ interface Result {
 
 const WARM_UP_RUNS = 3;
 const TIMED_RUNS = 20;
+// The pause in typing a hypocenter value after which the page predicts. A
+// prediction for all the stations in operation takes about a third of a
+// second, so predicting at each keystroke would hold the typing.
+const TYPING_PAUSE_MS = 200;
 const LOWEST_DRAWN_CLASS = 1;
 const EDITED_NOTICE =
   'Hypocenter edited: not a comparison with the observation.';
@@ -89,6 +94,12 @@ class Page {
   private readonly quakes: Quake[] = [];
   private quake: Quake | null = null;
   private result: Result | null = null;
+  private readonly updateAfterTyping = debounce(() => {
+    this.update();
+  }, TYPING_PAUSE_MS);
+  // Counts the requests to time the runs and the changes that make a waiting
+  // request stale; a request runs only while nothing has followed it.
+  private timingRequests = 0;
   private fitPending = false;
   private popup: Popup | null = null;
   private mode: Mode = 'past';
@@ -152,7 +163,11 @@ class Page {
     this.modeInputs.past.checked = true;
     for (const input of Object.values(this.hypocenterInputs)) {
       input.addEventListener('input', () => {
-        this.update();
+        // The result on the page is no longer for the values in the fields.
+        this.timingRequests += 1;
+        this.timeRunsButton.disabled = true;
+        this.downloadButton.disabled = true;
+        this.updateAfterTyping();
       });
     }
     this.offset.addEventListener('change', () => {
@@ -332,6 +347,8 @@ class Page {
 
   /** Predicts again from the files and fields, and redraws the page. */
   private update(): void {
+    this.updateAfterTyping.cancel();
+    this.timingRequests += 1;
     this.result = null;
     this.predictionError.hidden = true;
     const quake = this.shownQuake();
@@ -547,10 +564,30 @@ class Page {
   }
 
   /**
+   * Shows that the runs have started and starts them once the line is drawn,
+   * since the runs hold the page until they end.
+   */
+  private timeRuns(): void {
+    this.timingRequests += 1;
+    const request = this.timingRequests;
+    this.timing.textContent = `Timing ${TIMED_RUNS} runs...`;
+    this.timeRunsButton.disabled = true;
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        if (request !== this.timingRequests) {
+          return;
+        }
+        this.runTimed();
+        this.timeRunsButton.disabled = this.result === null;
+      });
+    });
+  }
+
+  /**
    * Predicts the current result again, three times to warm up and then 20
    * times, and shows the median time.
    */
-  private timeRuns(): void {
+  private runTimed(): void {
     const result = this.result;
     const model = this.model;
     if (result === null || model === null) {
