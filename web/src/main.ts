@@ -33,15 +33,22 @@ import {
   isEdited,
   parseQuake,
 } from './quake';
-import {SiteSet, quakeSites} from './sites';
+import {SiteSet, quakeSites, scenarioSites} from './sites';
 import {Station, parseStationList} from './stations';
 import init, {Model} from './wasm/shindo_est';
 
 type Points = GeoJSON.FeatureCollection<GeoJSON.Point, PointProperties>;
 
+/**
+ * What the page predicts for: a past quake, compared with its observation,
+ * or a hypocenter entered for the stations in operation now.
+ */
+type Mode = 'past' | 'scenario';
+
 /** A prediction for the hypocenter and offset on the page. */
 interface Result {
-  quake: Quake;
+  /** The quake predicted for, or null for a scenario. */
+  quake: Quake | null;
   hypocenter: Hypocenter;
   offset: number;
   edited: boolean;
@@ -77,6 +84,10 @@ class Page {
   private result: Result | null = null;
   private fitPending = false;
   private popup: Popup | null = null;
+  private mode: Mode = 'past';
+  // The hypocenter fields of the mode not shown, in the order of
+  // hypocenterInputs. A scenario starts with empty fields.
+  private otherFields = ['', '', '', ''];
 
   private readonly hypocenterInputs = {
     latitude: element('latitude', HTMLInputElement),
@@ -94,6 +105,10 @@ class Page {
   private readonly summary = element('summary', HTMLElement);
   private readonly editedNotice = element('edited-notice', HTMLElement);
   private readonly quakeSource = element('quake-source', HTMLElement);
+  private readonly modeInputs: Record<Mode, HTMLInputElement> = {
+    past: element('mode-past', HTMLInputElement),
+    scenario: element('mode-scenario', HTMLInputElement),
+  };
 
   constructor(
     private readonly predictedMap: MapLibreMap,
@@ -112,6 +127,15 @@ class Page {
         read,
       );
     }
+    for (const [mode, input] of Object.entries(this.modeInputs)) {
+      input.addEventListener('change', () => {
+        // modeInputs has exactly the modes as keys.
+        this.setMode(mode as Mode);
+      });
+    }
+    // A browser may keep the choice of a reloaded page, but the page starts
+    // with a past quake.
+    this.modeInputs.past.checked = true;
     for (const input of Object.values(this.hypocenterInputs)) {
       input.addEventListener('input', () => {
         this.update();
@@ -208,12 +232,41 @@ class Page {
     }
   }
 
-  /** Chooses a quake and puts its hypocenter in the fields. */
+  /**
+   * Shows the parts of the page for a mode and the hypocenter fields kept
+   * for it.
+   */
+  private setMode(mode: Mode): void {
+    if (mode === this.mode) {
+      return;
+    }
+    this.mode = mode;
+    document.body.classList.toggle('scenario-mode', mode === 'scenario');
+    const inputs = Object.values(this.hypocenterInputs);
+    const shown = this.otherFields;
+    this.otherFields = inputs.map(input => input.value);
+    inputs.forEach((input, index) => {
+      input.value = shown[index];
+    });
+    this.update();
+  }
+
+  /**
+   * Chooses a quake and puts its hypocenter in the fields of the past quake,
+   * which are kept aside while a scenario is shown.
+   */
   private selectQuake(quake: Quake): void {
     this.quake = quake;
-    for (const [field, input] of Object.entries(this.hypocenterInputs)) {
+    const values = Object.keys(this.hypocenterInputs).map(field =>
       // hypocenterInputs has exactly the fields of Hypocenter.
-      input.value = String(quake.hypocenter[field as keyof Hypocenter]);
+      String(quake.hypocenter[field as keyof Hypocenter]),
+    );
+    if (this.mode === 'past') {
+      Object.values(this.hypocenterInputs).forEach((input, index) => {
+        input.value = values[index];
+      });
+    } else {
+      this.otherFields = values;
     }
     this.fitPending = true;
     this.renderQuakeList();
@@ -267,33 +320,43 @@ class Page {
   private update(): void {
     this.result = null;
     this.predictionError.hidden = true;
-    const quake = this.quake;
+    const quake = this.shownQuake();
     const hypocenter = this.readHypocenter();
-    if (
-      this.model === null ||
-      this.arv === null ||
-      this.stations === null ||
-      quake === null
-    ) {
+    if (this.model === null || this.arv === null || this.stations === null) {
       this.predictionStatus.textContent =
-        'Read the four files and choose a quake.';
+        this.mode === 'past'
+          ? 'Read the four files and choose a quake.'
+          : 'Read the model, the ARV table, and the station list.';
+    } else if (this.mode === 'past' && quake === null) {
+      this.predictionStatus.textContent = 'Read a quake file.';
     } else if (hypocenter === null) {
       this.predictionStatus.textContent =
         'Enter the four hypocenter values, with a latitude from ' +
         `-${LATITUDE_LIMIT} to ${LATITUDE_LIMIT} and a longitude from ` +
         `-${LONGITUDE_LIMIT} to ${LONGITUDE_LIMIT}.`;
     } else {
-      const sites = quakeSites(this.stations, this.arv, quake);
+      const sites =
+        quake === null
+          ? scenarioSites(this.stations, this.arv)
+          : quakeSites(this.stations, this.arv, quake);
       this.predict(this.model, quake, hypocenter, sites);
     }
     this.timing.textContent = '';
     this.draw(hypocenter);
   }
 
-  /** Predicts at the sites and keeps the result, or shows why it failed. */
+  /** Returns the chosen quake, or null while a scenario is shown. */
+  private shownQuake(): Quake | null {
+    return this.mode === 'past' ? this.quake : null;
+  }
+
+  /**
+   * Predicts at the sites and keeps the result, or shows why it failed.
+   * @param quake The quake predicted for, or null for a scenario.
+   */
   private predict(
     model: Model,
-    quake: Quake,
+    quake: Quake | null,
     hypocenter: Hypocenter,
     sites: SiteSet,
   ): void {
@@ -311,7 +374,7 @@ class Page {
       return;
     }
     const elapsed = performance.now() - start;
-    const edited = isEdited(quake, hypocenter);
+    const edited = quake !== null && isEdited(quake, hypocenter);
     this.result = {quake, hypocenter, offset, edited, sites, columns};
     this.predictionStatus.textContent = predictionText(sites, elapsed);
   }
@@ -326,7 +389,7 @@ class Page {
   /** Draws the points, the epicenter, the summary, and the source. */
   draw(hypocenter: Hypocenter | null = this.readHypocenter()): void {
     this.popup?.remove();
-    const quake = this.quake;
+    const quake = this.shownQuake();
     const result = this.result;
     const observed = quake === null ? EMPTY : this.observedPoints(quake);
     showPoints(this.observedMap, observed);
@@ -379,7 +442,7 @@ class Page {
   private showSummary(edited: boolean, result: Result | null): void {
     if (edited) {
       this.showSummaryLines([EDITED_NOTICE]);
-    } else if (result === null) {
+    } else if (result === null || result.quake === null) {
       this.showSummaryLines(['No comparison yet.']);
     } else {
       const summary = summarize(
@@ -454,11 +517,14 @@ class Page {
     } else {
       rows.push(['Prediction', 'none']);
     }
-    const observed = this.quake?.observations.get(number);
-    rows.push([
-      'Observed class',
-      observed === undefined ? 'not listed' : LABELS[observed],
-    ]);
+    const quake = this.shownQuake();
+    if (quake !== null) {
+      const observed = quake.observations.get(number);
+      rows.push([
+        'Observed class',
+        observed === undefined ? 'not listed' : LABELS[observed],
+      ]);
+    }
     return rows;
   }
 
@@ -500,7 +566,7 @@ class Page {
     if (result === null) {
       return;
     }
-    const parts = ['predictions', result.quake.id];
+    const parts = ['predictions', result.quake?.id ?? 'scenario'];
     if (result.edited) {
       parts.push('edited');
     }

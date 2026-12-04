@@ -20,6 +20,31 @@
     <div class="layout">
       <aside class="panel">
         <section>
+          <h2>Mode</h2>
+          <div class="modes">
+            <label>
+              <input
+                data-ref="mode-past"
+                type="radio"
+                name="mode"
+                value="past"
+                checked
+              />
+              Past quake
+            </label>
+            <label>
+              <input
+                data-ref="mode-scenario"
+                type="radio"
+                name="mode"
+                value="scenario"
+              />
+              Scenario
+            </label>
+          </div>
+        </section>
+
+        <section>
           <h2>Files</h2>
           <div class="field">
             <label for="model-file">Model (model.bin)</label>
@@ -64,7 +89,7 @@
           </div>
         </section>
 
-        <section>
+        <section class="past-only">
           <h2>Quake</h2>
           <ul class="quakes" data-ref="quake-list">
             <li class="empty">No quake files read.</li>
@@ -117,7 +142,7 @@
           <p data-ref="timing"></p>
         </section>
 
-        <section>
+        <section class="past-only">
           <h2>Comparison</h2>
           <div class="summary" data-ref="summary">
             <p>No comparison yet.</p>
@@ -131,7 +156,7 @@
             <figcaption>Predicted</figcaption>
             <div class="map" data-ref="predicted-map"></div>
           </figure>
-          <figure class="map-frame">
+          <figure class="map-frame past-only">
             <figcaption>Observed</figcaption>
             <div class="map" data-ref="observed-map"></div>
             <p class="notice" data-ref="edited-notice" hidden>

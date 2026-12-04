@@ -96,6 +96,22 @@ button:disabled {
   border-bottom: none;
 }
 
+.scenario-mode .past-only {
+  display: none;
+}
+
+.modes {
+  display: flex;
+  gap: 16px;
+}
+
+.modes label {
+  align-items: baseline;
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+}
+
 .field {
   margin: 0 0 10px;
 }

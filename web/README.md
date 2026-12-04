@@ -60,15 +60,25 @@ The page reads four kinds of files, chosen in the fields on the left:
 - Quakes: one or more quake files from `training.replay`. The page lists
   them; choosing one fills in the hypocenter fields and runs the prediction.
 
-The page predicts intensity classes for stations that were in operation at
-the origin time of the quake and have an ARV. It shows stations with a
-predicted intensity class of 1 or higher on the left map and the observed
-intensity classes on the right map, and compares the classes at stations
-that have both. Editing the hypocenter triggers a new prediction but stops
-the comparison, as the prediction is then no longer for the observed quake.
-`Download CSV` saves the inputs and outputs of the prediction at each
-station, and `Time 20 runs` reports the median time of 20 predictions after
-3 warm-up runs.
+## Modes
+
+In `Past quake` mode, the page predicts intensity classes for stations that
+were in operation at the origin time of the quake and have an ARV. It shows
+stations with a predicted intensity class of 1 or higher on the left map and
+the observed intensity classes on the right map, and compares the classes at
+stations that have both. Editing the hypocenter triggers a new prediction
+but stops the comparison, as the prediction is then no longer for the
+observed quake.
+
+In `Scenario` mode, the page predicts intensity classes for the hypocenter
+entered in the fields, at stations that have an ARV and are in operation now
+according to the station list. It needs only the model, the ARV table, and
+the station list, shows the predicted map alone, and predicts once all four
+hypocenter values are entered. Each mode keeps its own hypocenter values.
+
+In both modes, `Download CSV` saves the prediction inputs and outputs for
+each station, and `Time 20 runs` reports the median time of 20 predictions
+after 3 warm-up runs.
 
 [fixtures/](fixtures/) holds fictional files for trying the page without real
 data; use them with the synthetic model in
