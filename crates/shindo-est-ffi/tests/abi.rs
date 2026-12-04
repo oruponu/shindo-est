@@ -3,6 +3,7 @@
 use std::env;
 use std::ffi::{CStr, CString, c_char};
 use std::fs;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::ptr::{self, NonNull};
@@ -189,7 +190,10 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(test: &str) -> Self {
         let path = env::temp_dir().join(format!("shindo-est-ffi-{}-{test}", process::id()));
-        fs::create_dir_all(&path).expect("the temporary folder should be creatable");
+        // A folder of the same name may be left by an earlier process with
+        // the same id.
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).expect("the temporary folder should be creatable");
         Self(path)
     }
 
@@ -220,6 +224,21 @@ fn c_path(path: &Path) -> CString {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri cannot open files")]
+fn temp_dir_starts_empty() {
+    let name = "temp_dir_starts_empty";
+    let leftover = TempDir::new(name);
+    let stale = leftover.file("stale.bin", MODEL);
+    // A folder left by an earlier process with the same id.
+    mem::forget(leftover);
+
+    let dir = TempDir::new(name);
+
+    assert!(!stale.exists(), "{}", stale.display());
+    assert!(dir.path().is_dir(), "{}", dir.path().display());
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Miri cannot open files")]
 fn opens_the_fixture_file() {
     let dir = TempDir::new("opens_the_fixture_file");
     let path = dir.file("model.bin", MODEL);
@@ -245,7 +264,6 @@ fn opens_a_path_with_japanese_characters() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "Miri cannot open files")]
 fn rejects_a_path_that_is_not_utf8() {
     let (code, model) = open_file(c"\xff\xfe.bin");
 
