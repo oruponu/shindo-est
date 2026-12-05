@@ -18,6 +18,16 @@ cargo run --release -p shindo-est-cli -- pack manifest.txt classifier.txt regres
 
 No trained model has been published yet. [tests/fixtures/bundle](tests/fixtures/bundle) contains a small synthetic model. [docs/model-card.md](docs/model-card.md) describes the model that the `training` package builds, including its evaluation results and limitations.
 
+## Supported platforms
+
+Continuous integration ([.github/workflows/ci.yml](.github/workflows/ci.yml)) checks shindo-est on the following platforms using Rust 1.99.1 and Python 3.15:
+
+- Linux x64 and ARM64
+- Windows x64 and ARM64, with the MSVC toolchain
+- macOS x64 and ARM64
+
+On each platform, it runs the Rust tests, checks that the predictions of the core, the C ABI, the command-line interface, and the Python binding match those in [tests/fixtures/bundle/expected.csv](tests/fixtures/bundle/expected.csv) bit for bit, and builds and runs a C program that calls the shared library. It also checks that Rust and Python run natively, not under emulation. The WebAssembly module is the same on every platform, so it is built and tested once, on Linux x64.
+
 ## Command line
 
 The `shindo-est-cli` crate provides the `shindo-est` command for packing and inspecting model files and answering prediction requests:
