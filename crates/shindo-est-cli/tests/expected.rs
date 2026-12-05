@@ -48,13 +48,13 @@ fn fixture(name: &str) -> PathBuf {
 fn request(id: usize, call: &Call, rows: &[&Row]) -> String {
     let mut sites = Vec::new();
     for row in rows {
-        // A NaN becomes null, as the requests write unknown values.
         sites.push(serde_json::json!({
             "latitude": row.site_latitude,
             "longitude": row.site_longitude,
             "arv": row.site_arv,
         }));
     }
+    // A NaN becomes null, as the requests write unknown values.
     let request = serde_json::json!({
         "id": id,
         "hypocenter": {
