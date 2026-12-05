@@ -27,7 +27,11 @@ Files:
   so that every language binding can compare its results with them bit for
   bit. Unknown values are written as `NaN`, and two `NaN` values are treated
   as equal when comparing results. For the site with an ARV of 0,
-  `feature_log_arv` is `-inf`.
+  `feature_log_arv` is `-inf`. Besides the core's tests, the C ABI tests
+  (`crates/shindo-est-ffi/tests/expected.rs`), the command-line tests
+  (`crates/shindo-est-cli/tests/expected.rs`), and the tests of the Python
+  binding and the WebAssembly module compare their predictions with it. The
+  C ABI and command-line tests read it with `tests/rust/expected_csv.rs`.
 
 ## Regenerating
 

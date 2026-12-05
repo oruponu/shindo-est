@@ -1,0 +1,305 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request cancels its older run; any other run has a
+  # group of its own, so every commit on main gets a complete run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: "1.99.1"
+  MIRI_NIGHTLY: "nightly-2026-12-04"
+  PYTHON_VERSION: "3.15"
+  NODE_VERSION: "26"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # arch is the Rust and Python machine the runner must use; short-arch
+        # is the same machine as setup-python and vcvarsall.bat name it.
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+            short-arch: x64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            short-arch: arm64
+          - os: windows-2025
+            arch: x86_64
+            short-arch: x64
+          - os: windows-11-arm
+            arch: aarch64
+            short-arch: arm64
+          - os: macos-15
+            arch: aarch64
+            short-arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+            short-arch: x64
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            if [ "$RUNNER_OS" = Windows ]; then
+              curl --proto '=https' --tlsv1.2 -sSfL -o rustup-init.exe \
+                "https://static.rust-lang.org/rustup/dist/$ARCH-pc-windows-msvc/rustup-init.exe"
+              ./rustup-init.exe -y --default-toolchain none --profile minimal
+              rm rustup-init.exe
+              # Later steps read a Windows path; bash needs its own form.
+              echo "$USERPROFILE\\.cargo\\bin" >> "$GITHUB_PATH"
+              cargo_bin="$(cygpath -u "$USERPROFILE")/.cargo/bin"
+            else
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+                sh -s -- -y --default-toolchain none --profile minimal
+              cargo_bin="$HOME/.cargo/bin"
+              echo "$cargo_bin" >> "$GITHUB_PATH"
+            fi
+            export PATH="$cargo_bin:$PATH"
+          fi
+          rustup toolchain install "$RUST_VERSION" --no-self-update \
+            --profile minimal
+          rustup default "$RUST_VERSION"
+
+      # An ARM64 runner can run x64 tools under emulation, which would test
+      # the wrong machine.
+      - name: Check the Rust host
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          echo "host: $host"
+          case "$host" in
+            "$ARCH"-*) ;;
+            *) echo "expected an $ARCH host" >&2; exit 1 ;;
+          esac
+
+      - name: Test the Rust crates
+        run: cargo test --workspace --exclude shindo-est-py --locked
+
+      - name: Build the shared library
+        run: cargo build -p shindo-est-ffi --release --locked
+
+      - name: Run smoke.c (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          gcc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+            -I crates/shindo-est-ffi/include \
+            crates/shindo-est-ffi/tests/c/smoke.c \
+            -L target/release -lshindo_est_ffi -lm \
+            -Wl,-rpath,"$PWD/target/release" -o target/smoke
+          output=$(target/smoke tests/fixtures/bundle/model.bin)
+          echo "$output"
+          test "$output" = "smoke: ok"
+
+      - name: Run smoke.c (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          clang -std=c11 -Wall -Wextra -Wpedantic -Werror \
+            -I crates/shindo-est-ffi/include \
+            crates/shindo-est-ffi/tests/c/smoke.c \
+            -L target/release -lshindo_est_ffi \
+            -Wl,-rpath,"$PWD/target/release" -o target/smoke
+          output=$(target/smoke tests/fixtures/bundle/model.bin)
+          echo "$output"
+          test "$output" = "smoke: ok"
+
+      - name: Run smoke.c (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          VS_ARCH: ${{ matrix.short-arch }}
+        run: |
+          rem vcvarsall.bat also calls vswhere by name.
+          set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
+          set "VS_PATH="
+          for /f "usebackq delims=" %%i in (`vswhere -latest -products * -property installationPath`) do set "VS_PATH=%%i"
+          if not defined VS_PATH (echo Visual Studio was not found 1>&2 & exit /b 1)
+          call "%VS_PATH%\VC\Auxiliary\Build\vcvarsall.bat" %VS_ARCH% || exit /b 1
+          cl /nologo /std:c11 /W4 /WX /I crates\shindo-est-ffi\include crates\shindo-est-ffi\tests\c\smoke.c /Fo:target\ /Fe:target\smoke.exe /link target\release\shindo_est_ffi.dll.lib || exit /b 1
+          set "PATH=%CD%\target\release;%PATH%"
+          target\smoke.exe tests\fixtures\bundle\model.bin > target\smoke.txt || exit /b 1
+          type target\smoke.txt
+          findstr /x /c:"smoke: ok" target\smoke.txt > nul || exit /b 1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: ${{ matrix.short-arch }}
+
+      - name: Test the Python binding
+        run: |
+          python -m venv crates/shindo-est-py/.venv
+          if [ "$RUNNER_OS" = Windows ]; then
+            . crates/shindo-est-py/.venv/Scripts/activate
+          else
+            . crates/shindo-est-py/.venv/bin/activate
+          fi
+          python - "$ARCH" <<'EOF'
+          import platform
+          import sys
+          import sysconfig
+
+          arch = sys.argv[1]
+          names = {"x86_64": ("x86_64", "amd64"), "aarch64": ("aarch64", "arm64")}
+          machine = platform.machine()
+          build = sysconfig.get_platform()
+          print(machine, build)
+          # On Windows, platform.machine() names the CPU, not the Python build.
+          found = build.removeprefix("win-") if sys.platform == "win32" else machine
+          if found.lower() not in names[arch]:
+              sys.exit(f"expected an {arch} Python")
+          EOF
+          cd crates/shindo-est-py
+          python -m pip install --group dev
+          maturin develop --locked
+          cd ../..
+          python -m unittest discover -s crates/shindo-est-py/tests -t crates/shindo-est-py
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Python binding is linted too, so PyO3 needs a Python.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --no-self-update \
+            --profile minimal --component clippy,rustfmt \
+            --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Run clippy
+        env:
+          PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy -p shindo-est-wasm --target wasm32-unknown-unknown \
+            --locked -- -D warnings
+
+      - name: Build the documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          cargo doc --workspace --exclude shindo-est-py --no-deps --locked
+          cargo doc --workspace --exclude shindo-est-py --no-deps \
+            --document-private-items --locked
+
+      # The runner's default gcc 13 knows C23 only as the draft -std=c2x.
+      - name: Check the C header against C and C++ standards
+        env:
+          CC: gcc-14
+          CXX: g++-14
+        run: |
+          header=crates/shindo-est-ffi/include/shindo_est.h
+          flags="-fsyntax-only -Wall -Wextra -Wpedantic -Werror"
+          "$CC" --version
+          for std in c99 c11 c23; do
+            echo "$CC -std=$std"
+            "$CC" $flags -std="$std" -x c "$header"
+          done
+          for std in c++11 c++17 c++23; do
+            echo "$CXX -std=$std"
+            "$CXX" $flags -std="$std" -x c++ "$header"
+          done
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --no-self-update \
+            --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+
+      # npm run wasm requires the CLI version that matches the crate.
+      - name: Install wasm-bindgen-cli
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock |
+            sed -n 's/^version = "\(.*\)"$/\1/p')
+          echo "wasm-bindgen $version"
+          test -n "$version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - name: Install the npm packages
+        working-directory: web
+        run: npm ci
+
+      - name: Build the WebAssembly module
+        working-directory: web
+        run: npm run wasm
+
+      - name: Test
+        working-directory: web
+        run: npm test
+
+      - name: Lint
+        working-directory: web
+        run: |
+          npm run lint
+          npm run typecheck
+
+  miri:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Miri
+        run: |
+          rustup toolchain install "$MIRI_NIGHTLY" --no-self-update \
+            --profile minimal --component miri,rust-src
+
+      - name: Run Miri on x86_64
+        run: |
+          cargo "+$MIRI_NIGHTLY" miri test -p shindo-est-ffi --locked \
+            --target x86_64-unknown-linux-gnu
+
+      - name: Run Miri on i686
+        run: |
+          cargo "+$MIRI_NIGHTLY" miri test -p shindo-est-ffi --locked \
+            --target i686-unknown-linux-gnu

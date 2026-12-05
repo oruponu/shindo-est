@@ -42,7 +42,8 @@ binding do; two NaN values count as equal. The tests use the module in
 npm run wasm && npm test
 ```
 
-Continuous integration does not yet run these tests.
+Continuous integration runs these tests in the `web` job of
+[.github/workflows/ci.yml](../.github/workflows/ci.yml).
 
 ## Opening the page
 
