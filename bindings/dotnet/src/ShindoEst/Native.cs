@@ -45,4 +45,26 @@ internal static unsafe partial class Native
 
     [LibraryImport(LibraryName, EntryPoint = "shindo_est_intensity_label")]
     internal static partial nint IntensityLabel(int intensityClass);
+
+    [LibraryImport(LibraryName, EntryPoint = "shindo_est_model_open")]
+    internal static partial int ModelOpen(byte* bytes, nuint length, out ModelHandle model);
+
+    [LibraryImport(
+        LibraryName, EntryPoint = "shindo_est_model_open_file",
+        StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int ModelOpenFile(string path, out ModelHandle model);
+
+    [LibraryImport(LibraryName, EntryPoint = "shindo_est_model_close")]
+    internal static partial void ModelClose(nint model);
+
+    [LibraryImport(LibraryName, EntryPoint = "shindo_est_model_id")]
+    internal static partial nint ModelId(ModelHandle model);
+
+    [LibraryImport(LibraryName, EntryPoint = "shindo_est_model_manifest")]
+    internal static partial nint ModelManifest(ModelHandle model);
+
+    [LibraryImport(LibraryName, EntryPoint = "shindo_est_predict")]
+    internal static partial int Predict(
+        ModelHandle model, Hypocenter* hypocenter, Site* sites, nuint count, Options* options,
+        SiteResult* results);
 }
