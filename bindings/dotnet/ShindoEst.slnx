@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/ShindoEst/ShindoEst.csproj" />
+  <Project Path="tests/ShindoEst.Tests/ShindoEst.Tests.csproj" />
+</Solution>

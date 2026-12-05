@@ -1,0 +1,31 @@
+<Project Sdk="MSTest.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ShindoEstNativeDirectory Condition="'$(ShindoEstNativeDirectory)' == ''">$(MSBuildThisFileDirectory)../../../../target/release/</ShindoEstNativeDirectory>
+    <ShindoEstNativeFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">shindo_est_ffi.dll</ShindoEstNativeFile>
+    <ShindoEstNativeFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">libshindo_est_ffi.so</ShindoEstNativeFile>
+    <ShindoEstNativeFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">libshindo_est_ffi.dylib</ShindoEstNativeFile>
+    <ShindoEstNativePath>$([MSBuild]::EnsureTrailingSlash('$(ShindoEstNativeDirectory)'))$(ShindoEstNativeFile)</ShindoEstNativePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ShindoEst/ShindoEst.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(ShindoEstNativePath)"
+          Condition="'$(ShindoEstNativeFile)' != '' And Exists('$(ShindoEstNativePath)')"
+          Link="$(ShindoEstNativeFile)" CopyToOutputDirectory="Always" />
+    <None Include="../../../../tests/fixtures/bundle/model.bin" Link="model.bin"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../tests/fixtures/bundle/expected.csv" Link="expected.csv"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Only the copy to the output fails, so that format and the library's own
+       build work without a native library. -->
+  <Target Name="CheckShindoEstNative" BeforeTargets="CopyFilesToOutputDirectory">
+    <Error Condition="'$(ShindoEstNativeFile)' == ''"
+           Text="No shindo_est_ffi file name is known for this operating system." />
+    <Error Condition="!Exists('$(ShindoEstNativePath)')"
+           Text="The native library $(ShindoEstNativePath) is missing. Run: cargo build -p shindo-est-ffi --release" />
+  </Target>
+</Project>
