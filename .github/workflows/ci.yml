@@ -218,21 +218,22 @@ jobs:
           cargo doc --workspace --exclude shindo-est-py --no-deps \
             --document-private-items --locked
 
+      # The runner's default gcc 13 knows C23 only as the draft -std=c2x.
       - name: Check the C header against C and C++ standards
+        env:
+          CC: gcc-14
+          CXX: g++-14
         run: |
           header=crates/shindo-est-ffi/include/shindo_est.h
           flags="-fsyntax-only -Wall -Wextra -Wpedantic -Werror"
-          c23=c23
-          gcc -std=c23 -x c -fsyntax-only /dev/null 2> /dev/null || c23=c2x
-          cxx23=c++23
-          g++ -std=c++23 -x c++ -fsyntax-only /dev/null 2> /dev/null || cxx23=c++2b
-          for std in c99 c11 "$c23"; do
-            echo "gcc -std=$std"
-            gcc $flags -std="$std" -x c "$header"
+          "$CC" --version
+          for std in c99 c11 c23; do
+            echo "$CC -std=$std"
+            "$CC" $flags -std="$std" -x c "$header"
           done
-          for std in c++11 c++17 "$cxx23"; do
-            echo "g++ -std=$std"
-            g++ $flags -std="$std" -x c++ "$header"
+          for std in c++11 c++17 c++23; do
+            echo "$CXX -std=$std"
+            "$CXX" $flags -std="$std" -x c++ "$header"
           done
 
   web:
