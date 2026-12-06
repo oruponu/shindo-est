@@ -35,6 +35,8 @@ jobs:
       matrix:
         # arch is the Rust and Python machine the runner must use; short-arch
         # is the same machine as setup-python and vcvarsall.bat name it.
+        # rustflags links the Windows DLL with the static VC++ runtime and
+        # the dynamic Universal CRT, so it does not need vcruntime140.dll.
         include:
           - os: ubuntu-24.04
             arch: x86_64
@@ -45,9 +47,15 @@ jobs:
           - os: windows-2025
             arch: x86_64
             short-arch: x64
+            rustflags: >-
+              -C target-feature=+crt-static
+              -C link-arg=/NODEFAULTLIB:libucrt.lib -C link-arg=ucrt.lib
           - os: windows-11-arm
             arch: aarch64
             short-arch: arm64
+            rustflags: >-
+              -C target-feature=+crt-static
+              -C link-arg=/NODEFAULTLIB:libucrt.lib -C link-arg=ucrt.lib
           - os: macos-15
             arch: aarch64
             short-arch: arm64
@@ -102,6 +110,8 @@ jobs:
         run: cargo test --workspace --exclude shindo-est-py --locked
 
       - name: Build the shared library
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo build -p shindo-est-ffi --release --locked
 
       - name: Run smoke.c (Linux)
@@ -145,6 +155,10 @@ jobs:
           target\smoke.exe tests\fixtures\bundle\model.bin > target\smoke.txt || exit /b 1
           type target\smoke.txt
           findstr /x /c:"smoke: ok" target\smoke.txt > nul || exit /b 1
+          dumpbin /nologo /dependents target\release\shindo_est_ffi.dll > target\dependents.txt || exit /b 1
+          type target\dependents.txt
+          findstr /i /c:"vcruntime" target\dependents.txt > nul && (echo The DLL needs the VC++ runtime DLL 1>&2 & exit /b 1)
+          findstr /i /c:"api-ms-win-crt-" /c:"ucrtbase" target\dependents.txt > nul || (echo The DLL does not import the Universal CRT 1>&2 & exit /b 1)
 
       # An ARM64 runner can run an x64 dotnet under emulation, so install
       # one for this machine into a folder of its own and put it first on
