@@ -63,7 +63,7 @@ def _quakes(*lines):
 def _counts(**counts):
     values = {
         "read": 0,
-        "not_adopted_a": 0,
+        "other_kind": 0,
         "weak": 0,
         "no_jma_magnitude": 0,
         "unreadable": 0,
@@ -277,7 +277,7 @@ class QuakesTest(unittest.TestCase):
 
     def test_skips_quakes_that_are_not_used(self):
         quakes, counts = _quakes(
-            _hypocenter(kind="B", time="200401020301 000"),
+            _hypocenter(kind="D", time="200401020301 000"),
             _record(),
             _hypocenter(maximum="2", time="200401020302 000"),
             _record(),
@@ -296,7 +296,7 @@ class QuakesTest(unittest.TestCase):
             counts,
             _counts(
                 read=6,
-                not_adopted_a=1,
+                other_kind=1,
                 weak=1,
                 no_jma_magnitude=1,
                 unreadable=2,
@@ -330,12 +330,77 @@ class QuakesTest(unittest.TestCase):
 
         self.assertEqual(len(quakes), 1)
         quake = quakes[0]
+        self.assertEqual(quake.kind, "A")
         self.assertEqual(quake.depth, 50.0)
+        self.assertEqual([member.depth for member in quake.members], [10.0])
         self.assertEqual(
             [record.station for record in quake.records],
             ["7654321", "7654322"],
         )
         self.assertEqual(counts, _counts(read=1))
+
+    def test_reads_a_kind_b_group(self):
+        quakes, counts = _quakes(
+            _hypocenter(kind="B"),
+            _hypocenter(kind="B", time="200401020304 845", m1=("45", "V")),
+            _record(),
+        )
+
+        self.assertEqual(counts, _counts(read=1))
+        quake = quakes[0]
+        self.assertEqual(quake.kind, "B")
+        self.assertEqual(quake.maximum_class, "4")
+        self.assertEqual(len(quake.members), 1)
+        member = quake.members[0]
+        self.assertEqual(
+            member.origin_time, datetime.datetime(2004, 1, 2, 3, 4, 8, 450000)
+        )
+        self.assertEqual(member.magnitude, 4.5)
+        self.assertAlmostEqual(member.latitude, 35 + 40.12 / 60)
+        self.assertAlmostEqual(member.longitude, 139 + 30.45 / 60)
+        self.assertEqual(member.depth, 50.0)
+
+    def test_keeps_every_member_in_file_order(self):
+        quakes, _ = _quakes(
+            _hypocenter(kind="B"),
+            _hypocenter(kind="B", time="200401020304 845"),
+            _hypocenter(kind="B", time="200401020304 700"),
+            _record(),
+        )
+
+        self.assertEqual(
+            [member.origin_time for member in quakes[0].members],
+            [
+                datetime.datetime(2004, 1, 2, 3, 4, 8, 450000),
+                datetime.datetime(2004, 1, 2, 3, 4, 7),
+            ],
+        )
+
+    def test_member_magnitudes_are_jma_only(self):
+        quakes, _ = _quakes(
+            _hypocenter(kind="B"),
+            _hypocenter(kind="B", m1=("50", "W")),
+            _record(),
+        )
+
+        self.assertIsNone(quakes[0].members[0].magnitude)
+
+    def test_unreadable_member_values_are_none(self):
+        quakes, _ = _quakes(
+            _hypocenter(kind="B"),
+            _hypocenter(
+                kind="B",
+                time="200401020304 5x0",
+                depth="  x  ",
+                latitude=(" 3x", "4012"),
+            ),
+            _record(),
+        )
+
+        member = quakes[0].members[0]
+        self.assertIsNone(member.origin_time)
+        self.assertIsNone(member.depth)
+        self.assertIsNone(member.latitude)
 
     def test_peak_time(self):
         quakes, _ = _quakes(
@@ -417,6 +482,36 @@ class QuakesTest(unittest.TestCase):
                     _hypocenter(), _record(trigger=trigger, peak=peak)
                 )
                 self.assertIsNone(quakes[0].records[0].peak_time)
+
+    def test_lists_strong_quakes_left_out_while_reading(self):
+        _, counts = _quakes(
+            _hypocenter(kind="D", maximum="A"),
+            _record(),
+            _hypocenter(time="200401020305 000", m1=("50", "W"), maximum="C"),
+            _record(),
+            _hypocenter(time="200401020306 000", maximum="2"),
+            _record(),
+            _hypocenter(kind="B", time="200402300304 000", maximum="7"),
+            _record(),
+        )
+
+        self.assertEqual(
+            counts,
+            _counts(
+                read=4,
+                other_kind=1,
+                weak=1,
+                no_jma_magnitude=1,
+                unreadable=1,
+                left_out_strong=(
+                    bulletin.LeftOut("200401020304 512", "A", "other_kind"),
+                    bulletin.LeftOut(
+                        "200401020305 000", "C", "no_jma_magnitude"
+                    ),
+                    bulletin.LeftOut("200402300304 000", "7", "unreadable"),
+                ),
+            ),
+        )
 
     def test_class_9_and_missing_instrumental(self):
         quakes, _ = _quakes(

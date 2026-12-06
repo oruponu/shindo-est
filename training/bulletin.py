@@ -4,8 +4,12 @@
 
 Each i<year>.zip holds one i<year>.dat of 96-byte records: a quake starts with
 hypocenter records, the first of which holds the adopted values, followed by
-one record for each station that felt it. code_p.zip holds code_p.dat, a
-tab-separated list of every station with the period it was in operation.
+one record for each station that felt it. The kind in column 1 of the first
+hypocenter record is A for a single quake and B for a group of quakes close
+in time (a swarm) that share one set of station records. The hypocenter
+records after the first, of any kind, are kept as members. code_p.zip holds
+code_p.dat, a tab-separated list of every station with the period it was in
+operation.
 Columns are numbered from 1, as in the JMA format description.
 """
 
@@ -18,6 +22,8 @@ import zipfile
 
 RECORD_LENGTH = 96
 FELT_STRONGLY = frozenset("34ABCD7")
+# The intensity classes of 5 lower or more.
+STRONG_CLASSES = frozenset("ABCD7")
 JMA_MAGNITUDE_TYPES = frozenset("JDdVv")
 
 _CLASSES = frozenset("1234ABCD7")
@@ -30,6 +36,7 @@ _UNKNOWN_FIELD = 99
 _MAGNITUDE_SIGNS = {"-": 0, "A": 10, "B": 20, "C": 30}
 _MAGNITUDE_COLUMNS = (53, 56)
 _TIME_COLUMNS = ((2, 5), (6, 7), (8, 9), (10, 11), (12, 13), (14, 17))
+_ADOPTED_KINDS = frozenset("AB")
 # The day, hour, minute, and tenths of a second of the trigger time, and the
 # minute and tenths of a second of the largest acceleration.
 _TRIGGER_COLUMNS = ((9, 10), (11, 12), (13, 14), (15, 17))
@@ -107,6 +114,27 @@ class Record:
 
 
 @dataclasses.dataclass(frozen=True)
+class Member:
+    """A hypocenter record of a quake after the adopted one.
+
+    Attributes:
+        origin_time: The origin time in naive Japan Standard Time.
+        latitude: The latitude of the epicenter in degrees.
+        longitude: The longitude of the epicenter in degrees.
+        depth: The depth in kilometers.
+        magnitude: The JMA magnitude, read as for the adopted hypocenter.
+
+    Each value is None when it cannot be read.
+    """
+
+    origin_time: datetime.datetime | None
+    latitude: float | None
+    longitude: float | None
+    depth: float | None
+    magnitude: float | None
+
+
+@dataclasses.dataclass(frozen=True)
 class Quake:
     """A quake with its adopted hypocenter and its records.
 
@@ -119,6 +147,12 @@ class Quake:
         depth: The depth in kilometers.
         magnitude: The JMA magnitude.
         records: The records of the stations that felt the quake.
+        kind: The kind of the adopted hypocenter record, A or B.
+        members: The hypocenter records after the adopted one, in the order
+            of the file.
+        maximum_class: The symbol of the largest intensity class, column 62.
+        withheld: The stations whose records were left out by screening,
+            which give no rows. read_quakes leaves it empty.
     """
 
     id: str
@@ -128,6 +162,25 @@ class Quake:
     depth: float
     magnitude: float
     records: tuple[Record, ...]
+    kind: str = "A"
+    members: tuple[Member, ...] = ()
+    maximum_class: str | None = None
+    withheld: tuple[str, ...] = ()
+
+
+@dataclasses.dataclass(frozen=True)
+class LeftOut:
+    """A quake of intensity 5 lower or more that was left out.
+
+    Attributes:
+        id: Columns 2 to 17 of the adopted hypocenter record.
+        maximum_class: The symbol of the largest intensity class.
+        reason: Why it was left out.
+    """
+
+    id: str
+    maximum_class: str
+    reason: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -136,18 +189,22 @@ class QuakeCounts:
 
     Attributes:
         read: Every quake in the file.
-        not_adopted_a: The adopted hypocenter is not of kind A.
+        other_kind: The adopted hypocenter is of neither kind A nor B.
         weak: The largest intensity is less than 3.
         no_jma_magnitude: Neither magnitude is of a JMA type, or the first
             one that is cannot be read.
         unreadable: The time, latitude, longitude, or depth cannot be read.
+        left_out_strong: The quakes left out whose largest intensity is 5
+            lower or more, in the order of the file, with the field above
+            that counts each as the reason.
     """
 
     read: int
-    not_adopted_a: int
+    other_kind: int
     weak: int
     no_jma_magnitude: int
     unreadable: int
+    left_out_strong: tuple[LeftOut, ...] = ()
 
 
 def read_stations(data: bytes) -> list[Station]:
@@ -184,10 +241,11 @@ def read_stations(data: bytes) -> list[Station]:
 def read_quakes(data: bytes) -> tuple[list[Quake], QuakeCounts]:
     """Reads i<year>.dat and keeps the quakes used for training.
 
-    A quake is kept when its adopted hypocenter is of kind A, its largest
-    intensity is 3 or more, it has a JMA magnitude (the first of the two
-    magnitudes whose type is one), and its time, latitude, longitude, and
-    depth can be read.
+    A quake is kept when its adopted hypocenter is of kind A or B, its
+    largest intensity is 3 or more, it has a JMA magnitude (the first of the
+    two magnitudes whose type is one), and its time, latitude, longitude, and
+    depth can be read. The hypocenter records after the adopted one become
+    its members.
 
     Args:
         data: The file, 96-byte records with CRLF or LF line endings.
@@ -211,8 +269,14 @@ def read_quakes(data: bytes) -> tuple[list[Quake], QuakeCounts]:
     quakes: list[Quake] = []
     ids: set[str] = set()
     counts = dict.fromkeys(
-        (field.name for field in dataclasses.fields(QuakeCounts)), 0
+        (
+            field.name
+            for field in dataclasses.fields(QuakeCounts)
+            if field.name != "left_out_strong"
+        ),
+        0,
     )
+    left_out: list[LeftOut] = []
     index = 0
     while index < len(lines):
         if not _is_hypocenter(lines[index]):
@@ -225,21 +289,28 @@ def read_quakes(data: bytes) -> tuple[list[Quake], QuakeCounts]:
         first_record = index
         while index < len(lines) and not _is_hypocenter(lines[index]):
             index += 1
+        members = tuple(
+            _member(lines[number])
+            for number in range(adopted + 1, first_record)
+        )
         origin = _time(lines[adopted])
         records = tuple(
             _record(lines[number], number + 1, origin)
             for number in range(first_record, index)
         )
         counts["read"] += 1
-        quake = _quake(lines[adopted], records)
+        quake = _quake(lines[adopted], members, records)
         if isinstance(quake, str):
             counts[quake] += 1
+            strong = _left_out(lines[adopted], quake)
+            if strong is not None:
+                left_out.append(strong)
             continue
         if quake.id in ids:
             raise ValueError(f"line {adopted + 1}: quake {quake.id} repeats")
         ids.add(quake.id)
         quakes.append(quake)
-    return quakes, QuakeCounts(**counts)
+    return quakes, QuakeCounts(**counts, left_out_strong=tuple(left_out))
 
 
 def read_zip(path: pathlib.Path) -> bytes:
@@ -426,10 +497,32 @@ def _peak_time(
     return time
 
 
-def _quake(line: bytes, records: tuple[Record, ...]) -> Quake | str:
+def _left_out(line: bytes, reason: str) -> LeftOut | None:
+    """Returns the quake left out, or None when it is not strong."""
+    maximum = _column(line, 62)
+    if maximum not in STRONG_CLASSES:
+        return None
+    return LeftOut(
+        _field(line, 2, 17).decode("ascii", "replace"), maximum, reason
+    )
+
+
+def _member(line: bytes) -> Member:
+    return Member(
+        origin_time=_time(line),
+        latitude=_angle(_field(line, 22, 24), _field(line, 25, 28)),
+        longitude=_angle(_field(line, 33, 36), _field(line, 37, 40)),
+        depth=_depth(_field(line, 45, 49)),
+        magnitude=_magnitude(line),
+    )
+
+
+def _quake(
+    line: bytes, members: tuple[Member, ...], records: tuple[Record, ...]
+) -> Quake | str:
     """Returns the quake, or the QuakeCounts field of why it is left out."""
-    if _column(line, 1) != "A":
-        return "not_adopted_a"
+    if _column(line, 1) not in _ADOPTED_KINDS:
+        return "other_kind"
     if _column(line, 62) not in FELT_STRONGLY:
         return "weak"
     magnitude = _magnitude(line)
@@ -449,6 +542,9 @@ def _quake(line: bytes, records: tuple[Record, ...]) -> Quake | str:
         depth=depth,
         magnitude=magnitude,
         records=records,
+        kind=_column(line, 1),
+        members=members,
+        maximum_class=_column(line, 62),
     )
 
 
