@@ -219,14 +219,21 @@ mod tests {
             assert_ne!(message, "unknown error code", "{code}");
             assert!(!messages.contains(&message), "{code}: {message}");
             messages.push(message);
-            assert_eq!(
-                shindo_est_error_message(code),
-                super::message(code).as_ptr(),
-                "{code}"
-            );
+            let from_c = shindo_est_error_message(code);
+            assert!(!from_c.is_null(), "{code}");
+            // SAFETY: non-null, and a NUL-terminated static string: the
+            // contract of `shindo_est_error_message`.
+            let from_c = unsafe { CStr::from_ptr(from_c) };
+            assert_eq!(from_c, super::message(code), "{code}");
         }
         for code in [-1, 7, 100] {
             assert_eq!(super::message(code), c"unknown error code", "{code}");
+            let from_c = shindo_est_error_message(code);
+            assert!(!from_c.is_null(), "{code}");
+            // SAFETY: non-null, and a NUL-terminated static string: the
+            // contract of `shindo_est_error_message`.
+            let from_c = unsafe { CStr::from_ptr(from_c) };
+            assert_eq!(from_c, c"unknown error code", "{code}");
         }
     }
 
