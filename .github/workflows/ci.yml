@@ -22,6 +22,8 @@ env:
   PYTHON_VERSION: "3.15"
   NODE_VERSION: "26"
   CARGO_TERM_COLOR: always
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
 
 jobs:
   test:
@@ -144,6 +146,24 @@ jobs:
           type target\smoke.txt
           findstr /x /c:"smoke: ok" target\smoke.txt > nul || exit /b 1
 
+      # An ARM64 runner can run an x64 dotnet under emulation, so install
+      # one for this machine into a folder of its own and put it first on
+      # PATH.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          global-json-file: bindings/dotnet/global.json
+          architecture: ${{ matrix.short-arch }}
+
+      - name: Test the .NET binding
+        working-directory: bindings/dotnet
+        env:
+          SHINDO_EST_EXPECTED_ARCH: ${{ matrix.short-arch }}
+        run: |
+          dotnet --version
+          dotnet test ShindoEst.slnx
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -235,6 +255,27 @@ jobs:
             echo "$CXX -std=$std"
             "$CXX" $flags -std="$std" -x c++ "$header"
           done
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: bindings/dotnet/global.json
+
+      - name: Check the .NET binding
+        working-directory: bindings/dotnet
+        run: |
+          dotnet --version
+          # dotnet format can pass with only a warning when a project does
+          # not load, so restore first, and fail on any output from format.
+          dotnet restore ShindoEst.slnx
+          status=0
+          output=$(dotnet format ShindoEst.slnx --verify-no-changes 2>&1) ||
+            status=$?
+          if [ -n "$output" ]; then printf '%s\n' "$output"; fi
+          if [ "$status" -ne 0 ] || [ -n "$output" ]; then
+            echo "dotnet format failed or printed output (exit $status)" >&2
+            exit 1
+          fi
+          dotnet build src/ShindoEst -c Release
 
   web:
     runs-on: ubuntu-24.04
