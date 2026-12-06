@@ -30,6 +30,15 @@ _UNKNOWN_FIELD = 99
 _MAGNITUDE_SIGNS = {"-": 0, "A": 10, "B": 20, "C": 30}
 _MAGNITUDE_COLUMNS = (53, 56)
 _TIME_COLUMNS = ((2, 5), (6, 7), (8, 9), (10, 11), (12, 13), (14, 17))
+# The day, hour, minute, and tenths of a second of the trigger time, and the
+# minute and tenths of a second of the largest acceleration.
+_TRIGGER_COLUMNS = ((9, 10), (11, 12), (13, 14), (15, 17))
+_PEAK_COLUMNS = ((24, 25), (26, 28))
+# A trigger on a day this many days or more before the origin's is taken to
+# be in the next month.
+_NEXT_MONTH_DAYS = 15
+# A peak this much or more before its trigger is taken to be in the next hour.
+_NEXT_HOUR = datetime.timedelta(minutes=30)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -87,11 +96,14 @@ class Record:
         intensity_class: The symbol of the intensity class (1 to 4, A to D
             for 5 lower to 6 upper, and 7), or None when it is not known.
         instrumental: The instrumental intensity, or None when it is missing.
+        peak_time: The time of the largest acceleration in naive Japan
+            Standard Time, or None when it cannot be read.
     """
 
     station: str
     intensity_class: str | None
     instrumental: float | None
+    peak_time: datetime.datetime | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -213,8 +225,9 @@ def read_quakes(data: bytes) -> tuple[list[Quake], QuakeCounts]:
         first_record = index
         while index < len(lines) and not _is_hypocenter(lines[index]):
             index += 1
+        origin = _time(lines[adopted])
         records = tuple(
-            _record(lines[number], number + 1)
+            _record(lines[number], number + 1, origin)
             for number in range(first_record, index)
         )
         counts["read"] += 1
@@ -337,7 +350,23 @@ def _is_hypocenter(line: bytes) -> bool:
     return "A" <= _column(line, 1) <= "Z"
 
 
-def _record(line: bytes, number: int) -> Record:
+def _record(
+    line: bytes, number: int, origin: datetime.datetime | None
+) -> Record:
+    """Reads a station record.
+
+    Args:
+        line: The station record.
+        number: The line number from 1, for the error message.
+        origin: The origin time of the adopted hypocenter, which gives the
+            year and month of the peak time, or None.
+
+    Returns:
+        The record.
+
+    Raises:
+        ValueError: The symbol in column 19 is not an intensity class.
+    """
     symbol = _column(line, 19)
     if symbol != _UNKNOWN_CLASS and symbol not in _CLASSES:
         raise ValueError(
@@ -348,7 +377,53 @@ def _record(line: bytes, number: int) -> Record:
         station=_field(line, 1, 7).decode("ascii").strip(),
         intensity_class=None if symbol == _UNKNOWN_CLASS else symbol,
         instrumental=None if tenths is None else tenths / 10,
+        peak_time=_peak_time(line, origin),
     )
+
+
+def _peak_time(
+    line: bytes, origin: datetime.datetime | None
+) -> datetime.datetime | None:
+    """Returns the time of the largest acceleration of a station record.
+
+    The record gives the day, hour, minute, and second of its trigger, and
+    only the minute and second of its largest acceleration. The year and
+    month come from the origin, the next month when the trigger's day is
+    _NEXT_MONTH_DAYS or more before the origin's, and the hour from the
+    trigger, the next hour when the peak would come _NEXT_HOUR or more
+    before the trigger.
+
+    Args:
+        line: The station record.
+        origin: The origin time of the adopted hypocenter, or None.
+
+    Returns:
+        The time, or None when the origin is None or a field cannot be read.
+    """
+    trigger = _integers(line, _TRIGGER_COLUMNS)
+    peak = _integers(line, _PEAK_COLUMNS)
+    if origin is None or trigger is None or peak is None:
+        return None
+    day, hour, minute, tenths = trigger
+    peak_minute, peak_tenths = peak
+    if max(minute, peak_minute) >= 60 or max(tenths, peak_tenths) >= 600:
+        return None
+    year, month = origin.year, origin.month
+    if day <= origin.day - _NEXT_MONTH_DAYS:
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    try:
+        start = datetime.datetime(year, month, day, hour)
+    except ValueError:
+        return None
+    triggered = start + datetime.timedelta(
+        minutes=minute, milliseconds=tenths * 100
+    )
+    time = start + datetime.timedelta(
+        minutes=peak_minute, milliseconds=peak_tenths * 100
+    )
+    if time <= triggered - _NEXT_HOUR:
+        time += datetime.timedelta(hours=1)
+    return time
 
 
 def _quake(line: bytes, records: tuple[Record, ...]) -> Quake | str:

@@ -48,8 +48,12 @@ def _hypocenter(
     })
 
 
-def _record(station="7654321", symbol="4", instrumental="38"):
-    return _fields({1: station, 19: symbol, 21: instrumental})
+def _record(
+    station="7654321", symbol="4", instrumental="38", trigger="", peak=""
+):
+    return _fields(
+        {1: station, 9: trigger, 19: symbol, 21: instrumental, 24: peak}
+    )
 
 
 def _quakes(*lines):
@@ -332,6 +336,87 @@ class QuakesTest(unittest.TestCase):
             ["7654321", "7654322"],
         )
         self.assertEqual(counts, _counts(read=1))
+
+    def test_peak_time(self):
+        quakes, _ = _quakes(
+            _hypocenter(), _record(trigger="020304092", peak="04125")
+        )
+
+        self.assertEqual(
+            quakes[0].records[0].peak_time,
+            datetime.datetime(2004, 1, 2, 3, 4, 12, 500000),
+        )
+
+    def test_peak_time_wraps_the_hour(self):
+        quakes, _ = _quakes(
+            _hypocenter(time="200401020359 512"),
+            _record(trigger="020359581", peak="00034"),
+        )
+
+        self.assertEqual(
+            quakes[0].records[0].peak_time,
+            datetime.datetime(2004, 1, 2, 4, 0, 3, 400000),
+        )
+
+    def test_peak_time_wraps_the_hour_into_the_next_year(self):
+        quakes, _ = _quakes(
+            _hypocenter(time="200412312359 550"),
+            _record(trigger="312359581", peak="00034"),
+        )
+
+        self.assertEqual(
+            quakes[0].records[0].peak_time,
+            datetime.datetime(2005, 1, 1, 0, 0, 3, 400000),
+        )
+
+    def test_peak_time_wraps_from_30_minutes_before_the_trigger(self):
+        for peak, expected in (
+            ("00000", datetime.datetime(2004, 1, 2, 4, 0, 0)),
+            ("00001", datetime.datetime(2004, 1, 2, 3, 0, 0, 100000)),
+        ):
+            with self.subTest(peak=peak):
+                quakes, _ = _quakes(
+                    _hypocenter(time="200401020329 000"),
+                    _record(trigger="020330000", peak=peak),
+                )
+                self.assertEqual(quakes[0].records[0].peak_time, expected)
+
+    def test_peak_time_in_the_next_month(self):
+        quakes, _ = _quakes(
+            _hypocenter(time="200412312359 550"),
+            _record(trigger="010000052", peak="00078"),
+        )
+
+        self.assertEqual(
+            quakes[0].records[0].peak_time,
+            datetime.datetime(2005, 1, 1, 0, 0, 7, 800000),
+        )
+
+    def test_next_month_starts_15_days_before_the_origin(self):
+        for day, month in (("05", 2), ("06", 1)):
+            with self.subTest(day=day):
+                quakes, _ = _quakes(
+                    _hypocenter(time="200401201200 000"),
+                    _record(trigger=f"{day}1200052", peak="00078"),
+                )
+                self.assertEqual(
+                    quakes[0].records[0].peak_time,
+                    datetime.datetime(2004, month, int(day), 12, 0, 7, 800000),
+                )
+
+    def test_peak_time_is_none_when_unreadable(self):
+        for trigger, peak in (
+            ("", "04125"),
+            ("020304092", ""),
+            ("020304092", "61000"),
+            ("020304092", "04600"),
+            ("320304092", "04125"),
+        ):
+            with self.subTest(trigger=trigger, peak=peak):
+                quakes, _ = _quakes(
+                    _hypocenter(), _record(trigger=trigger, peak=peak)
+                )
+                self.assertIsNone(quakes[0].records[0].peak_time)
 
     def test_class_9_and_missing_instrumental(self):
         quakes, _ = _quakes(
