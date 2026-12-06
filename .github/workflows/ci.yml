@@ -21,6 +21,9 @@ env:
   MIRI_NIGHTLY: "nightly-2026-12-04"
   PYTHON_VERSION: "3.15"
   NODE_VERSION: "26"
+  # Changing the version can change the runtime code linked into the
+  # Windows DLLs, so check the linker maps and the notice again.
+  LLVM_MINGW_VERSION: "20261202"
   CARGO_TERM_COLOR: always
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -35,8 +38,8 @@ jobs:
       matrix:
         # arch is the Rust and Python machine the runner must use; short-arch
         # is the same machine as setup-python and vcvarsall.bat name it.
-        # rustflags links the Windows DLL with the static VC++ runtime and
-        # the dynamic Universal CRT, so it does not need vcruntime140.dll.
+        # llvm-mingw-sha256 is the digest of the llvm-mingw release zip for
+        # this machine.
         include:
           - os: ubuntu-24.04
             arch: x86_64
@@ -53,17 +56,13 @@ jobs:
             short-arch: x64
             rid: win-x64
             native: shindo_est_ffi.dll
-            rustflags: >-
-              -C target-feature=+crt-static
-              -C link-arg=/NODEFAULTLIB:libucrt.lib -C link-arg=ucrt.lib
+            llvm-mingw-sha256: 89853ceeae5863c9e69b13576d0da910b586aff5b250a3a4c2951cd71b497158
           - os: windows-11-arm
             arch: aarch64
             short-arch: arm64
             rid: win-arm64
             native: shindo_est_ffi.dll
-            rustflags: >-
-              -C target-feature=+crt-static
-              -C link-arg=/NODEFAULTLIB:libucrt.lib -C link-arg=ucrt.lib
+            llvm-mingw-sha256: cd0f47fbc4ce22b9b584fc57e0b9a0107fca4230c462c26302415834fa880d0a
           - os: macos-15
             arch: aarch64
             short-arch: arm64
@@ -121,15 +120,11 @@ jobs:
       - name: Test the Rust crates
         run: cargo test --workspace --exclude shindo-est-py --locked
 
-      # The C ABI is shipped as a release build, so test it as one too. This
-      # step has no Windows rustflags; the next step builds target/release
-      # again with them, so nothing later depends on this build.
+      # The C ABI is shipped as a release build, so test it as one too.
       - name: Test the C ABI in release mode
         run: cargo test -p shindo-est-ffi --release --locked
 
       - name: Build the shared library
-        env:
-          RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo build -p shindo-est-ffi --release --locked
 
       - name: Run smoke.c (Linux)
@@ -173,14 +168,12 @@ jobs:
           target\smoke.exe tests\fixtures\bundle\model.bin > target\smoke.txt || exit /b 1
           type target\smoke.txt
           findstr /x /c:"smoke: ok" target\smoke.txt > nul || exit /b 1
-          dumpbin /nologo /dependents target\release\shindo_est_ffi.dll > target\dependents.txt || exit /b 1
-          type target\dependents.txt
-          findstr /i /c:"vcruntime" target\dependents.txt > nul && (echo The DLL needs the VC++ runtime DLL 1>&2 & exit /b 1)
-          findstr /i /c:"api-ms-win-crt-" /c:"ucrtbase" target\dependents.txt > nul || (echo The DLL does not import the Universal CRT 1>&2 & exit /b 1)
 
-      # A later step that builds into target/release without the flags above
-      # would replace the checked library, so the package takes this copy.
+      # A later step that builds into target/release would replace the
+      # checked library, so the package takes this copy. Windows ships the
+      # gnullvm DLL instead, kept after its own checks below.
       - name: Keep the shared library for the package
+        if: runner.os != 'Windows'
         env:
           NATIVE: ${{ matrix.native }}
         run: |
@@ -239,6 +232,92 @@ jobs:
           maturin develop --locked
           cd ../..
           python -m unittest discover -s crates/shindo-est-py/tests -t crates/shindo-est-py
+
+      # The steps above test the MSVC build, a Tier 1 target. The package
+      # gets a gnullvm DLL instead, which links no Microsoft runtime code;
+      # its targets are Tier 2, so the steps below test that DLL here.
+      - name: Install llvm-mingw (Windows)
+        if: runner.os == 'Windows'
+        env:
+          LLVM_MINGW_SHA256: ${{ matrix.llvm-mingw-sha256 }}
+        run: |
+          name="llvm-mingw-$LLVM_MINGW_VERSION-ucrt-$ARCH"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --tlsv1.2 -sSfL -o "$name.zip" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$name.zip"
+          echo "$LLVM_MINGW_SHA256 *$name.zip" | sha256sum -c -
+          # The tar of Git Bash cannot read zip files; the one of Windows can.
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$name.zip"
+          rm "$name.zip"
+          echo "$RUNNER_TEMP\\$name\\bin" >> "$GITHUB_PATH"
+          rustup target add "$ARCH-pc-windows-gnullvm"
+
+      # Without crt-static, the DLL loads libunwind.dll.
+      - name: Build the gnullvm DLL (Windows)
+        if: runner.os == 'Windows'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build -p shindo-est-ffi --release --locked \
+            --target "$ARCH-pc-windows-gnullvm"
+
+      # The same target, profile and flags as the shipped DLL.
+      - name: Test the Rust crates with gnullvm (Windows)
+        if: runner.os == 'Windows'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo test -p shindo-est -p shindo-est-ffi --release --locked \
+            --target "$ARCH-pc-windows-gnullvm"
+
+      # The pack job runs the same script on the DLLs in the package.
+      - name: Check the gnullvm DLL's imports (Windows)
+        if: runner.os == 'Windows'
+        env:
+          SHORT_ARCH: ${{ matrix.short-arch }}
+        run: |
+          bash .github/scripts/check-dll-imports.sh \
+            "target/$ARCH-pc-windows-gnullvm/release/shindo_est_ffi.dll" \
+            "$SHORT_ARCH"
+
+      # MSVC callers link the import library that lld writes.
+      - name: Run smoke.c against the gnullvm DLL (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          VS_ARCH: ${{ matrix.short-arch }}
+        run: |
+          rem vcvarsall.bat also calls vswhere by name.
+          set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
+          set "VS_PATH="
+          for /f "usebackq delims=" %%i in (`vswhere -latest -products * -property installationPath`) do set "VS_PATH=%%i"
+          if not defined VS_PATH (echo Visual Studio was not found 1>&2 & exit /b 1)
+          call "%VS_PATH%\VC\Auxiliary\Build\vcvarsall.bat" %VS_ARCH% || exit /b 1
+          rem smoke.exe sits next to the DLL, which Windows loads first.
+          set "OUT=target\%ARCH%-pc-windows-gnullvm\release"
+          cl /nologo /std:c11 /W4 /WX /I crates\shindo-est-ffi\include crates\shindo-est-ffi\tests\c\smoke.c /Fo:%OUT%\ /Fe:%OUT%\smoke.exe /link %OUT%\libshindo_est_ffi.dll.a || exit /b 1
+          %OUT%\smoke.exe tests\fixtures\bundle\model.bin > %OUT%\smoke.txt || exit /b 1
+          type %OUT%\smoke.txt
+          findstr /x /c:"smoke: ok" %OUT%\smoke.txt > nul || exit /b 1
+
+      - name: Test the .NET binding with the gnullvm DLL (Windows)
+        if: runner.os == 'Windows'
+        working-directory: bindings/dotnet
+        env:
+          SHINDO_EST_EXPECTED_ARCH: ${{ matrix.short-arch }}
+        run: |
+          dotnet --version
+          dotnet test ShindoEst.slnx \
+            -p:ShindoEstNativeDirectory="$GITHUB_WORKSPACE/target/$ARCH-pc-windows-gnullvm/release/"
+
+      - name: Keep the gnullvm DLL for the package (Windows)
+        if: runner.os == 'Windows'
+        env:
+          NATIVE: ${{ matrix.native }}
+        run: |
+          mkdir -p native-out
+          cp "target/$ARCH-pc-windows-gnullvm/release/$NATIVE" LICENSE \
+            bindings/dotnet/THIRD-PARTY-NOTICES.txt native-out/
 
       # Last, so that a failed step above leaves no library for the package.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -423,6 +502,32 @@ jobs:
             echo "the package has a .bin file" >&2
             status=1
           fi
+          exit "$status"
+
+      # llvm-tools is the LLVM that the pinned Rust ships, which reads ARM64
+      # PE files; the image's own tools do not.
+      - name: Install llvm-readobj
+        run: |
+          rustup toolchain install "$RUST_VERSION" --no-self-update \
+            --profile minimal --component llvm-tools
+          rustup default "$RUST_VERSION"
+
+      # The same check as in the test job, so that no MSVC DLL and no DLL
+      # for the wrong machine reaches the package.
+      - name: Check the Windows DLLs' imports
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          sysroot=$(rustc --print sysroot)
+          export LLVM_READOBJ="$sysroot/lib/rustlib/$host/bin/llvm-readobj"
+          "$LLVM_READOBJ" --version
+          dir=$(mktemp -d)
+          status=0
+          for arch in x64 arm64; do
+            unzip -p "$PACKAGE" "runtimes/win-$arch/native/shindo_est_ffi.dll" \
+              > "$dir/win-$arch.dll"
+            bash .github/scripts/check-dll-imports.sh "$dir/win-$arch.dll" \
+              "$arch" || status=1
+          done
           exit "$status"
 
       # The package check restores the packed ShindoEst, so it is not in

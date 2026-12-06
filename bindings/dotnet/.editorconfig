@@ -6,6 +6,10 @@ end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
 
+# The notice copies license texts verbatim, trailing spaces included.
+[/THIRD-PARTY-NOTICES.txt]
+trim_trailing_whitespace = false
+
 [*.{csproj,props,slnx,json}]
 indent_style = space
 indent_size = 2
