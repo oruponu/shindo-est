@@ -121,6 +121,12 @@ jobs:
       - name: Test the Rust crates
         run: cargo test --workspace --exclude shindo-est-py --locked
 
+      # The C ABI is shipped as a release build, so test it as one too. This
+      # step has no Windows rustflags; the next step builds target/release
+      # again with them, so nothing later depends on this build.
+      - name: Test the C ABI in release mode
+        run: cargo test -p shindo-est-ffi --release --locked
+
       - name: Build the shared library
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
