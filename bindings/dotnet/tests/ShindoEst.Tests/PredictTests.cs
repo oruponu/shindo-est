@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ShindoEst.TestSupport;
 
@@ -17,12 +15,6 @@ public class PredictTests
     private static readonly Hypocenter _valid = new(35.0, 140.0, 80.0, 6.5);
     private static readonly Site[] _oneSite = [new(35.02, 140.02, 1.0)];
 
-    private static List<ExpectedCsv.Row> Rotated(IReadOnlyList<ExpectedCsv.Row> rows, int by)
-    {
-        int shift = by % rows.Count;
-        return rows.Skip(shift).Concat(rows.Take(shift)).ToList();
-    }
-
     [TestMethod]
     public void PredictionsMatchExpectedCsv()
     {
@@ -31,11 +23,10 @@ public class PredictTests
         var calls = Fixtures.Calls();
         for (int c = 0; c < calls.Count; c++)
         {
-            // Rotating the sites by the call's index makes a binding that reuses the sites of
-            // an earlier call fail.
-            var rows = Rotated(calls[c].Rows, c);
+            var rows = CallInputs.Rotated(calls[c].Rows, c);
             var results = model.Predict(
-                Fixtures.HypocenterOf(calls[c]), Fixtures.SitesOf(rows), offset: calls[c].Offset);
+                CallInputs.HypocenterOf(calls[c]), CallInputs.SitesOf(rows),
+                offset: calls[c].Offset);
 
             Assert.IsNull(ExpectedCsv.FirstMismatch(c, rows, results));
         }
@@ -50,7 +41,7 @@ public class PredictTests
         foreach (var call in Fixtures.Calls())
         {
             var results = model.Predict(
-                Fixtures.HypocenterOf(call), Fixtures.SitesOf(call.Rows), offset: call.Offset);
+                CallInputs.HypocenterOf(call), CallInputs.SitesOf(call.Rows), offset: call.Offset);
             for (int r = 0; r < call.Rows.Count; r++)
             {
                 if (double.IsNaN(call.Rows[r].Instrumental))
@@ -109,9 +100,9 @@ public class PredictTests
     {
         using var model = Model.Open("model.bin");
         var call = Fixtures.Calls()[0];
-        var sites = Fixtures.SitesOf(call.Rows);
+        var sites = CallInputs.SitesOf(call.Rows);
 
-        var hypocenter = Fixtures.HypocenterOf(call);
+        var hypocenter = CallInputs.HypocenterOf(call);
         var one = model.Predict(hypocenter, sites, call.Offset, maxThreads: 1);
         var automatic = model.Predict(hypocenter, sites, call.Offset, maxThreads: 0);
 

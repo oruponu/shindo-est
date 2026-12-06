@@ -70,16 +70,16 @@ public class ModelTests
     public void PredictAfterDisposeThrows()
     {
         var call = Fixtures.Calls()[0];
-        var sites = Fixtures.SitesOf(call.Rows);
+        var sites = CallInputs.SitesOf(call.Rows);
         var model = Model.Open("model.bin");
 
         model.Dispose();
         model.Dispose();
 
         Assert.ThrowsExactly<ObjectDisposedException>(
-            () => model.Predict(Fixtures.HypocenterOf(call), sites));
+            () => model.Predict(CallInputs.HypocenterOf(call), sites));
         Assert.ThrowsExactly<ObjectDisposedException>(
-            () => model.Predict(Fixtures.HypocenterOf(call), ReadOnlySpan<Site>.Empty));
+            () => model.Predict(CallInputs.HypocenterOf(call), ReadOnlySpan<Site>.Empty));
         Assert.AreEqual("synthetic-fixture", model.ModelId);
         Assert.AreEqual(ExpectedManifest, model.Manifest);
     }
@@ -88,7 +88,7 @@ public class ModelTests
     public void PredictAfterDisposeThrowsWhileACallHoldsTheHandle()
     {
         var call = Fixtures.Calls()[0];
-        var sites = Fixtures.SitesOf(call.Rows);
+        var sites = CallInputs.SitesOf(call.Rows);
         var model = Model.Open("model.bin");
         bool added = false;
 
@@ -101,9 +101,9 @@ public class ModelTests
 
             Assert.IsFalse(model.Handle.IsClosed);
             Assert.ThrowsExactly<ObjectDisposedException>(
-                () => model.Predict(Fixtures.HypocenterOf(call), sites));
+                () => model.Predict(CallInputs.HypocenterOf(call), sites));
             Assert.ThrowsExactly<ObjectDisposedException>(
-                () => model.Predict(Fixtures.HypocenterOf(call), ReadOnlySpan<Site>.Empty));
+                () => model.Predict(CallInputs.HypocenterOf(call), ReadOnlySpan<Site>.Empty));
         }
         finally
         {
@@ -132,8 +132,8 @@ public class ModelTests
     public void DisposeDuringPredictionsIsSafe()
     {
         var call = Fixtures.Calls()[0];
-        var hypocenter = Fixtures.HypocenterOf(call);
-        var sites = Fixtures.SitesOf(call.Rows);
+        var hypocenter = CallInputs.HypocenterOf(call);
+        var sites = CallInputs.SitesOf(call.Rows);
         var model = Model.Open("model.bin");
         int completed = 0;
 

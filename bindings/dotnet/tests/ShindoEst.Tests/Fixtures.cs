@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using ShindoEst.TestSupport;
 
 namespace ShindoEst.Tests;
@@ -15,16 +14,5 @@ internal static class Fixtures
     internal static IReadOnlyList<ExpectedCsv.Call> Calls()
     {
         return ExpectedCsv.Parse(File.ReadAllText("expected.csv"));
-    }
-
-    internal static Hypocenter HypocenterOf(ExpectedCsv.Call call)
-    {
-        return new Hypocenter(call.Latitude, call.Longitude, call.Depth, call.Magnitude);
-    }
-
-    internal static Site[] SitesOf(IEnumerable<ExpectedCsv.Row> rows)
-    {
-        return rows.Select(row => new Site(row.SiteLatitude, row.SiteLongitude, row.SiteArv))
-            .ToArray();
     }
 }
