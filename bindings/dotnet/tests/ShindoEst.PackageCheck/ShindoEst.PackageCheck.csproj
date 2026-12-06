@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Restores ShindoEst from packages/ (see nuget.config), so run it only after a pack. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <ShindoEstPackageVersion>0.1.0</ShindoEstPackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ShindoEst" Version="[$(ShindoEstPackageVersion)]" />
+    <Compile Include="../Shared/*.cs" />
+  </ItemGroup>
+  <!-- NuGet does not extract a package again when the global packages folder already has its
+       id and version, so a re-packed ShindoEst could be checked against an older copy. Fail
+       unless the restored package is the one in packages/. A temporary NUGET_PACKAGES is still
+       recommended locally, so that each new pack restores without clearing the shared cache. -->
+  <Target Name="CheckRestoredShindoEst" BeforeTargets="ResolvePackageAssets">
+    <PropertyGroup>
+      <_LocalShindoEstPackage>$(MSBuildThisFileDirectory)packages/ShindoEst.$(ShindoEstPackageVersion).nupkg</_LocalShindoEstPackage>
+      <_RestoredShindoEstHashFile>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))shindoest/$(ShindoEstPackageVersion)/shindoest.$(ShindoEstPackageVersion).nupkg.sha512</_RestoredShindoEstHashFile>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_LocalShindoEstPackage)')"
+           Text="The package $(_LocalShindoEstPackage) is missing. Pack ShindoEst and copy it there." />
+    <Error Condition="!Exists('$(_RestoredShindoEstHashFile)')"
+           Text="The restored package hash $(_RestoredShindoEstHashFile) is missing." />
+    <GetFileHash Files="$(_LocalShindoEstPackage)" Algorithm="SHA512" HashEncoding="base64">
+      <Output TaskParameter="Hash" PropertyName="_LocalShindoEstHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_RestoredShindoEstHash>$([System.IO.File]::ReadAllText('$(_RestoredShindoEstHashFile)').Trim())</_RestoredShindoEstHash>
+    </PropertyGroup>
+    <Error Condition="'$(_LocalShindoEstHash)' != '$(_RestoredShindoEstHash)'"
+           Text="The restored ShindoEst ($(_RestoredShindoEstHashFile)) is not $(_LocalShindoEstPackage). Use an empty NUGET_PACKAGES, or delete the shindoest folder in it." />
+  </Target>
+</Project>
