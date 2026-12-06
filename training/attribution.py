@@ -22,13 +22,29 @@ The rules are applied in this order, and a group is counted under the first
 one that leaves it out. Quakes of kind A are not groups and pass, even
 when hypocenter records of other kinds follow the adopted one.
 
+Then each record of a listed station is left out when:
+
+5. In a group, the predicted intensity of a member with a JMA magnitude
+   is CONTRIBUTION_MARGIN or less below that of the adopted hypocenter
+   (another_member).
+6. Its peak comes strictly earlier than P_TOLERANCE_SECONDS before the
+   first P wave of the adopted hypocenter could arrive, at P_SPEED
+   (early_peak). This rule only applies to records with a peak time.
+
+A record is counted under the first of these that leaves it out. When one
+record of a station is left out, the other records of that station are
+left out too (same_station), and the station is withheld. A group, or a
+quake of kind A that lost a record, is then left out when no record of a
+listed station of intensity 3 or more remains (weak_after_screening). The
+records of a quake left out count under the reason of the quake.
+
 The predicted intensity is that of Si and Midorikawa (1999),
 doi:10.3130/aijs.64.63_2, with the coefficients for crustal quakes and
 without the amplification of the site, which cancels when two hypocenters
 are compared at one station.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 import dataclasses
 import datetime
 import math
@@ -129,12 +145,15 @@ def screen(
 
     Args:
         quakes: The quakes read from the bulletin, of kind A or B.
-        stations: The stations of the bulletin.
+        stations: The stations of the bulletin. Records of other stations
+            are not judged.
 
     Returns:
-        The quakes kept, in the order given, and the counts.
+        A tuple (kept, counts), where kept is the quakes kept, in the order
+        given, and counts is the Counts. A quake kept has the records left
+        out removed and their stations in withheld.
     """
-    del stations  # Unused until the rules on records are added.
+    listed = {station.number: station for station in stations}
     kept: list[bulletin.Quake] = []
     counts = Counts(
         kept=dict.fromkeys(_KINDS, 0),
@@ -149,10 +168,12 @@ def screen(
     )
     left_out: list[bulletin.LeftOut] = []
     for quake in quakes:
-        reason = _group_reason(quake)
+        reason, screened, reasons = _judge(quake, listed)
         if reason is None:
             counts.kept[quake.kind] += 1
-            kept.append(quake)
+            for record_reason in reasons:
+                counts.records_left_out[quake.kind][record_reason] += 1
+            kept.append(screened)
             continue
         counts.quakes_left_out[quake.kind][reason] += 1
         counts.records_left_out[quake.kind][reason] += len(quake.records)
@@ -182,10 +203,49 @@ class _Hypocenter:
     magnitude: float | None
 
 
-def _group_reason(quake: bulletin.Quake) -> str | None:
-    """Returns the GROUP_REASONS entry that leaves the quake out, or None."""
+def _judge(
+    quake: bulletin.Quake, listed: Mapping[str, bulletin.Station]
+) -> tuple[str | None, bulletin.Quake, list[str]]:
+    """Applies the rules to a quake.
+
+    Args:
+        quake: The quake.
+        listed: The stations by number.
+
+    Returns:
+        A tuple (reason, screened, reasons), where reason is the
+        GROUP_REASONS entry that leaves the quake out, or None when it is
+        kept; screened is the quake with the records left out removed, or
+        the quake given when it is left out before its records are
+        screened; and reasons is the list of the RECORD_REASONS entries of
+        the records left out, empty in that case.
+    """
+    others = _other_members(quake)
+    if isinstance(others, str):
+        return others, quake, []
+    screened, reasons = _screen_records(quake, others, listed)
+    if (quake.kind == "B" or reasons) and not any(
+        record.station in listed
+        and record.intensity_class in bulletin.FELT_STRONGLY
+        for record in screened.records
+    ):
+        return "weak_after_screening", screened, reasons
+    return None, screened, reasons
+
+
+def _other_members(quake: bulletin.Quake) -> str | list[_Hypocenter]:
+    """Applies the rules on groups to a quake.
+
+    Args:
+        quake: The quake.
+
+    Returns:
+        The GROUP_REASONS entry that leaves the quake out, or else the
+        members whose shaking is predicted at each station: those with a
+        JMA magnitude.
+    """
     if quake.kind != "B":
-        return None
+        return []
     members = [_hypocenter(member) for member in quake.members]
     readable = [member for member in members if member is not None]
     if len(readable) < len(members):
@@ -217,7 +277,101 @@ def _group_reason(quake: bulletin.Quake) -> str | None:
         for member in others
     ):
         return "distant_member"
+    return others
+
+
+def _screen_records(
+    quake: bulletin.Quake,
+    others: Sequence[_Hypocenter],
+    listed: Mapping[str, bulletin.Station],
+) -> tuple[bulletin.Quake, list[str]]:
+    """Applies the rules on records to a quake.
+
+    Args:
+        quake: The quake, which passed the rules on groups.
+        others: The members whose shaking is predicted.
+        listed: The stations by number.
+
+    Returns:
+        A tuple (screened, reasons), where screened is the quake without
+        the records left out, or the quake given when no record is left
+        out, and reasons is the list of the RECORD_REASONS entries of the
+        records left out.
+    """
+    reasons: dict[int, str] = {}
+    for index, record in enumerate(quake.records):
+        station = listed.get(record.station)
+        if station is None:
+            continue
+        reason = _record_reason(quake, record, station, others)
+        if reason is not None:
+            reasons[index] = reason
+    if not reasons:
+        return quake, []
+    withheld = sorted({quake.records[index].station for index in reasons})
+    records = []
+    for index, record in enumerate(quake.records):
+        if record.station not in withheld:
+            records.append(record)
+        elif index not in reasons:
+            reasons[index] = "same_station"
+    screened = dataclasses.replace(
+        quake, records=tuple(records), withheld=tuple(withheld)
+    )
+    return screened, list(reasons.values())
+
+
+def _record_reason(
+    quake: bulletin.Quake,
+    record: bulletin.Record,
+    station: bulletin.Station,
+    others: Sequence[_Hypocenter],
+) -> str | None:
+    """Returns the RECORD_REASONS entry that leaves a record out, or None.
+
+    Args:
+        quake: The quake, which passed the rules on groups.
+        record: A record of the quake at a listed station.
+        station: The station of the record.
+        others: The members whose shaking is predicted, empty for a quake
+            of kind A.
+    """
+    hypocentral = _hypocentral(
+        quake.latitude, quake.longitude, quake.depth, station
+    )
+    if others:
+        floor = (
+            predicted_intensity(quake.magnitude, quake.depth, hypocentral)
+            - CONTRIBUTION_MARGIN
+        )
+        for member in others:
+            if member.magnitude is None:
+                continue
+            distance_from_member = _hypocentral(
+                member.latitude, member.longitude, member.depth, station
+            )
+            predicted = predicted_intensity(
+                member.magnitude, member.depth, distance_from_member
+            )
+            if predicted >= floor:
+                return "another_member"
+    if record.peak_time is not None:
+        limit = quake.origin_time + datetime.timedelta(
+            seconds=hypocentral / P_SPEED - P_TOLERANCE_SECONDS
+        )
+        if record.peak_time < limit:
+            return "early_peak"
     return None
+
+
+def _hypocentral(
+    latitude: float, longitude: float, depth: float, station: bulletin.Station
+) -> float:
+    """Returns the distance from a hypocenter to a station in kilometers."""
+    return math.hypot(
+        distance(latitude, longitude, station.latitude, station.longitude),
+        depth,
+    )
 
 
 def _hypocenter(member: bulletin.Member) -> _Hypocenter | None:

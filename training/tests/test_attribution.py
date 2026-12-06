@@ -35,15 +35,32 @@ def _records():
     )
 
 
-def _quake(*, kind="B", members=(), magnitude=6.0, maximum_class="4"):
+def _record(station, symbol="4", peak=None):
+    peak_time = None if peak is None else _seconds(peak)
+    return bulletin.Record(station, symbol, 4.0, peak_time)
+
+
+def _seconds(seconds):
+    return _ORIGIN + datetime.timedelta(seconds=seconds)
+
+
+def _quake(
+    *,
+    kind="B",
+    members=(),
+    magnitude=6.0,
+    maximum_class="4",
+    depth=_DEPTH,
+    records=None,
+):
     return bulletin.Quake(
         id="201006011200 000",
         origin_time=_ORIGIN,
         latitude=_LATITUDE,
         longitude=_LONGITUDE,
-        depth=_DEPTH,
+        depth=depth,
         magnitude=magnitude,
-        records=_records(),
+        records=_records() if records is None else records,
         kind=kind,
         members=members,
         maximum_class=maximum_class,
@@ -56,6 +73,39 @@ def _stations():
         bulletin.Station("7654321", "One", 35 * 60 + 6, 139 * 60, period),
         bulletin.Station("7654322", "Two", 35 * 60 - 6, 139 * 60, period),
     ]
+
+
+def _station(number, latitude):
+    period = bulletin.Period(datetime.datetime(2000, 1, 1), None)
+    return bulletin.Station(
+        number, number, round(latitude * 60), round(_LONGITUDE * 60), period
+    )
+
+
+# A station at the adopted epicenter, and one at (35.5, 139), 55.6 km north.
+_HERE = "7654301"
+_NORTH = "7654302"
+_UNLISTED = "7654399"
+# A peak time, in seconds from the origin, early enough to be an early_peak
+# at any station.
+_EARLY = -10.0
+_RECORD_STATIONS = (_station(_HERE, 35.0), _station(_NORTH, 35.5))
+
+
+def _predictions(member_intensity):
+    """Returns a stand-in for attribution.predicted_intensity.
+
+    The stand-in gives 3.0 for the adopted M6.0, and for other magnitudes
+    member_intensity within 20 km of the hypocenter and 0.0 beyond.
+    """
+
+    def predicted(magnitude, depth, hypocentral):
+        del depth  # Unused.
+        if magnitude == 6.0:
+            return 3.0
+        return member_intensity if hypocentral < 20 else 0.0
+
+    return predicted
 
 
 def _reason(quake):
@@ -282,6 +332,184 @@ class GroupTest(unittest.TestCase):
                     kind: dict.fromkeys(reasons, 0) for kind in "AB"
                 },
                 left_out_strong=(),
+            ),
+        )
+
+
+class RecordTest(unittest.TestCase):
+
+    def test_records_nearer_another_member_are_left_out(self):
+        quake = _quake(
+            members=(_member(seconds=30, north=0.5, magnitude=5.0),),
+            records=(_record(_NORTH), _record(_HERE)),
+        )
+
+        kept, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual([r.station for r in kept[0].records], [_HERE])
+        self.assertEqual(kept[0].withheld, (_NORTH,))
+        self.assertEqual(
+            _nonzero(counts.records_left_out["B"]), {"another_member": 1}
+        )
+
+    def test_contribution_margin_is_inclusive(self):
+        for member_intensity, withheld in ((2.5, (_HERE,)), (2.4, ())):
+            with self.subTest(member_intensity=member_intensity):
+                quake = _quake(
+                    members=(_member(seconds=30, magnitude=5.0),),
+                    records=(_record(_HERE), _record(_NORTH)),
+                )
+                with mock.patch.object(
+                    attribution,
+                    "predicted_intensity",
+                    side_effect=_predictions(member_intensity),
+                ):
+                    kept, _ = attribution.screen([quake], _RECORD_STATIONS)
+                self.assertEqual(kept[0].withheld, withheld)
+
+    def test_early_peak_is_left_out_in_both_kinds(self):
+        cases = ((4.9, {"early_peak": 1}), (5.0, {}), (None, {}))
+        for kind in "AB":
+            for peak, left_out in cases:
+                with self.subTest(kind=kind, peak=peak):
+                    quake = _quake(
+                        kind=kind,
+                        depth=85.0,
+                        records=(_record(_HERE, peak=peak), _record(_NORTH)),
+                    )
+                    kept, counts = attribution.screen(
+                        [quake], _RECORD_STATIONS
+                    )
+                    self.assertEqual(len(kept), 1)
+                    self.assertEqual(
+                        _nonzero(counts.records_left_out[kind]), left_out
+                    )
+
+    def test_early_peak_uses_the_hypocentral_distance(self):
+        # At 55.6 km north and a depth of 10 km, the limit is at +1.65 s.
+        quake = _quake(
+            kind="A", records=(_record(_NORTH, peak=1.0), _record(_HERE))
+        )
+
+        kept, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual([r.station for r in kept[0].records], [_HERE])
+        self.assertEqual(kept[0].withheld, (_NORTH,))
+        self.assertEqual(
+            _nonzero(counts.records_left_out["A"]), {"early_peak": 1}
+        )
+
+    def test_another_member_counts_before_early_peak(self):
+        quake = _quake(
+            members=(_member(seconds=30, north=0.5, magnitude=5.0),),
+            records=(_record(_NORTH, peak=_EARLY), _record(_HERE)),
+        )
+
+        _, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual(
+            _nonzero(counts.records_left_out["B"]), {"another_member": 1}
+        )
+
+    def test_a_station_with_one_left_out_record_is_withheld(self):
+        quake = _quake(
+            kind="A",
+            records=(
+                _record(_HERE, peak=_EARLY),
+                _record(_HERE),
+                _record(_NORTH),
+            ),
+        )
+
+        kept, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual([r.station for r in kept[0].records], [_NORTH])
+        self.assertEqual(kept[0].withheld, (_HERE,))
+        self.assertEqual(
+            _nonzero(counts.records_left_out["A"]),
+            {"early_peak": 1, "same_station": 1},
+        )
+
+    def test_weak_after_screening_leaves_the_group_out(self):
+        quake = _quake(
+            members=(_member(seconds=30, north=0.5, magnitude=5.0),),
+            records=(_record(_NORTH, "4"), _record(_HERE, "2")),
+        )
+
+        kept, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual(kept, [])
+        self.assertEqual(
+            _nonzero(counts.quakes_left_out["B"]), {"weak_after_screening": 1}
+        )
+        self.assertEqual(
+            _nonzero(counts.records_left_out["B"]), {"weak_after_screening": 2}
+        )
+
+    def test_unknown_station_records_are_not_judged(self):
+        record = _record(_UNLISTED, peak=_EARLY)
+        quake = _quake(kind="A", records=(record, _record(_HERE)))
+
+        kept, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertIs(kept[0], quake)
+        self.assertEqual(_nonzero(counts.records_left_out["A"]), {})
+
+        quake = _quake(records=(_record(_UNLISTED), _record(_HERE, "2")))
+
+        kept, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual(kept, [])
+        self.assertEqual(
+            _nonzero(counts.quakes_left_out["B"]), {"weak_after_screening": 1}
+        )
+
+    def test_kind_a_is_checked_for_intensity_3_only_after_a_left_out_record(
+        self,
+    ):
+        quake = _quake(
+            kind="A", records=(_record(_HERE, "2"), _record(_NORTH, "2"))
+        )
+
+        kept, _ = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual(kept, [quake])
+
+        quake = _quake(
+            kind="A",
+            records=(_record(_HERE, "4", peak=_EARLY), _record(_NORTH, "2")),
+        )
+
+        kept, counts = attribution.screen([quake], _RECORD_STATIONS)
+
+        self.assertEqual(kept, [])
+        self.assertEqual(
+            _nonzero(counts.quakes_left_out["A"]), {"weak_after_screening": 1}
+        )
+
+    def test_left_out_strong_lists_quakes_of_5_lower_or_more(self):
+        quakes = [
+            dataclasses.replace(
+                _quake(
+                    maximum_class=maximum,
+                    records=(_record(_UNLISTED), _record(_HERE, "2")),
+                ),
+                id=quake_id,
+            )
+            for quake_id, maximum in (
+                ("201006011200 000", "A"),
+                ("201006011300 000", "4"),
+            )
+        ]
+
+        _, counts = attribution.screen(quakes, _RECORD_STATIONS)
+
+        self.assertEqual(
+            counts.left_out_strong,
+            (
+                bulletin.LeftOut(
+                    "201006011200 000", "A", "weak_after_screening"
+                ),
             ),
         )
 
