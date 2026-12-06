@@ -6,7 +6,47 @@
     <IsAotCompatible>true</IsAotCompatible>
     <Version>0.1.0</Version>
   </PropertyGroup>
+  <PropertyGroup>
+    <PackageId>ShindoEst</PackageId>
+    <Authors>oruponu</Authors>
+    <Description>A .NET binding for shindo-est, which predicts the JMA instrumental seismic intensity at given sites from a hypocenter using LightGBM models. This package is intended for research and visualization only. Its outputs are estimates, not official earthquake information or earthquake predictions. It is not intended for earthquake early warning, ground-motion forecasting services, or other safety-critical applications.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/oruponu/shindo-est</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ShindoEst.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../../../LICENSE" Pack="true" PackagePath="" Visible="false" />
+    <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+  <!-- The native libraries the package needs, relative to NativeAssetsDirectory. -->
+  <ItemGroup>
+    <ShindoEstNativeAsset Include="linux-x64/native/libshindo_est_ffi.so" Rid="linux-x64" />
+    <ShindoEstNativeAsset Include="linux-arm64/native/libshindo_est_ffi.so" Rid="linux-arm64" />
+    <ShindoEstNativeAsset Include="win-x64/native/shindo_est_ffi.dll" Rid="win-x64" />
+    <ShindoEstNativeAsset Include="win-arm64/native/shindo_est_ffi.dll" Rid="win-arm64" />
+    <ShindoEstNativeAsset Include="osx-x64/native/libshindo_est_ffi.dylib" Rid="osx-x64" />
+    <ShindoEstNativeAsset Include="osx-arm64/native/libshindo_est_ffi.dylib" Rid="osx-arm64" />
+  </ItemGroup>
+  <!-- A relative NativeAssetsDirectory is relative to the directory dotnet was started in. -->
+  <PropertyGroup Condition="'$(NativeAssetsDirectory)' != ''">
+    <ShindoEstNativeAssetsPath>$([MSBuild]::NormalizeDirectory('$(MSBuildStartupDirectory)', '$(NativeAssetsDirectory)'))</ShindoEstNativeAssetsPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NativeAssetsDirectory)' != ''">
+    <None Include="@(ShindoEstNativeAsset->'$(ShindoEstNativeAssetsPath)%(Identity)')"
+          Pack="true" PackagePath="runtimes/%(Rid)/native/" Visible="false" />
+  </ItemGroup>
+  <!-- Only pack needs the native libraries, so that build and test work without them. -->
+  <Target Name="CheckShindoEstNativeAssets" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(NativeAssetsDirectory)' == ''"
+           Text="Set NativeAssetsDirectory to a folder that has the native libraries: @(ShindoEstNativeAsset, ', ')" />
+    <ItemGroup>
+      <_MissingShindoEstNativeAsset Include="$(ShindoEstNativeAssetsPath)%(ShindoEstNativeAsset.Identity)"
+                                    Condition="!Exists('$(ShindoEstNativeAssetsPath)%(ShindoEstNativeAsset.Identity)')" />
+    </ItemGroup>
+    <Error Condition="'@(_MissingShindoEstNativeAsset)' != ''"
+           Text="Native libraries are missing: @(_MissingShindoEstNativeAsset->'%(FullPath)', ', ')" />
+  </Target>
 </Project>
