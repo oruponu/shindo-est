@@ -185,7 +185,8 @@ jobs:
           NATIVE: ${{ matrix.native }}
         run: |
           mkdir -p native-out
-          cp "target/release/$NATIVE" native-out/
+          cp "target/release/$NATIVE" LICENSE \
+            bindings/dotnet/THIRD-PARTY-NOTICES.txt native-out/
 
       # An ARM64 runner can run an x64 dotnet under emulation, so install
       # one for this machine into a folder of its own and put it first on
@@ -243,7 +244,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.rid }}
-          path: native-out/${{ matrix.native }}
+          path: native-out/
           if-no-files-found: error
           # The artifacts only carry files between jobs of the same run.
           retention-days: 1
@@ -351,14 +352,31 @@ jobs:
           pattern: native-*
           path: native
 
+      # Each artifact also carries LICENSE and the notice, for whoever takes
+      # the artifact itself; the package has its own copies at its root.
       - name: Arrange the native libraries
         run: |
+          find native -type f | sort
+          status=0
           for dir in native/native-*; do
             rid=${dir#native/native-}
+            case "$rid" in
+              linux-*) file=libshindo_est_ffi.so ;;
+              win-*) file=shindo_est_ffi.dll ;;
+              osx-*) file=libshindo_est_ffi.dylib ;;
+              *) echo "unknown RID: $rid" >&2; exit 1 ;;
+            esac
+            if ! cmp LICENSE "$dir/LICENSE" ||
+              ! cmp bindings/dotnet/THIRD-PARTY-NOTICES.txt \
+                "$dir/THIRD-PARTY-NOTICES.txt"; then
+              echo "$dir lacks LICENSE or the notice of this commit" >&2
+              status=1
+            fi
             mkdir -p "native-assets/$rid/native"
-            cp "$dir"/* "native-assets/$rid/native/"
+            cp "$dir/$file" "native-assets/$rid/native/"
           done
           find native-assets -type f | sort
+          exit "$status"
 
       - name: Pack the .NET binding
         working-directory: bindings/dotnet
