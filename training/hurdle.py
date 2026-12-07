@@ -5,7 +5,7 @@
 The classifier learns from every row with its weight, so that sampled unfelt
 rows stand for the rows they replace. The regressor learns the instrumental
 intensity from the felt rows that have one, without weights unless the
-settings weigh each row by its intensity class. fit stops both early on the
+settings weight each row by its intensity class. fit stops both early on the
 same tenth of the quakes, held out whole; refit trains on every row for given
 rounds. Both models are monotone in the magnitude and the two distances.
 
@@ -55,7 +55,7 @@ class Settings:
         max_rounds: The most boosting rounds of each model in fit.
         max_delta_step: The largest leaf output of the classifier before
             the learning rate, 0 for no limit.
-        weighted_regression: Whether the regressor weighs each row by
+        weighted_regression: Whether the regressor weights each row by
             class_weight.
     """
 
