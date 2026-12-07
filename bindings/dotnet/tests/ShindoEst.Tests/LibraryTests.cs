@@ -47,6 +47,11 @@ public class LibraryTests
         string? expected = Environment.GetEnvironmentVariable("SHINDO_EST_EXPECTED_ARCH");
         if (string.IsNullOrEmpty(expected))
         {
+            // CI must set it, or a skipped test would leave the architecture unchecked.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            {
+                Assert.Fail("SHINDO_EST_EXPECTED_ARCH is not set in GitHub Actions.");
+            }
             Assert.Inconclusive("SHINDO_EST_EXPECTED_ARCH is not set.");
         }
         Architecture want = expected switch

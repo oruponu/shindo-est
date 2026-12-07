@@ -27,7 +27,7 @@ cd bindings/dotnet
 dotnet test ShindoEst.slnx
 ```
 
-To use a library built elsewhere, set the `ShindoEstNativeDirectory` property to its folder, for example `dotnet test ShindoEst.slnx -p:ShindoEstNativeDirectory=/path/to/folder/`. The test `RunsOnTheExpectedArchitecture` checks the process architecture against the `SHINDO_EST_EXPECTED_ARCH` environment variable (`x64` or `arm64`), and is inconclusive when the variable is not set.
+To use a library built elsewhere, set the `ShindoEstNativeDirectory` property to the folder that contains it, for example, `dotnet test ShindoEst.slnx -p:ShindoEstNativeDirectory=/path/to/folder/`. The test `RunsOnTheExpectedArchitecture` checks the process architecture against the `SHINDO_EST_EXPECTED_ARCH` environment variable (`x64` or `arm64`). When the variable is not set or is empty, the test fails under GitHub Actions (`GITHUB_ACTIONS` is `true`) and is inconclusive elsewhere.
 
 ## Pack
 
