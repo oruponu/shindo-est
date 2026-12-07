@@ -89,7 +89,12 @@ mod tests {
     #[test]
     fn version_is_the_crate_version() {
         assert_eq!(VERSION.to_str(), Ok(env!("CARGO_PKG_VERSION")));
-        assert_eq!(shindo_est_version(), VERSION.as_ptr());
+        let version = shindo_est_version();
+        assert!(!version.is_null());
+        // SAFETY: non-null, and a NUL-terminated static string: the contract
+        // of `shindo_est_version`.
+        let from_c = unsafe { CStr::from_ptr(version) };
+        assert_eq!(from_c.to_str(), Ok(env!("CARGO_PKG_VERSION")));
     }
 
     #[test]
@@ -123,11 +128,12 @@ mod tests {
             let expected = class.label();
             let text = super::label(class as i32).map(CStr::to_str);
             assert_eq!(text, Some(Ok(expected)), "{class:?}");
-            assert_eq!(
-                shindo_est_intensity_label(class as i32),
-                super::label(class as i32).map_or(ptr::null(), CStr::as_ptr),
-                "{class:?}"
-            );
+            let label = shindo_est_intensity_label(class as i32);
+            assert!(!label.is_null(), "{class:?}");
+            // SAFETY: non-null, and a NUL-terminated static string: the
+            // contract of `shindo_est_intensity_label`.
+            let from_c = unsafe { CStr::from_ptr(label) };
+            assert_eq!(from_c.to_str(), Ok(expected), "{class:?}");
         }
         for class in [-1, 10] {
             assert_eq!(super::label(class), None, "{class}");

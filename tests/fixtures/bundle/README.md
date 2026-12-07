@@ -30,8 +30,11 @@ Files:
   `feature_log_arv` is `-inf`. Besides the core's tests, the C ABI tests
   (`crates/shindo-est-ffi/tests/expected.rs`), the command-line tests
   (`crates/shindo-est-cli/tests/expected.rs`), and the tests of the Python
-  binding and the WebAssembly module compare their predictions with it. The
-  C ABI and command-line tests read it with `tests/rust/expected_csv.rs`.
+  binding, the .NET binding
+  (`bindings/dotnet/tests/ShindoEst.Tests/PredictTests.cs`), and the
+  WebAssembly module compare their predictions with it. The C ABI and
+  command-line tests read it with `tests/rust/expected_csv.rs`, and the .NET
+  tests with `bindings/dotnet/tests/Shared/ExpectedCsv.cs`.
 
 ## Regenerating
 

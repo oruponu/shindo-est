@@ -23,10 +23,12 @@ No trained model has been published yet. [tests/fixtures/bundle](tests/fixtures/
 Continuous integration ([.github/workflows/ci.yml](.github/workflows/ci.yml)) checks shindo-est on the following platforms using Rust 1.99.1 and Python 3.15:
 
 - Linux x64 and ARM64
-- Windows x64 and ARM64, with the MSVC toolchain
+- Windows x64 and ARM64, with the MSVC toolchain and with the `gnullvm` target for the shared library in the .NET package (see the .NET section)
 - macOS x64 and ARM64
 
-On each platform, it runs the Rust tests, checks that the predictions of the core, the C ABI, the command-line interface, and the Python binding match those in [tests/fixtures/bundle/expected.csv](tests/fixtures/bundle/expected.csv) bit for bit, and builds and runs a C program that calls the shared library. It also checks that Rust and Python run natively, not under emulation. The WebAssembly module is the same on every platform, so it is built and tested once, on Linux x64.
+On each platform, it runs the Rust tests, checks that the predictions of the core, the C ABI, the command-line interface, the Python binding, and the .NET binding match those in [tests/fixtures/bundle/expected.csv](tests/fixtures/bundle/expected.csv) bit for bit, and builds and runs a C program that calls the shared library. It also checks that Rust, Python, and .NET run natively, not under emulation. The WebAssembly module is the same on every platform, so it is built and tested once, on Linux x64.
+
+CI builds and tests the Windows `gnullvm` libraries and packs the .NET binding and the native libraries for all six platforms into a single `.nupkg`. On each platform, it then restores that `.nupkg` and checks that the packaged library, without requiring Rust, reproduces the predictions in every row of `expected.csv`. The Windows libraries in the package are built for the `x86_64-pc-windows-gnullvm` and `aarch64-pc-windows-gnullvm` targets with llvm-mingw, so they do not require the Visual C++ Redistributable; the MSVC build is tested but not packaged.
 
 ## Command line
 
@@ -153,6 +155,37 @@ print(features.shape, slab_top.round(1))
 ```
 
 `features` does not validate its inputs. NaN inputs propagate to the features that depend on them, except that `path_frac` is 0 when any latitude, longitude, or depth is NaN. Convert the features to float32 before passing them to LightGBM, which rounds them to float32 when it compares them in its trees.
+
+## .NET
+
+The `ShindoEst` package in [bindings/dotnet](bindings/dotnet) calls the shared library from .NET 10 or later. The package is built in CI and uploaded as the `ShindoEst-nupkg` artifact, but is not published to any package feed. Artifacts are kept for one day, so to get one, run the `CI` workflow manually using `workflow_dispatch` (for example, in your own fork) and download `ShindoEst-nupkg` from the run.
+
+Put the `.nupkg` in a folder and add the folder as a package source in a `nuget.config` next to your project, as [bindings/dotnet/tests/ShindoEst.PackageCheck](bindings/dotnet/tests/ShindoEst.PackageCheck) does. Then reference `ShindoEst` version 0.1.0. All builds use the same package version, and NuGet keeps the copy it has already extracted in its global packages folder, so when you replace the `.nupkg`, delete the `shindoest` folder from the global packages folder or set `NUGET_PACKAGES` to an empty folder.
+
+The package contains the native library for each supported platform but no model file. The Linux libraries are built on Ubuntu 24.04 and require glibc 2.34 or later and `libgcc_s.so.1`; musl-based distributions such as Alpine are not supported. [bindings/dotnet/README.md](bindings/dotnet/README.md) describes how to build, test, and pack the .NET binding.
+
+```csharp
+using System;
+using ShindoEst;
+
+using var model = Model.Open("tests/fixtures/bundle/model.bin");
+var hypocenter = new Hypocenter(35.02, 140.02, 80.0, 6.5);
+Site[] sites = [new(35.02, 140.02, 1.0), new(40.0, 135.0, 1.0)];
+foreach (var result in model.Predict(hypocenter, sites, offset: 0.2))
+{
+    Console.WriteLine($"{result.Instrumental:F2} {Intensity.Label(result.IntensityClass) ?? "-"}");
+}
+```
+
+```text
+4.10 4
+4.00 4
+```
+
+- A `Site` is a latitude, a longitude, and an ARV, in that order, and `Predict` takes the sites as a `ReadOnlySpan<Site>`. A `Hypocenter` is a latitude, a longitude, a depth, and a JMA magnitude Mj, in that order.
+- `Predict` returns one `SiteResult` per site. A site's `Status` is `SiteStatus.Ok`, `OutOfScope`, or `InvalidInput`. For a site whose status is not `Ok`, the floating-point results are NaN and `IntensityClass` is -1. `offset` and `maxThreads` are optional.
+- An invalid hypocenter or offset throws `InputException`, and invalid model data, whether loaded from a file or from bytes, throws `ModelFileException`. A model file that cannot be read throws `System.IO.IOException`, and a native library with an unsupported ABI version throws `IncompatibleLibraryException`. A path that contains a NUL character throws `ArgumentException`. Calling `Predict` on a disposed model throws `ObjectDisposedException`. `InputException` and `ModelFileException` derive from `ShindoEstException`. `ShindoEstException` itself is thrown for error codes with no dedicated exception type: codes 1 to 6, which calls made by the binding should never result in, code 99 for a panic in the native library, and any code the binding does not recognize. `IncompatibleLibraryException` does not derive from `ShindoEstException`.
+- Any number of threads may call `Predict` on the same `Model` concurrently, and `Dispose` may be called while they run: the native model is closed only after the running predictions finish. `Dispose` may be called more than once. Dispose a model when you are done with it, for example with `using`.
 
 ## Web page
 
