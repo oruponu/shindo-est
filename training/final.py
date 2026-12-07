@@ -7,8 +7,8 @@ results of the tuning stage on 2026-11-29: a classifier whose leaf outputs are
 capped and a regressor that weights each row by its intensity class. HURDLE
 holds the threshold and the logit slope per unit of intensity determined by the
 rules in training.evaluate for those settings on the year split used in
-training.tuning. The settings are evaluated on the quakes from 2020 onward only
-once, so evaluate refuses to run again if SETTINGS or HURDLE has changed.
+training.tuning. evaluate measures the settings on the quakes from 2020 onward
+once and refuses to run again if SETTINGS or HURDLE has changed.
 
 evaluate trains on the rows of TRAINING_YEARS at the stations not held out
 and measures the rows of TEST_YEARS at every station, among the stations

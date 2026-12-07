@@ -39,10 +39,10 @@ in any release.
 | Evaluation model | 2004 to 2019 | 2020 to 2024, once | about 80% for training, all for evaluation |
 | Final model | 2004 to 2024 | none | all |
 
-For tuning and evaluation, both the later years and about 20% of the
-stations are held out from training. The stations are assigned by a hash of
-each station number. The settings were fixed after tuning, before the
-evaluation, and were not changed after it.
+For tuning and evaluation, both the later years and about 20% of the stations
+are held out from training. The held-out stations are chosen by a hash of each
+station number. The settings were fixed after tuning, and none of them was
+chosen based on results for the earthquakes from 2020 onward.
 
 ## Training data
 
