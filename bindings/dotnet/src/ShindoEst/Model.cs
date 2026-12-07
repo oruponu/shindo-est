@@ -34,11 +34,22 @@ public sealed class Model : IDisposable
     internal ModelHandle Handle => _handle;
 
     /// <summary>Opens the model file at <paramref name="path"/>.</summary>
+    /// <param name="path">The path of the model file.</param>
+    /// <returns>The open model, which the caller must dispose.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// The path contains a NUL character or is not valid.
     /// </exception>
     /// <exception cref="System.IO.IOException">The file cannot be read.</exception>
     /// <exception cref="ModelFileException">The file is not a model file.</exception>
+    /// <exception cref="IncompatibleLibraryException">
+    /// The native library has an unsupported ABI version.
+    /// </exception>
+    /// <exception cref="ShindoEstException">
+    /// The native library returned an error code with no dedicated exception type: 1 to 6, which
+    /// calls made by this binding should never result in, 99 for a panic in the library, or a code
+    /// this binding does not recognize.
+    /// </exception>
     public static Model Open(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -57,7 +68,19 @@ public sealed class Model : IDisposable
     }
 
     /// <summary>Opens a model from the bytes of a model file.</summary>
+    /// <param name="data">
+    /// The bytes of the model file. The model keeps no reference to them.
+    /// </param>
+    /// <returns>The open model, which the caller must dispose.</returns>
     /// <exception cref="ModelFileException">The bytes are not a model file.</exception>
+    /// <exception cref="IncompatibleLibraryException">
+    /// The native library has an unsupported ABI version.
+    /// </exception>
+    /// <exception cref="ShindoEstException">
+    /// The native library returned an error code with no dedicated exception type: 1 to 6, which
+    /// calls made by this binding should never result in, 99 for a panic in the library, or a code
+    /// this binding does not recognize.
+    /// </exception>
     public static unsafe Model FromBytes(ReadOnlySpan<byte> data)
     {
         Library.EnsureCompatible();
@@ -88,6 +111,11 @@ public sealed class Model : IDisposable
     /// <paramref name="maxThreads"/> is negative.
     /// </exception>
     /// <exception cref="InputException">The hypocenter or the offset is invalid.</exception>
+    /// <exception cref="ShindoEstException">
+    /// The native library returned an error code with no dedicated exception type: 1 to 6, which
+    /// calls made by this binding should never result in, 99 for a panic in the library, or a code
+    /// this binding does not recognize.
+    /// </exception>
     public unsafe SiteResult[] Predict(
         Hypocenter hypocenter, ReadOnlySpan<Site> sites, double offset = 0.0, int maxThreads = 0)
     {
