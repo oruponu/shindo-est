@@ -169,9 +169,9 @@ option of [docs/cli.md](cli.md).
   class than the maximum observed. Both maxima are taken within each group of
   stations. The displayed maximum is taken over every candidate station of the
   group: every station that could have recorded the earthquake, including those
-  whose rows were left out as suspicious. Only the earthquakes with an observed
-  intensity in the group are counted: 1,132 for trained, 1,123 for held out, and
-  1,179 for all.
+  whose rows were left out as suspicious and those whose records were left out
+  under Felt and unfelt rows. Only earthquakes with an observed intensity in the
+  group are counted: 1,132 for trained, 1,123 for held out, and 1,179 for all.
 - **Calibration**: at offset 0, the weighted sum of the predicted felt
   probabilities is 0.995 times the weighted number of observed felt rows across
   all stations, and 0.985 times at the held-out stations. At held-out stations,
