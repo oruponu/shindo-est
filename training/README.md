@@ -249,7 +249,7 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    ```
 
 9. Check the model file against the LightGBM models on all candidate
-   stations for the earthquakes from 2020 to 2024, about 4.9 million pairs
+   stations for the earthquakes from 2020 to 2024, about 5.1 million pairs
    (about 4 min, 1.7 GB of memory). The probabilities and the regression
    values must agree within 1e-6, and the displayed intensity classes must
    match. `check` stops if the dataset, the ARV table, or the slab grids
