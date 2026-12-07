@@ -2,9 +2,14 @@
 # Copyright 2026 oruponu
 # SPDX-License-Identifier: MIT
 #
-# Checks a Windows DLL for the package: it must be built for the given
-# machine, and it may load only Windows DLLs and the Universal CRT, because a
-# machine with only .NET may lack the VC++ runtime and libunwind.dll.
+# Checks a Windows DLL for the package: the machine type in its PE header
+# must be the given machine, and the DLL names in its import tables, normal
+# and delay-load, may be only kernel32.dll, ntdll.dll, api-ms-win-core-* and
+# the Universal CRT, so that it imports no VC++ runtime, libunwind.dll, or
+# other DLL that a machine with only .NET may lack. It does not see DLLs
+# loaded at run time with LoadLibrary or the dependencies of the imported
+# DLLs. The imports do not show which toolchain built the DLL, so an MSVC DLL
+# that imports only these passes.
 #
 # Usage: check-dll-imports.sh <dll> <x64|arm64>
 # LLVM_READOBJ names the llvm-readobj to use (default: llvm-readobj on PATH).
@@ -71,6 +76,8 @@ number() {
 
 #######################################
 # Checks the DLL's machine, its size against its sections, and its imports.
+# Globals:
+#   LLVM_READOBJ
 # Arguments:
 #   The DLL to check.
 #   The machine it must be built for: x64 or arm64.

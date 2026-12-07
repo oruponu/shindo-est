@@ -571,8 +571,10 @@ jobs:
             --profile minimal --component llvm-tools
           rustup default "$RUST_VERSION"
 
-      # The same check as in the test job, so that no MSVC DLL and no DLL
-      # for the wrong machine reaches the package.
+      # Same check as in the test job. DLLs loaded with LoadLibrary at run time
+      # and the dependencies of the imported DLLs are not checked. The script
+      # cannot tell an MSVC DLL by its imports; what keeps one out is that on
+      # Windows only the gnullvm DLL is written to native-out.
       - name: Check the Windows DLLs' imports
         run: |
           host=$(rustc -vV | sed -n 's/^host: //p')
