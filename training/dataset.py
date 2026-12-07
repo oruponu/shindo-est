@@ -33,6 +33,7 @@ import zlib
 import numpy as np
 import numpy.typing as npt
 
+from training import attribution
 from training import bulletin
 from training import features
 from training import sources
@@ -172,6 +173,13 @@ class Summary:
         suspicious_by_year: For each year, the suspicious unfelt candidates
             and all unfelt candidates, before sampling.
         suspicious_by_station: The same for each station number.
+        quakes_left_out: For each kind of adopted hypocenter, the groups
+            attribution.screen left out, by reason.
+        records_left_out: The same for the records, by reason.
+        left_out_strong: The quakes of intensity 5 lower or more left out,
+            each as its id, maximum_class, and reason: first those left
+            out while the bulletin was read, then those attribution.screen
+            left out, each in the order of the years.
     """
 
     quakes: int
@@ -185,6 +193,15 @@ class Summary:
     unfelt_sampled: int
     suspicious_by_year: dict[int, tuple[int, int]]
     suspicious_by_station: dict[str, tuple[int, int]]
+    quakes_left_out: dict[str, dict[str, int]] = dataclasses.field(
+        default_factory=dict
+    )
+    records_left_out: dict[str, dict[str, int]] = dataclasses.field(
+        default_factory=dict
+    )
+    left_out_strong: list[dict[str, str]] = dataclasses.field(
+        default_factory=list
+    )
 
     def to_json(self) -> str:
         """Returns the counts as JSON, with the years as strings."""
@@ -301,12 +318,23 @@ def write(
     for path in (station_list, *bulletins):
         sources.verify(path, sums)
     stations = bulletin.read_stations(bulletin.read_zip(station_list))
-    quakes: list[bulletin.Quake] = []
+    read: list[bulletin.Quake] = []
+    left_out: list[bulletin.LeftOut] = []
     for path in bulletins:
         kept, counts = bulletin.read_quakes(bulletin.read_zip(path))
         _logger.info("%s: %s", path.name, counts)
-        quakes.extend(kept)
+        read.extend(kept)
+        left_out.extend(counts.left_out_strong)
+    quakes, screened = attribution.screen(read, stations)
+    _logger.info("attribution: %s", screened)
+    left_out.extend(screened.left_out_strong)
     data, summary = build(stations, quakes)
+    summary = dataclasses.replace(
+        summary,
+        quakes_left_out=screened.quakes_left_out,
+        records_left_out=screened.records_left_out,
+        left_out_strong=[dataclasses.asdict(quake) for quake in left_out],
+    )
     out.parent.mkdir(parents=True, exist_ok=True)
     data.save(out)
     (out.parent / SUMMARY_NAME).write_text(
@@ -442,7 +470,17 @@ class _Rows:
     def add(self, quake: bulletin.Quake, table: _StationTable) -> None:
         """Adds the rows of a quake."""
         felt_stations, observed = self._felt(quake, table)
-        candidates = table.operating(quake.origin_time, felt_stations)
+        withheld = np.array(
+            [
+                table.index[number]
+                for number in quake.withheld
+                if number in table.index
+            ],
+            dtype=np.int64,
+        )
+        candidates = table.operating(
+            quake.origin_time, np.concatenate([felt_stations, withheld])
+        )
         farthest = table.distance(quake, felt_stations).max(initial=0.0)
         near = table.distance(quake, candidates) <= max(
             KEEP_FACTOR * farthest, MIN_KEEP_DISTANCE

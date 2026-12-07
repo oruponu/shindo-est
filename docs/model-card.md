@@ -49,11 +49,18 @@ evaluation, and were not changed after it.
 ## Training data
 
 - **Earthquakes**: those from 2004-01-01 to 2024-12-31 in the JMA seismic
-  intensity bulletin with a maximum intensity of 3 or more and a JMA
-  magnitude. 5,877 earthquakes contribute rows. The largest earthquake
-  occurred on 2011-03-11, at Mj 8.4 in the bulletin (moment magnitude 9.0).
-  Of these earthquakes, 32 are Mj 7 or more, 3 are Mj 8 or more, and 26 are
-  300 km or deeper.
+  intensity bulletin with a maximum intensity of 3 or more and a JMA magnitude.
+  The bulletin classifies a single earthquake as kind A and a group of
+  earthquakes close in time that share one set of station records as kind B. A
+  group of kind B is kept as one earthquake at its adopted hypocenter only when
+  every other hypocenter in the group can be read; every other hypocenter with a
+  magnitude is at least 1.0 lower than the adopted magnitude and less than
+  100 km from the adopted epicenter; and every hypocenter without a magnitude is
+  within 2 s and 5 km of a hypocenter with a magnitude in the group. 5,877
+  earthquakes contribute rows. The largest earthquake occurred on 2011-03-11,
+  with a magnitude of Mj 8.4 in the bulletin (moment magnitude 9.0). Of these
+  earthquakes, 32 are Mj 7 or more, 3 are Mj 8 or more, and 26 are 300 km or
+  deeper.
 - **Stations**: the stations in the JMA station list (`code_p.dat`) with an
   ARV from the Cabinet Office data; 6,801 stations contribute rows. The
   final model uses every such station, including those held out in the
@@ -62,12 +69,22 @@ evaluation, and were not changed after it.
   a 250 m mesh (minus one sigma) as ARV = 10^(increment / 1.72), rounded to
   3 decimals, and looked up at each station's position in `code_p.dat`,
   which is given in whole minutes.
-- **Felt and unfelt rows**: a station that the bulletin lists for an
-  earthquake, at intensity 1 or more, contributes a felt row, with its
-  instrumental intensity where available. A station in operation that the
-  bulletin does not list contributes an unfelt row. Unfelt rows within
-  max(2 x the farthest felt distance, 50 km) of the epicenter are all kept;
-  farther ones are sampled at 3% and weighted by 1 / 0.03.
+- **Felt and unfelt rows**: a station that the bulletin lists for an earthquake,
+  at intensity 1 or more, contributes a felt row, with its instrumental
+  intensity where available. A station in operation that the bulletin does not
+  list contributes an unfelt row. Unfelt rows within max(2 x the epicentral
+  distance of the farthest felt station, 50 km) of the epicenter are all kept;
+  farther ones are sampled at 3% and weighted by 1 / 0.03. A station contributes
+  no row for an earthquake when a record of that earthquake at the station is
+  left out: in a group of kind B, a record for which another hypocenter with a
+  magnitude in the group has a predicted intensity at the station greater than
+  or equal to that of the adopted hypocenter minus 0.5; and, in both kinds, a
+  record whose peak acceleration occurs more than 5 s before the P wave from the
+  adopted hypocenter could arrive. The attenuation relation of Si and Midorikawa
+  (1999) is used without a site term and only for this comparison. A group of
+  kind B, or an earthquake of kind A from which a record has been left out, is
+  then left out when no record of intensity 3 or more remains at a station in
+  `code_p.dat`.
 - **Suspicious rows**: an unfelt row is suspicious when another station
   within 20 km recorded an instrumental intensity of 2.5 or more, which
   suggests that the unfelt station may have been out of operation rather
