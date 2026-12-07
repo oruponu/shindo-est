@@ -162,7 +162,7 @@ The `ShindoEst` package in [bindings/dotnet](bindings/dotnet) calls the shared l
 
 Put the `.nupkg` in a folder and add the folder as a package source in a `nuget.config` next to your project, as [bindings/dotnet/tests/ShindoEst.PackageCheck](bindings/dotnet/tests/ShindoEst.PackageCheck) does. Then reference `ShindoEst` version 0.1.0. All builds use the same package version, and NuGet keeps the copy it has already extracted in its global packages folder, so when you replace the `.nupkg`, delete the `shindoest` folder from the global packages folder or set `NUGET_PACKAGES` to an empty folder.
 
-The package contains the native library for each supported platform but no model file. [bindings/dotnet/README.md](bindings/dotnet/README.md) describes how to build, test, and pack it.
+The package contains the native library for each supported platform but no model file. The Linux libraries are built on Ubuntu 24.04 and require glibc 2.34 or later and `libgcc_s.so.1`; musl-based distributions such as Alpine are not supported. [bindings/dotnet/README.md](bindings/dotnet/README.md) describes how to build, test, and pack the .NET binding.
 
 ```csharp
 using System;

@@ -457,6 +457,46 @@ jobs:
           find native-assets -type f | sort
           exit "$status"
 
+      # The READMEs say the Linux libraries need glibc 2.34 or later, so a
+      # new runner image must not raise that floor unnoticed. Every GLIBC_
+      # tag in the version needs counts: a tag that is not a version, such as
+      # GLIBC_ABI_DT_RELR (glibc 2.36), fails too. readelf reads an ELF file
+      # for any machine.
+      - name: Check the glibc versions the Linux libraries need
+        run: |
+          readelf --version | head -n 1
+          limit=GLIBC_2.34
+          version='GLIBC_[0-9]+(\.[0-9]+)*'
+          status=0
+          for rid in linux-x64 linux-arm64; do
+            file="native-assets/$rid/native/libshindo_est_ffi.so"
+            tags=$(readelf --version-info --wide "$file" | awk '
+              /^Version needs section/ { needs = 1; next }
+              /^$/ || /^Version .*section/ { needs = 0 }
+              needs && $2 == "Name:" && $3 ~ /^GLIBC_/ { print $3 }' |
+              sort -uV)
+            echo "$rid: $(tr '\n' ' ' <<< "$tags")"
+            if [ -z "$tags" ]; then
+              echo "$file: no GLIBC_ tag in the version needs" >&2
+              status=1
+              continue
+            fi
+            others=$(grep -vxE "$version" <<< "$tags" || true)
+            if [ -n "$others" ]; then
+              echo "$file needs tags that are not versions:" \
+                "$(tr '\n' ' ' <<< "$others")" >&2
+              status=1
+            fi
+            highest=$({ grep -xE "$version" <<< "$tags" || true; } |
+              sort -V | tail -n 1)
+            if [ -n "$highest" ] && [ "$(printf '%s\n' "$highest" "$limit" |
+              sort -V | tail -n 1)" != "$limit" ]; then
+              echo "$file needs $highest, above $limit" >&2
+              status=1
+            fi
+          done
+          exit "$status"
+
       - name: Pack the .NET binding
         working-directory: bindings/dotnet
         run: |

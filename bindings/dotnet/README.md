@@ -1,6 +1,6 @@
 # ShindoEst for .NET
 
-This folder contains the .NET binding for shindo-est: the `ShindoEst` package (version 0.1.0, target framework `net10.0`) and its tests. The package calls the `shindo_est_ffi` shared library through the [C ABI](../../README.md#c-abi) and bundles it for six runtime identifiers: `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-x64`, and `osx-arm64`. The package is built in continuous integration (CI) but is not published to any package feed. It does not contain a model file.
+This folder contains the .NET binding for shindo-est: the `ShindoEst` package (version 0.1.0, target framework `net10.0`) and its tests. The package calls functions in the `shindo_est_ffi` shared library through the [C ABI](../../README.md#c-abi) and bundles the library for six runtime identifiers: `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-x64`, and `osx-arm64`. The Linux libraries are built on Ubuntu 24.04 and require glibc 2.34 or later and `libgcc_s.so.1`; musl-based distributions such as Alpine are not supported. The package is built in continuous integration (CI) but is not published to any package feed. It does not contain a model file.
 
 The public API is in [src/ShindoEst](src/ShindoEst): `Model` (`Open`, `FromBytes`, `Predict`, `ModelId`, `Manifest`, `Dispose`), `Library` (`Version`, `AbiVersion`, `SupportedAbiVersion`), `Intensity`, and the types `Hypocenter`, `Site`, `SiteResult`, and `SiteStatus`. See the [README](../../README.md#net) at the repository root for an example.
 
