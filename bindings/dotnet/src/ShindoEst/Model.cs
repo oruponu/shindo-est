@@ -93,10 +93,6 @@ public sealed class Model : IDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentOutOfRangeException.ThrowIfNegative(maxThreads);
-        if (sites.IsEmpty)
-        {
-            return [];
-        }
         var options = new Native.Options
         {
             Size = (ulong)sizeof(Native.Options),
@@ -105,6 +101,8 @@ public sealed class Model : IDisposable
         };
         var results = new SiteResult[sites.Length];
         int code;
+        // With no sites, both pointers are NULL, which the library accepts with a count of 0;
+        // it still checks the hypocenter and the offset.
         fixed (Site* sitePointer = sites)
         fixed (SiteResult* resultPointer = results)
         {

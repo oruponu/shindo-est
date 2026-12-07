@@ -83,6 +83,10 @@ public class PredictTests
             var error = Assert.ThrowsExactly<InputException>(
                 () => model.Predict(hypocenter, _oneSite, offset));
             Assert.AreEqual(code, error.ErrorCode, error.Message);
+            // As in the C ABI and Python, no sites do not skip the checks.
+            var noSitesError = Assert.ThrowsExactly<InputException>(
+                () => model.Predict(hypocenter, ReadOnlySpan<Site>.Empty, offset));
+            Assert.AreEqual(code, noSitesError.ErrorCode, noSitesError.Message);
         }
     }
 
