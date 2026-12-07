@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Holds the chosen settings and measures them once on 2020 to 2024.
 
-SETTINGS and HURDLE are what the user chose on 2026-11-30 from the tuning
-stage of 2026-11-29: a classifier whose leaf outputs are capped, a regressor
-that weighs each row by its intensity class, and the threshold and the logit
-per intensity that the rules of training.evaluate gave for that classifier.
-The quakes from 2020 on are measured only once, so evaluate refuses to run
-again after either changes.
+SETTINGS holds the settings the user selected on 2026-11-30 based on the
+results of the tuning stage on 2026-11-29: a classifier whose leaf outputs are
+capped and a regressor that weights each row by its intensity class. HURDLE
+holds the threshold and the logit slope per unit of intensity determined by the
+rules in training.evaluate for those settings on the year split used in
+training.tuning. The settings are evaluated on the quakes from 2020 onward only
+once, so evaluate refuses to run again if SETTINGS or HURDLE has changed.
 
 evaluate trains on the rows of TRAINING_YEARS at the stations not held out
 and measures the rows of TEST_YEARS at every station, among the stations
@@ -66,7 +67,7 @@ HURDLE = metrics.HurdleValues(
     felt_probability=0.35,
     felt_floor=0.5,
     unfelt_ceiling=0.49,
-    logit_per_intensity=1.4,
+    logit_per_intensity=1.5,
 )
 TRAINING_YEARS = (2004, 2019)
 TEST_YEARS = (2020, 2024)

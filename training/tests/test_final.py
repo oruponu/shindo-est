@@ -46,7 +46,7 @@ class ChoiceTest(unittest.TestCase):
             hurdle.Settings(max_delta_step=20.0, weighted_regression=True),
         )
         self.assertEqual(
-            final.HURDLE, evaluate.HurdleValues(0.35, 0.5, 0.49, 1.4)
+            final.HURDLE, evaluate.HurdleValues(0.35, 0.5, 0.49, 1.5)
         )
         self.assertEqual(
             (final.TRAINING_YEARS, final.TEST_YEARS, final.OFFSETS),
@@ -460,7 +460,7 @@ class ManifestTest(unittest.TestCase):
                 "hurdle_felt_probability=0.35",
                 "hurdle_felt_floor=0.5",
                 "hurdle_unfelt_ceiling=0.49",
-                "hurdle_logit_per_intensity=1.4",
+                "hurdle_logit_per_intensity=1.5",
             ],
         )
 
