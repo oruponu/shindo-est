@@ -162,8 +162,9 @@ class Summary:
         felt_rows_with_instrumental: The felt rows with an intensity.
         unknown_station_records: The records of numbers not in code_p.dat,
             which are left out.
-        conflicting_duplicates: The stations with differing records for the
-            same quake, which become one record without an intensity.
+        conflicting_duplicates: The stations with records for the same quake
+            that differ in intensity class or intensity (the time of the peak
+            is not compared), which become one record without an intensity.
         unfelt_candidates: The stations in operation that did not record a
             quake, before sampling.
         unfelt_kept: The unfelt rows kept for being near the epicenter.
@@ -510,7 +511,8 @@ class _Rows:
             if number not in table.index:
                 self.unknown_station_records += len(same)
                 continue
-            if any(record != same[0] for record in same[1:]):
+            first = _observation(same[0])
+            if any(_observation(record) != first for record in same[1:]):
                 self.conflicting_duplicates += 1
                 values[table.index[number]] = math.nan
                 continue
@@ -647,6 +649,11 @@ def _distance(
         2 * EARTH_RADIUS * np.arcsin(np.sqrt(np.minimum(half_sine, 1.0)))
     )
     return distance
+
+
+def _observation(record: bulletin.Record) -> tuple[str | None, float | None]:
+    """Returns what a record observed, without the time of its peak."""
+    return record.intensity_class, record.instrumental
 
 
 def _minute(time: datetime.datetime | None) -> np.datetime64:

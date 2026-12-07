@@ -285,6 +285,22 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(len(data.felt), 2)
         self.assertEqual(summary.conflicting_duplicates, 1)
 
+    def test_duplicates_that_differ_in_peak_time_only_agree(self):
+        stations = [_station("7654321")]
+        quake = _quake([
+            bulletin.Record(
+                "7654321", "4", 4.0, _TIME + datetime.timedelta(seconds=1)
+            ),
+            bulletin.Record(
+                "7654321", "4", 4.0, _TIME + datetime.timedelta(seconds=2)
+            ),
+        ])
+
+        data, summary = dataset.build(stations, [quake])
+
+        self.assertEqual(_rows(data)["7654321"], (True, 4.0, 1.0))
+        self.assertEqual(summary.conflicting_duplicates, 0)
+
     def test_unknown_stations_are_counted(self):
         stations = [_station("7654321")]
         quake = _quake([
