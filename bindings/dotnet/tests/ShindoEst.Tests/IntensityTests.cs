@@ -17,10 +17,10 @@ public class IntensityTests
         Assert.AreEqual(-1, Intensity.ClassOf(double.NaN));
         Assert.AreEqual(-1, Intensity.ClassOf(-double.NaN));
         (double Value, int Class)[] cases = [
-          (0.49, 0), (0.5, 1), (4.5, 5), (4.9999, 5), (5.0, 6), (6.5, 9), (-1.0, 0),
-      (0.0, 0), (-0.0, 0), (1.49, 1), (4.95, 5), (9.0, 9),
-      (double.NegativeInfinity, 0), (double.PositiveInfinity, 9),
-    ];
+            (0.49, 0), (0.5, 1), (4.5, 5), (4.9999, 5), (5.0, 6), (6.5, 9), (-1.0, 0),
+            (0.0, 0), (-0.0, 0), (1.49, 1), (4.95, 5), (9.0, 9),
+            (double.NegativeInfinity, 0), (double.PositiveInfinity, 9),
+        ];
         foreach (var (value, expected) in cases)
         {
             Assert.AreEqual(expected, Intensity.ClassOf(value), $"{value}");
@@ -31,9 +31,9 @@ public class IntensityTests
     public void BoundariesBelongToTheUpperClass()
     {
         (double Bound, int Below, int From)[] bounds = [
-          (0.5, 0, 1), (1.5, 1, 2), (2.5, 2, 3), (3.5, 3, 4), (4.5, 4, 5), (5.0, 5, 6),
-      (5.5, 6, 7), (6.0, 7, 8), (6.5, 8, 9),
-    ];
+            (0.5, 0, 1), (1.5, 1, 2), (2.5, 2, 3), (3.5, 3, 4), (4.5, 4, 5), (5.0, 5, 6),
+            (5.5, 6, 7), (6.0, 7, 8), (6.5, 8, 9),
+        ];
         foreach (var (bound, below, from) in bounds)
         {
             Assert.AreEqual(below, Intensity.ClassOf(Math.BitDecrement(bound)), $"below {bound}");
