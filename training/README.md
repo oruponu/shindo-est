@@ -143,6 +143,37 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    training/.venv/bin/python -m training.dataset --jma training/data/jma --out training/data/dataset.npz
    ```
 
+   A quake of kind A in the bulletin is a single quake. A quake of kind B is a
+   group of quakes close in time that share one set of station records, and
+   `training.attribution` keeps the group only when its other hypocenters, the
+   members, are unlikely to have contributed much to the shaking at the
+   stations.
+
+   A group is left out when a member cannot be read; when a member without a
+   magnitude is not within 2 s and 5 km of a hypocenter with a magnitude in the
+   group; when the adopted magnitude is not at least 1.0 greater than that of
+   every other member with a magnitude; or when a member with a magnitude is
+   100 km or more from the adopted epicenter. A member merged under the 2 s and
+   5 km rule is not checked further.
+
+   In a group that is kept, a record is left out when the predicted intensity at
+   the station of a member with a magnitude is greater than or equal to the
+   adopted hypocenter's predicted intensity minus 0.5, using the attenuation
+   relation of Si and Midorikawa (1999) only for this screening step. In both
+   kinds, a record is also left out when its peak acceleration occurs more than
+   5 s before the P wave from the adopted hypocenter could arrive. A station
+   with a record left out contributes no row, felt or unfelt. A group, or a
+   quake of kind A that has lost a record, is then left out when no record of
+   intensity 3 or more remains at a station in `code_p.dat`.
+
+   `dataset-summary.json` also holds `quakes_left_out` and `records_left_out`,
+   which count the quakes and records left out by kind and reason, and
+   `left_out_strong`, which lists the quakes with a maximum intensity of 5 lower
+   or more left out while reading the bulletin or applying these rules, along
+   with the reason for each. Review `left_out_strong` after each build, since
+   each quake listed there reached intensity 5 lower or more and is missing from
+   the training data.
+
 4. Train a model for each variant of the training settings on the `year`
    split, which uses the earthquakes from 2004 to 2016 for training and
    those from 2017 to 2019 for testing. Without `--variant`, `run` trains
@@ -218,7 +249,7 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    ```
 
 9. Check the model file against the LightGBM models on all candidate
-   stations for the earthquakes from 2020 to 2024, about 4.9 million pairs
+   stations for the earthquakes from 2020 to 2024, about 5.1 million pairs
    (about 4 min, 1.7 GB of memory). The probabilities and the regression
    values must agree within 1e-6, and the displayed intensity classes must
    match. `check` stops if the dataset, the ARV table, or the slab grids

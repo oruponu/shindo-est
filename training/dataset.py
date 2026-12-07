@@ -33,6 +33,7 @@ import zlib
 import numpy as np
 import numpy.typing as npt
 
+from training import attribution
 from training import bulletin
 from training import features
 from training import sources
@@ -162,8 +163,9 @@ class Summary:
         felt_rows_with_instrumental: The felt rows with an intensity.
         unknown_station_records: The records of numbers not in code_p.dat,
             which are left out.
-        conflicting_duplicates: The stations with differing records for the
-            same quake, which become one record without an intensity.
+        conflicting_duplicates: The stations with records for the same quake
+            that differ in intensity class or intensity (the time of the peak
+            is not compared), which become one record without an intensity.
         unfelt_candidates: The stations in operation that did not record a
             quake, before sampling.
         unfelt_kept: The unfelt rows kept for being near the epicenter.
@@ -171,6 +173,13 @@ class Summary:
         suspicious_by_year: For each year, the suspicious unfelt candidates
             and all unfelt candidates, before sampling.
         suspicious_by_station: The same for each station number.
+        quakes_left_out: For each kind of adopted hypocenter, the groups
+            attribution.screen left out, by reason.
+        records_left_out: The same for the records, by reason.
+        left_out_strong: The quakes of intensity 5 lower or more left out,
+            each as its id, maximum_class, and reason: first those left
+            out while the bulletin was read, then those attribution.screen
+            left out, each in the order of the years.
     """
 
     quakes: int
@@ -184,6 +193,15 @@ class Summary:
     unfelt_sampled: int
     suspicious_by_year: dict[int, tuple[int, int]]
     suspicious_by_station: dict[str, tuple[int, int]]
+    quakes_left_out: dict[str, dict[str, int]] = dataclasses.field(
+        default_factory=dict
+    )
+    records_left_out: dict[str, dict[str, int]] = dataclasses.field(
+        default_factory=dict
+    )
+    left_out_strong: list[dict[str, str]] = dataclasses.field(
+        default_factory=list
+    )
 
     def to_json(self) -> str:
         """Returns the counts as JSON, with the years as strings."""
@@ -300,12 +318,23 @@ def write(
     for path in (station_list, *bulletins):
         sources.verify(path, sums)
     stations = bulletin.read_stations(bulletin.read_zip(station_list))
-    quakes: list[bulletin.Quake] = []
+    read: list[bulletin.Quake] = []
+    left_out: list[bulletin.LeftOut] = []
     for path in bulletins:
         kept, counts = bulletin.read_quakes(bulletin.read_zip(path))
         _logger.info("%s: %s", path.name, counts)
-        quakes.extend(kept)
+        read.extend(kept)
+        left_out.extend(counts.left_out_strong)
+    quakes, screened = attribution.screen(read, stations)
+    _logger.info("attribution: %s", screened)
+    left_out.extend(screened.left_out_strong)
     data, summary = build(stations, quakes)
+    summary = dataclasses.replace(
+        summary,
+        quakes_left_out=screened.quakes_left_out,
+        records_left_out=screened.records_left_out,
+        left_out_strong=[dataclasses.asdict(quake) for quake in left_out],
+    )
     out.parent.mkdir(parents=True, exist_ok=True)
     data.save(out)
     (out.parent / SUMMARY_NAME).write_text(
@@ -441,7 +470,17 @@ class _Rows:
     def add(self, quake: bulletin.Quake, table: _StationTable) -> None:
         """Adds the rows of a quake."""
         felt_stations, observed = self._felt(quake, table)
-        candidates = table.operating(quake.origin_time, felt_stations)
+        withheld = np.array(
+            [
+                table.index[number]
+                for number in quake.withheld
+                if number in table.index
+            ],
+            dtype=np.int64,
+        )
+        candidates = table.operating(
+            quake.origin_time, np.concatenate([felt_stations, withheld])
+        )
         farthest = table.distance(quake, felt_stations).max(initial=0.0)
         near = table.distance(quake, candidates) <= max(
             KEEP_FACTOR * farthest, MIN_KEEP_DISTANCE
@@ -510,7 +549,8 @@ class _Rows:
             if number not in table.index:
                 self.unknown_station_records += len(same)
                 continue
-            if any(record != same[0] for record in same[1:]):
+            first = _observation(same[0])
+            if any(_observation(record) != first for record in same[1:]):
                 self.conflicting_duplicates += 1
                 values[table.index[number]] = math.nan
                 continue
@@ -647,6 +687,11 @@ def _distance(
         2 * EARTH_RADIUS * np.arcsin(np.sqrt(np.minimum(half_sine, 1.0)))
     )
     return distance
+
+
+def _observation(record: bulletin.Record) -> tuple[str | None, float | None]:
+    """Returns what a record observed, without the time of its peak."""
+    return record.intensity_class, record.instrumental
 
 
 def _minute(time: datetime.datetime | None) -> np.datetime64:

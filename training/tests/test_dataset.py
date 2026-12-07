@@ -70,6 +70,14 @@ def _rows(data, quake=0):
     return rows
 
 
+def _line(base, *fields):
+    """Returns a bulletin record with fields of (column, text) written."""
+    line = bytearray(base)
+    for column, text in fields:
+        line[column - 1 : column - 1 + len(text)] = text.encode()
+    return bytes(line)
+
+
 class RegionTest(unittest.TestCase):
 
     def test_regions_follow_the_boundaries(self):
@@ -285,6 +293,33 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(len(data.felt), 2)
         self.assertEqual(summary.conflicting_duplicates, 1)
 
+    def test_duplicates_that_differ_in_peak_time_only_agree(self):
+        stations = [_station("7654321")]
+        quake = _quake([
+            bulletin.Record(
+                "7654321", "4", 4.0, _TIME + datetime.timedelta(seconds=1)
+            ),
+            bulletin.Record(
+                "7654321", "4", 4.0, _TIME + datetime.timedelta(seconds=2)
+            ),
+        ])
+
+        data, summary = dataset.build(stations, [quake])
+
+        self.assertEqual(_rows(data)["7654321"], (True, 4.0, 1.0))
+        self.assertEqual(summary.conflicting_duplicates, 0)
+
+    def test_withheld_stations_give_no_rows(self):
+        stations = [_station("7654321"), _station("7654322", 8)]
+        quake = dataclasses.replace(
+            _quake([_record("7654321", 3)]), withheld=("7654322",)
+        )
+
+        data, summary = dataset.build(stations, [quake])
+
+        self.assertEqual(set(_rows(data)), {"7654321"})
+        self.assertEqual(summary.unfelt_candidates, 0)
+
     def test_unknown_stations_are_counted(self):
         stations = [_station("7654321")]
         quake = _quake([
@@ -482,6 +517,9 @@ class BuildTest(unittest.TestCase):
                 "unfelt_sampled": 0,
                 "suspicious_by_year": {"2010": [1, 1]},
                 "suspicious_by_station": {"7654322": [1, 1]},
+                "quakes_left_out": {},
+                "records_left_out": {},
+                "left_out_strong": [],
             },
         )
 
@@ -532,10 +570,21 @@ class FileTest(unittest.TestCase):
                     dataset.Dataset.load(path)
 
     def _bulletin(self, directory):
-        """Writes code_p.zip and i2010.zip with one felt station."""
-        record = bytearray(b" " * bulletin.RECORD_LENGTH)
-        hypocenter = bytearray(record)
-        for column, text in (
+        """Writes code_p.zip and i2010.zip.
+
+        The bulletin has a quake with one felt station; a group of kind B
+        of 5 upper whose only record is of intensity 2, which
+        attribution.screen leaves out; and a quake of 5 upper whose adopted
+        hypocenter is of kind D.
+
+        Args:
+            directory: The directory to write the files in.
+
+        Returns:
+            The paths of code_p.zip and i2010.zip, in that order.
+        """
+        hypocenter = _line(
+            b" " * bulletin.RECORD_LENGTH,
             (1, "A"),
             (2, "201006011200 000"),
             (22, " 35"),
@@ -545,13 +594,27 @@ class FileTest(unittest.TestCase):
             (45, " 10  "),
             (53, "50J"),
             (62, "4"),
-        ):
-            hypocenter[column - 1 : column - 1 + len(text)] = text.encode()
-        for column, text in ((1, "7654321"), (19, "4"), (21, "38")):
-            record[column - 1 : column - 1 + len(text)] = text.encode()
+        )
+        lines = [
+            hypocenter,
+            _line(
+                b" " * bulletin.RECORD_LENGTH,
+                (1, "7654321"),
+                (19, "4"),
+                (21, "38"),
+            ),
+            _line(hypocenter, (1, "B"), (2, "201006011300 000"), (62, "A")),
+            _line(
+                b" " * bulletin.RECORD_LENGTH,
+                (1, "7654322"),
+                (19, "2"),
+                (21, "20"),
+            ),
+            _line(hypocenter, (1, "D"), (2, "201006011400 000"), (62, "A")),
+        ]
         with zipfile.ZipFile(directory / "i2010.zip", "w") as archive:
             archive.writestr(
-                "i2010.dat", b"".join([hypocenter, b"\r\n", record, b"\r\n"])
+                "i2010.dat", b"".join(line + b"\r\n" for line in lines)
             )
         with zipfile.ZipFile(directory / "code_p.zip", "w") as archive:
             archive.writestr(
@@ -577,6 +640,28 @@ class FileTest(unittest.TestCase):
 
         self.assertEqual(summary.felt_rows, 1)
         self.assertEqual(len(dataset.Dataset.load(out).felt), 2)
+        self.assertEqual(
+            summary.left_out_strong,
+            [
+                {
+                    "id": "201006011400 000",
+                    "maximum_class": "A",
+                    "reason": "other_kind",
+                },
+                {
+                    "id": "201006011300 000",
+                    "maximum_class": "A",
+                    "reason": "weak_after_screening",
+                },
+            ],
+        )
+        self.assertEqual(
+            summary.quakes_left_out["B"]["weak_after_screening"], 1
+        )
+        self.assertEqual(
+            summary.records_left_out["B"]["weak_after_screening"], 1
+        )
+        self.assertEqual(summary.quakes_left_out["B"]["close_magnitude"], 0)
         self.assertEqual(
             json.loads((out.parent / "dataset-summary.json").read_text()),
             json.loads(summary.to_json()),
