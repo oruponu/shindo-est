@@ -497,12 +497,19 @@ jobs:
           done
           exit "$status"
 
+      # On a pull request, the package is built from GitHub's merge of the
+      # head into the base, and that merge commit does not persist, so the
+      # package records the head SHA. On push and workflow_dispatch, it
+      # records the commit that was built.
       - name: Pack the .NET binding
         working-directory: bindings/dotnet
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           dotnet --version
           dotnet pack src/ShindoEst -c Release \
             -p:NativeAssetsDirectory="$GITHUB_WORKSPACE/native-assets" \
+            -p:RepositoryCommit="$COMMIT" -p:SourceRevisionId="$COMMIT" \
             -o "$GITHUB_WORKSPACE/nupkg"
 
       - name: Find the package
