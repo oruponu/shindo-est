@@ -519,9 +519,14 @@ jobs:
       - name: Check the package contents
         run: |
           unzip -l "$PACKAGE"
-          entries=$(unzip -Z1 "$PACKAGE")
-          status=0
-          for entry in \
+          # Exactly these entries, NuGet's own included, so that nothing
+          # else, such as a model, a .pdb, or a library for another RID, gets
+          # in. Only the core properties file has a varying name, so it must
+          # match a pattern, exactly once.
+          expected=$(printf '%s\n' \
+            '[Content_Types].xml' \
+            _rels/.rels \
+            ShindoEst.nuspec \
             runtimes/linux-x64/native/libshindo_est_ffi.so \
             runtimes/linux-arm64/native/libshindo_est_ffi.so \
             runtimes/win-x64/native/shindo_est_ffi.dll \
@@ -531,15 +536,22 @@ jobs:
             lib/net10.0/ShindoEst.dll \
             lib/net10.0/ShindoEst.xml \
             LICENSE \
-            THIRD-PARTY-NOTICES.txt; do
-            if ! grep -qxF "$entry" <<< "$entries"; then
-              echo "missing: $entry" >&2
-              status=1
-            fi
-          done
-          # The package must not carry a model.
-          if grep -iE '\.bin$' <<< "$entries"; then
-            echo "the package has a .bin file" >&2
+            THIRD-PARTY-NOTICES.txt | sort)
+          properties='^package/services/metadata/core-properties/'
+          properties+='[0-9A-Za-z]+\.psmdcp$'
+          entries=$(unzip -Z1 "$PACKAGE")
+          status=0
+          count=$(grep -cE "$properties" <<< "$entries" || true)
+          if [ "$count" -ne 1 ]; then
+            echo "expected one core properties file, found $count" >&2
+            grep -E "$properties" <<< "$entries" >&2 || true
+            status=1
+          fi
+          actual=$({ grep -vE "$properties" <<< "$entries" || true; } | sort)
+          if [ "$actual" != "$expected" ]; then
+            echo "unexpected package entries (- expected, + actual):" >&2
+            diff -u <(printf '%s\n' "$expected") \
+              <(printf '%s\n' "$actual") >&2 || true
             status=1
           fi
           exit "$status"
