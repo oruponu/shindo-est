@@ -53,6 +53,12 @@ class ChoiceTest(unittest.TestCase):
             ((2004, 2019), (2020, 2024), (0.0, 0.2)),
         )
 
+    def test_no_arv_hurdle_values_are_the_choice(self):
+        self.assertEqual(
+            final.PROFILES[final.NO_ARV].hurdle,
+            evaluate.HurdleValues(0.35, 0.5, 0.49, 1.4),
+        )
+
 
 class _Directory(unittest.TestCase):
     """A test case with a dataset of 2004 to 2024 and an ARV table on disk.

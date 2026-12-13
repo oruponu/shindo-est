@@ -32,7 +32,8 @@ identifier, hurdle values, manifest, and output directory. The default one
 is the model above. The no-ARV one is trained on a table giving every
 station an ARV of 1.0, so its models never split on log_arv; evaluate,
 build, and check refuse any other table, and build and check refuse models
-that split on it.
+that split on it. Its hurdle values come from the same rules and split as
+HURDLE, with that table.
 
 Usage:
     python -m training.final evaluate [--profile NAME] [--dataset PATH]
@@ -215,7 +216,12 @@ PROFILES: Mapping[str, Profile] = {
     NO_ARV: Profile(
         name=NO_ARV,
         model_id="jma-2004-2024-no-arv-1",
-        hurdle=None,
+        hurdle=metrics.HurdleValues(
+            felt_probability=0.35,
+            felt_floor=0.5,
+            unfelt_ceiling=0.49,
+            logit_per_intensity=1.4,
+        ),
         arv_source=(
             "none (every site's ARV was 1.0 in training; the models do not"
             " use log_arv)"
