@@ -49,6 +49,14 @@ const EXPECTED = Object.freeze({
 const INTERVAL = 20;
 
 /**
+ * The area of the smallest island kept, in square meters. Land that shares an
+ * edge with other land is kept, however small, and so is an island with a
+ * hole.
+ * @const {number}
+ */
+const MIN_ISLAND_AREA = 10000;
+
+/**
  * The names of the datasets, as in the names of their folders.
  * @const {{areas: string, prefectures: string}}
  */
@@ -59,7 +67,7 @@ const DATASETS = Object.freeze({
 
 const REQUIRED = Object.freeze(['.shp', '.shx', '.dbf']);
 const OPTIONAL = Object.freeze(['.prj', '.cpg']);
-const KINDS = Object.freeze(['area', 'prefecture', 'coast']);
+const KINDS = Object.freeze(['area', 'prefecture']);
 // The header of a .shx file is 100 bytes, followed by 8 bytes per shape: the
 // offset of its record in the .shp, in 16-bit words, and its length.
 const SHX_HEADER = 100;
@@ -73,30 +81,32 @@ const CODE = /^\d+$/;
 const POLYGONS = Object.freeze(['Polygon', 'MultiPolygon']);
 const LINES = Object.freeze(['LineString', 'MultiLineString']);
 
-const NOTICE_TEMPLATE = `Base map data of the shindo-est web page
+const NOTICE_TEMPLATE = `Base map data for the shindo-est web page
 
-land.geojson and borders.geojson were made from the following data of the
-Japan Meteorological Agency (JMA), GIS data of forecast areas
-(https://www.data.jma.go.jp/developer/gis.html):
+land.geojson and borders.geojson were derived from the following GIS datasets
+published by the Japan Meteorological Agency (JMA) on its GIS data of
+forecast areas page (https://www.data.jma.go.jp/developer/gis.html):
 
   Earthquake information, subdivided areas: {areas}
   Earthquake information, prefectures: {prefectures}
-  (used only to tell which prefecture each area is in)
+  (used only to identify the prefecture of each area)
 
 License: Public Data License (Version 1.0)
 (https://www.digital.go.jp/resources/open_data/public_data_license_v1.0),
 which is compatible with CC BY 4.0. The MIT License of the shindo-est code
 does not apply to these files.
 
-Edited by shindo-est, not by JMA: the areas were merged by code and simplified
-with mapshaper, their attributes were reduced to the area code, and the
-borders between areas, the borders between prefectures and the coastline were
-derived from them. sources.json records the SHA-256 of each source file.
+The source data were modified by shindo-est, not by JMA: islands smaller than
+10,000 square meters were removed, the areas were simplified with mapshaper,
+the boundaries between areas and between prefectures were extracted from the
+area geometries, and the areas were merged into a single land geometry with
+the original attributes removed. sources.json records the SHA-256 hash of each
+source file.
 
-JMA states the following about its data (translated from Japanese; the
-original is on the page above): "In preparing this map, the Digital Map 25000
-(Spatial Data Framework), the Digital Map (Basic Geospatial Information) and
-the Digital Japan Basic Map (Map Information) published by the Geospatial
+JMA provides the following notice on the page linked above (unofficial
+English translation): "In preparing this map, the Digital Map 25000 (Spatial
+Data Framework), the Digital Map (Basic Geospatial Information), and the
+Digital Japan Basic Map (Map Information) published by the Geospatial
 Information Authority of Japan were used with the approval of the
 Director-General of the Geospatial Information Authority of Japan. (Approval
 numbers: Heisei 30 Joshi No. 401, Reiwa 2 Joshi No. 125, Reiwa 3 Joshi No. 90,
@@ -259,23 +269,33 @@ function geometries(text) {
 
 /**
  * Converts the areas into the land and the borders. The areas are merged by
- * code, each is given the prefecture that contains its inner point, and they
- * are simplified once, so that the land and every line share their vertices.
+ * code, each is given the prefecture that contains its inner point, islands
+ * smaller than the minimum are removed, and the areas are split into their
+ * islands and simplified once, so that the land and every line share their
+ * vertices, and no island is simplified away.
+ * The land is one feature with no properties, the outline of which is the
+ * coast. Land with an empty code is in no area: it is part of the land, but
+ * no border is drawn between it and the areas.
  * @param {!Source} areas
  * @param {!Source} prefectures
  * @param {{
  *   interval: (number|undefined),
+ *   minIslandArea: (number|undefined),
  *   expected: (!Expected|undefined)
  * }=} options
  * @return {!Promise<{land: !Object, borders: !Object}>}
  * @throws {!Error} A count is not the expected one, a shape is empty, a code
- *     is not decimal digits, an area is not in exactly one prefecture, or a
- *     kind of border is missing.
+ *     is not decimal digits, an area is not in exactly one prefecture, the
+ *     land is not one shape, or a kind of border is missing.
  */
 async function convert(
   areas,
   prefectures,
-  {interval = INTERVAL, expected = EXPECTED} = {},
+  {
+    interval = INTERVAL,
+    minIslandArea = MIN_ISLAND_AREA,
+    expected = EXPECTED,
+  } = {},
 ) {
   const input = {
     ...(await readShapefile(areas, 'areas')),
@@ -298,26 +318,58 @@ async function convert(
     '-join prefectures target=areas point-method fields=pref ' +
       "calc='matches=count()'",
     '-drop target=prefectures',
+    // An area that is only small islands is left with no shape, and stops
+    // the build below.
+    `-filter-islands min-area=${minIslandArea} target=areas`,
+    // keep-shapes keeps one ring of each feature, so each island is made a
+    // feature of its own.
+    '-explode target=areas',
     `-simplify interval=${interval} keep-shapes target=areas`,
-    "-innerlines where='A.pref === B.pref' target=areas + name=area",
-    "-innerlines where='A.pref !== B.pref' target=areas + name=prefecture",
-    '-lines target=areas + name=coast',
-    '-filter \'TYPE === "outer"\' target=coast',
-    '-o format=geojson precision=0.00001 target=areas,area,prefecture,coast',
+    // Land with no code is in no area: no line is drawn between it and an
+    // area.
+    "-innerlines where='!!A.code && !!B.code && A.pref === B.pref' " +
+      'target=areas + name=area',
+    "-innerlines where='!!A.code && !!B.code && A.pref !== B.pref' " +
+      'target=areas + name=prefecture',
+    '-dissolve target=areas + name=land',
+    '-o format=geojson precision=0.00001 target=areas,area,prefecture,land',
   ];
   const output = await mapshaper.applyCommands(commands.join(' '), input);
 
-  const merged = JSON.parse(String(output['areas.json'])).features;
-  if (merged.length !== expected.areaCodes) {
+  const features = JSON.parse(String(output['areas.json'])).features;
+  /**
+   * Tells whether a feature is in an area. Some land of the sources, such as
+   * small islands, has an empty code.
+   * @param {!Object} feature
+   * @return {boolean}
+   */
+  const inArea = feature => (feature.properties.code ?? '') !== '';
+  const merged = features.filter(inArea);
+  const noArea = features.filter(feature => !inArea(feature));
+  const codes = new Set(merged.map(feature => feature.properties.code));
+  if (codes.size !== expected.areaCodes) {
     throw new Error(
-      `areaCodes: ${merged.length} codes, not ${expected.areaCodes}`,
+      `areaCodes: ${codes.size} codes, not ${expected.areaCodes}`,
     );
   }
+  if (noArea.some(feature => !hasShape(feature.geometry, POLYGONS))) {
+    throw new Error('the land in no area is empty');
+  }
+  /**
+   * Returns the codes of the areas that pass a test, each once, joined by
+   * commas.
+   * @param {function(!Object, ?Object): boolean} test Takes the properties
+   *     and the geometry of an area.
+   * @return {string}
+   */
   const codesWhere = test =>
-    merged
-      .filter(feature => test(feature.properties, feature.geometry))
-      .map(feature => JSON.stringify(feature.properties.code))
-      .join(', ');
+    [
+      ...new Set(
+        merged
+          .filter(feature => test(feature.properties, feature.geometry))
+          .map(feature => JSON.stringify(feature.properties.code)),
+      ),
+    ].join(', ');
   const badCodes = codesWhere(({code}) => !CODE.test(String(code ?? '')));
   if (badCodes !== '') {
     throw new Error(`invalid area codes: ${badCodes}`);
@@ -351,15 +403,13 @@ async function convert(
     );
   }
 
+  const shapes = geometries(output['land.json']);
+  if (shapes.length !== 1 || !hasShape(shapes[0], POLYGONS)) {
+    throw new Error('the land is not one shape');
+  }
   const land = {
     type: 'FeatureCollection',
-    features: merged
-      .map(feature => ({
-        type: 'Feature',
-        properties: {code: String(feature.properties.code)},
-        geometry: feature.geometry,
-      }))
-      .sort((a, b) => a.properties.code.localeCompare(b.properties.code)),
+    features: [{type: 'Feature', properties: {}, geometry: shapes[0]}],
   };
   const borders = {
     type: 'FeatureCollection',
@@ -477,6 +527,7 @@ async function removeOrLog(path, log) {
  *   outDirectory: string,
  *   workDirectory: (string|undefined),
  *   interval: (number|undefined),
+ *   minIslandArea: (number|undefined),
  *   expected: (!Expected|undefined),
  *   log: ((function(string): void)|undefined)
  * }} options
@@ -487,6 +538,7 @@ export async function buildMap({
   outDirectory,
   workDirectory = dirname(outDirectory),
   interval = INTERVAL,
+  minIslandArea = MIN_ISLAND_AREA,
   expected = EXPECTED,
   log = console.log,
 }) {
@@ -498,6 +550,7 @@ export async function buildMap({
   };
   const {land, borders} = await convert(areas, prefectures, {
     interval,
+    minIslandArea,
     expected,
   });
   logChanges(await readPrevious(outDirectory, log), record, log);

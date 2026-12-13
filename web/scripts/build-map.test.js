@@ -32,6 +32,13 @@ const faults = vi.hoisted(() => new Map());
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
+  /**
+   * Wraps a file system call so that it fails for the paths in faults.
+   * @param {string} name
+   * @param {function(...*): !Promise<*>} call
+   * @param {number} index The index of the path among the arguments.
+   * @return {function(...*): !Promise<*>}
+   */
   const faulty =
     (name, call, index) =>
     async (...args) => {
@@ -246,6 +253,21 @@ function segments(borders, kind) {
     .flatMap(line => line.slice(1).map((end, i) => [line[i], end]));
 }
 
+/**
+ * Returns every segment, as a pair of positions, of the rings of the land.
+ * @param {!Object} land
+ * @return {!Array<!Array<!Array<number>>>}
+ */
+function outline(land) {
+  return land.features
+    .flatMap(feature =>
+      feature.geometry.type === 'Polygon'
+        ? feature.geometry.coordinates
+        : feature.geometry.coordinates.flat(),
+    )
+    .flatMap(ring => ring.slice(1).map((end, i) => [ring[i], end]));
+}
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'build-map-test-'));
   source = join(root, 'source');
@@ -260,27 +282,73 @@ afterEach(async () => {
 });
 
 describe('buildMap', () => {
-  it('writes land with only the area code, one feature per code', async () => {
+  it('writes the land as one feature with no properties', async () => {
     await build();
     const land = await readOutput('land.geojson');
-    expect(land.features.map(feature => feature.properties)).toEqual([
-      {code: '100'},
-      {code: '101'},
-      {code: '200'},
-      {code: '201'},
-    ]);
+    expect(land.features).toHaveLength(1);
+    expect(land.features[0].properties).toEqual({});
+    // The mainland, merged from areas 100, 101 and 200, and island 201.
+    expect(land.features[0].geometry.type).toBe('MultiPolygon');
+    expect(land.features[0].geometry.coordinates).toHaveLength(2);
   });
 
-  it('splits the lines into area, prefecture and coast', async () => {
+  it('draws land in no area, with no border to the areas', async () => {
+    // As the sources have: land with an empty code, here a strip on the
+    // east of area 200, a strip south of area 101 outside the prefectures,
+    // and an island.
+    const features = areas();
+    features.features.push(
+      ...collection([
+        ['', box(131.8, 33, 131.85, 33.5)],
+        ['', box(130.6, 32.95, 130.7, 33)],
+        ['', box(131.95, 33.1, 131.96, 33.11)],
+      ]).features,
+    );
+    await writeShapefile(features, join(source, AREAS_FOLDER), 'a');
+    await build({expected: {...EXPECTED, areaFeatures: 8}});
+
+    const land = await readOutput('land.geojson');
+    expect(land.features.map(feature => feature.properties)).toEqual([{}]);
+    // The mainland with the strips, island 201 and the island in no area.
+    expect(land.features[0].geometry.coordinates).toHaveLength(3);
+    const borders = await readOutput('borders.geojson');
+    expect(positions(borders, 'area').every(([lng]) => lng === 130.5)).toBe(
+      true,
+    );
+    expect(positions(borders, 'prefecture').every(([lng]) => lng === 131)).toBe(
+      true,
+    );
+    const coast = outline(land);
+    // The edges between the areas and the strips are inside the land.
+    const along = coast.filter(
+      ([[x1, y1], [x2, y2]]) =>
+        (x1 === 131.8 && x2 === 131.8 && Math.min(y1, y2) < 33.5) ||
+        (y1 === 33 &&
+          y2 === 33 &&
+          Math.min(x1, x2) >= 130.6 &&
+          Math.max(x1, x2) <= 130.7),
+    );
+    expect(along).toEqual([]);
+    expect(coast.some(([[x1], [x2]]) => x1 === 131.85 && x2 === 131.85)).toBe(
+      true,
+    );
+    expect(coast.some(([[, y1], [, y2]]) => y1 === 32.95 && y2 === 32.95)).toBe(
+      true,
+    );
+    expect(coast.some(([[x1], [x2]]) => x1 === 131.96 && x2 === 131.96)).toBe(
+      true,
+    );
+  });
+
+  it('splits the lines into area and prefecture, with no coast', async () => {
     await build();
     const borders = await readOutput('borders.geojson');
     const kinds = borders.features.map(feature => feature.properties.kind);
-    expect([...new Set(kinds)]).toEqual(['area', 'prefecture', 'coast']);
+    expect([...new Set(kinds)]).toEqual(['area', 'prefecture']);
     expect(kinds).toEqual(
       [...kinds].sort(
         (a, b) =>
-          ['area', 'prefecture', 'coast'].indexOf(a) -
-          ['area', 'prefecture', 'coast'].indexOf(b),
+          ['area', 'prefecture'].indexOf(a) - ['area', 'prefecture'].indexOf(b),
       ),
     );
     expect(positions(borders, 'area').every(([lng]) => lng === 130.5)).toBe(
@@ -294,34 +362,29 @@ describe('buildMap', () => {
     }
   });
 
-  it('keeps the borders between areas out of the coastline', async () => {
+  it('merges the areas into the land, with no border inside it', async () => {
     await build();
-    const borders = await readOutput('borders.geojson');
-    const alongBorders = segments(borders, 'coast').filter(
+    const land = await readOutput('land.geojson');
+    const alongBorders = outline(land).filter(
       ([[west], [east]]) => west === east && (west === 130.5 || west === 131),
     );
     expect(alongBorders).toEqual([]);
-    expect(positions(borders, 'coast').some(([lng]) => lng > 131.85)).toBe(
-      true,
+    // The outline of the areas on the mainland, 1.8 by 1 degrees, as no area
+    // covers 131.8 to 132: 1.8 * 2 + 1 * 2.
+    const mainland = outline(land).filter(
+      ([[x1], [x2]]) => x1 < 131.85 && x2 < 131.85,
     );
+    expect(totalLength(mainland)).toBeCloseTo(5.6, 9);
   });
 
   it('draws each border once and in full', async () => {
     await build();
     const borders = await readOutput('borders.geojson');
-    const all = ['area', 'prefecture', 'coast'].flatMap(kind =>
-      segments(borders, kind),
-    );
+    const all = ['area', 'prefecture'].flatMap(kind => segments(borders, kind));
     const keys = all.map(segment => JSON.stringify([...segment].sort()));
     expect(new Set(keys).size).toBe(keys.length);
     expect(totalLength(segments(borders, 'area'))).toBeCloseTo(1, 9);
     expect(totalLength(segments(borders, 'prefecture'))).toBeCloseTo(1, 9);
-    // The outline of the areas on the mainland, 1.8 by 1 degrees, as no area
-    // covers 131.8 to 132: 1.8 * 2 + 1 * 2.
-    const mainland = segments(borders, 'coast').filter(
-      ([[x1], [x2]]) => x1 < 131.85 && x2 < 131.85,
-    );
-    expect(totalLength(mainland)).toBeCloseTo(5.6, 9);
   });
 
   it('draws no line between parts of the same area', async () => {
@@ -338,10 +401,48 @@ describe('buildMap', () => {
   it('keeps a small island under strong simplification', async () => {
     await build({interval: 5000});
     const land = await readOutput('land.geojson');
-    const island = land.features.find(
-      feature => feature.properties.code === '201',
+    // The mainland and island 201.
+    expect(land.features[0].geometry.coordinates).toHaveLength(2);
+  });
+
+  it('keeps each island under strong simplification', async () => {
+    // Islands of about 0.1 square kilometers: one more of area 200, and two
+    // in no area.
+    const features = areas();
+    features.features.push(
+      ...collection([
+        ['200', box(131.95, 33.5, 131.953, 33.5031234)],
+        ['', box(131.95, 33.2, 131.953, 33.2031234)],
+        ['', box(131.95, 33.3, 131.953, 33.3031234)],
+      ]).features,
     );
-    expect(island?.geometry?.coordinates?.length).toBeGreaterThan(0);
+    await writeShapefile(features, join(source, AREAS_FOLDER), 'a');
+    await build({interval: 5000, expected: {...EXPECTED, areaFeatures: 8}});
+    const land = await readOutput('land.geojson');
+    // The mainland, island 201 and the three islands above.
+    expect(land.features[0].geometry.coordinates).toHaveLength(5);
+  });
+
+  it('drops small islands, but not small land that touches land', async () => {
+    // About 9,300 square meters each: an island of area 200, and land in no
+    // area on the east of area 200.
+    const features = areas();
+    features.features.push(
+      ...collection([
+        ['200', box(131.95, 33.5, 131.951, 33.5009)],
+        ['', box(131.8, 33.5, 131.801, 33.5009)],
+      ]).features,
+    );
+    await writeShapefile(features, join(source, AREAS_FOLDER), 'a');
+    await build({expected: {...EXPECTED, areaFeatures: 7}});
+    const land = await readOutput('land.geojson');
+    // The mainland, with the land in no area, and island 201.
+    expect(land.features[0].geometry.coordinates).toHaveLength(2);
+    const coast = outline(land);
+    expect(coast.some(([[x1], [x2]]) => x1 === 131.801 && x2 === 131.801)).toBe(
+      true,
+    );
+    expect(coast.some(([[x1]]) => x1 === 131.95)).toBe(false);
   });
 
   it('rounds coordinates to 5 decimals', async () => {
@@ -409,7 +510,15 @@ describe('buildMap', () => {
     expect(notice).toContain(AREAS_FOLDER);
     expect(notice).toContain(PREFECTURES_FOLDER);
     expect(notice).toContain('Public Data License (Version 1.0)');
-    expect(notice).toContain('Reiwa 7 Joshi No. 395');
+    // The phrases below may be wrapped across lines.
+    const text = notice.replace(/\s+/g, ' ');
+    expect(text).toContain('Reiwa 7 Joshi No. 395');
+    expect(text).toContain('GIS data of forecast areas page');
+    expect(text).toContain('modified by shindo-est, not by JMA');
+    expect(text).toContain('islands smaller than 10,000 square meters');
+    expect(text).toContain('merged into a single land geometry');
+    expect(text).toContain('unofficial English translation');
+    expect(text).not.toContain('coastline');
   });
 
   it('writes only printable ASCII', async () => {
@@ -517,8 +626,51 @@ describe('buildMap', () => {
           join(source, AREAS_FOLDER),
           'a',
         ),
+      {minIslandArea: 0},
+      /empty area.*201/,
+    ],
+    [
+      'two islands of an area collapse to nothing',
+      () =>
+        writeShapefile(
+          areas({
+            type: 'MultiPolygon',
+            coordinates: [
+              box(131.9, 33.9, 131.900003, 33.900003).coordinates,
+              box(131.95, 33.9, 131.950003, 33.900003).coordinates,
+            ],
+          }),
+          join(source, AREAS_FOLDER),
+          'a',
+        ),
+      {minIslandArea: 0},
+      /empty area geometries: "201"$/,
+    ],
+    [
+      'an area is only an island smaller than 10,000 square meters',
+      () =>
+        writeShapefile(
+          areas(box(131.9, 33.9, 131.901, 33.9009)),
+          join(source, AREAS_FOLDER),
+          'a',
+        ),
       {},
       /empty area.*201/,
+    ],
+    [
+      'an island of the land in no area collapses to nothing',
+      async () => {
+        const features = areas();
+        features.features.push(
+          ...collection([
+            ['', box(131.95, 33.2, 131.953, 33.2031234)],
+            ['', box(131.95, 33.1, 131.950003, 33.100003)],
+          ]).features,
+        );
+        await writeShapefile(features, join(source, AREAS_FOLDER), 'a');
+      },
+      {minIslandArea: 0, expected: {...EXPECTED, areaFeatures: 7}},
+      /land in no area is empty/,
     ],
     [
       'an area is in two prefectures',
@@ -559,14 +711,14 @@ describe('buildMap', () => {
       /prefecture code/,
     ],
     [
-      'an area code is empty',
+      'an area loses its code',
       async () => {
         const features = areas();
         features.features[2].properties.code = '';
         await writeShapefile(features, join(source, AREAS_FOLDER), 'a');
       },
       {},
-      /area code/,
+      /areaCodes: 3 codes, not 4/,
     ],
     [
       'writing a file fails',
