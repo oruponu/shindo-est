@@ -66,6 +66,11 @@ their order. A value must not be empty or contain a control character.
 
 The four hurdle values are decimal numbers and must be finite.
 
+A value of `arv_source` that starts with `none` indicates that the models do
+not use ARV. They were trained with an ARV of 1.0 at every site, and any
+positive ARV gives the same predictions. The library does not read
+`arv_source`.
+
 Readers skip empty lines, ignore a leading byte order mark, accept CR LF line
 endings, accept the keys in any order, and accept any decimal notation for
 numbers. Writers use the canonical form:
