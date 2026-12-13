@@ -3,7 +3,9 @@
 The `training` package builds training data from public sources, compares
 variants of the training settings, evaluates the selected settings once, and
 trains the model that `shindo-est pack` turns into a model file.
-[docs/model-card.md](../docs/model-card.md) describes that model. The ARV is
+[docs/model-card.md](../docs/model-card.md) describes the published model,
+which was trained without ARV as described below; its last section outlines
+the model trained with ARV. The ARV values used in the latter model are
 derived from the Cabinet Office's seismic intensity increments.
 
 The settings are compared on earthquakes from 2004 to 2019 at stations with

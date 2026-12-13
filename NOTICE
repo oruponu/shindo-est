@@ -21,9 +21,30 @@ JMA seismic intensity bulletin and station list (docs/model-card.md)
   (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html), edited.
 
 Cabinet Office seismic intensity increments (docs/model-card.md)
-  The dataset statistics in the model card are based on stations with ARV
-  values derived from these data, and the evaluation results are based on a
-  model trained using those ARV values.
+  The statistics and evaluation results in the model card's section on the
+  unpublished model are based on stations whose ARV values were derived
+  from these data and on a model trained using those values. The published
+  model and the demo page do not use these data.
   Source: Cabinet Office's study group on the model of earthquakes directly
   beneath the Tokyo metropolitan area
   (https://www.geospatial.jp/ckan/dataset/1312), edited.
+
+The GitHub release model/jma-2004-2024-no-arv-1 contains data from the
+following sources. The demo site (https://shindo-est.oruponu.net) also
+serves the files listed below.
+
+Model file (model.bin)
+  The classifier and regressor were trained using the JMA seismic intensity
+  bulletin and station list.
+  Source: Japan Meteorological Agency website
+  (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html), edited.
+  The file also contains the Slab2 grids above.
+
+Station list (code_p.dat)
+  Distributed unchanged.
+  Source: Japan Meteorological Agency website
+  (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html)
+
+Quake files (20260728162715.json, 20260420165258.json)
+  Source: Japan Meteorological Agency, Seismic Intensity Database
+  (https://www.data.jma.go.jp/eqdb/data/shindo/), edited.
