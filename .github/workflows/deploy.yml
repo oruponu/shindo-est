@@ -1,0 +1,131 @@
+name: Deploy
+
+# Builds the web page with the data of the release that web/release.json
+# names, and deploys it to Cloudflare Workers from main. Pull requests only
+# build it.
+on:
+  push:
+    branches: [main]
+    # LICENSE is copied into the page as LICENSE.txt.
+    paths:
+      - "web/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "LICENSE"
+      - ".github/workflows/deploy.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "LICENSE"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Runs on main deploy one at a time and none is cancelled halfway; a waiting
+  # deploy gives way only to a newer one. Other runs (pull requests, and
+  # manual runs on other branches) only build, in groups of their own so that
+  # they cannot push a waiting deploy out, and a newer run cancels an older one.
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy' || format('build-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # The same versions as the web job of ci.yml.
+  RUST_VERSION: "1.99.1"
+  NODE_VERSION: "26"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --no-self-update \
+            --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+
+      # npm run build runs npm run wasm, which requires the CLI version that
+      # matches the crate.
+      - name: Install wasm-bindgen-cli
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock |
+            sed -n 's/^version = "\(.*\)"$/\1/p')
+          echo "wasm-bindgen $version"
+          test -n "$version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - name: Install the npm packages
+        working-directory: web
+        run: npm ci
+
+      - name: Fetch the release data
+        working-directory: web
+        run: npm run fetch-release
+
+      - name: Build the page
+        working-directory: web
+        run: npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: web/dist/
+          if-no-files-found: error
+          # The artifact only carries the page to the deploy job.
+          retention-days: 1
+          # A re-run job uploads again under the same name.
+          overwrite: true
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    steps:
+      # For web/package.json, package-lock.json and wrangler.jsonc; the page
+      # itself comes from the build job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: web/dist
+
+      - name: Install the npm packages
+        working-directory: web
+        run: npm ci
+
+      - name: Deploy
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # Expressions compare strings ignoring case, so the job's if also
+        # passes on a branch named Main; this test does not.
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          npm run deploy
