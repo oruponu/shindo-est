@@ -51,8 +51,15 @@ export function predictionText(
   return text;
 }
 
-/** Returns the lines of the summary. */
-export function summaryLines(summary: Summary): string[] {
+/**
+ * Returns the lines of the summary.
+ * @param usesArv Whether the model takes the ARV, so that a missing ARV is a
+ *     reason a station has no prediction.
+ */
+export function summaryLines(summary: Summary, usesArv: boolean): string[] {
+  const reasons = usesArv
+    ? 'not in the station list, no ARV, or no result'
+    : 'not in the station list or no result';
   const compared =
     summary.compared === 0
       ? 'Compared 0 stations.'
@@ -62,8 +69,8 @@ export function summaryLines(summary: Summary): string[] {
   return [
     compared,
     `Predicted below intensity 1 among them: ${count(summary.predictedBelowOne)}`,
-    'Observed without a prediction (not in the station list, no ARV, or ' +
-      `no result): ${count(summary.observedWithoutPrediction)}`,
+    `Observed without a prediction (${reasons}): ` +
+      count(summary.observedWithoutPrediction),
     `Sites not listed in the database: ${count(summary.notListed)} ` +
       `(predicted at intensity 1 or more: ${count(summary.notListedPredictedFelt)})`,
     `Observations at stations not in operation: ${count(summary.unmatched)}`,

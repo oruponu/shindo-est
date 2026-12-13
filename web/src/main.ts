@@ -23,6 +23,7 @@ import {
 } from './files';
 import {COLORS, LABELS, STATUS_OK} from './intensity';
 import {count, percent, predictionText, quantity, summaryLines} from './lines';
+import {modelUsesArv} from './manifest';
 import {
   PointProperties,
   createMap,
@@ -41,7 +42,7 @@ import {
   isEdited,
   parseQuake,
 } from './quake';
-import {SiteSet, quakeSites, scenarioSites} from './sites';
+import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
 import {Station, parseStationList} from './stations';
 import init, {Model} from './wasm/shindo_est';
 
@@ -60,6 +61,8 @@ interface Result {
   hypocenter: Hypocenter;
   offset: number;
   edited: boolean;
+  /** Whether the model takes the ARV, so that the sites' ARV matters. */
+  usesArv: boolean;
   sites: SiteSet;
   columns: PredictionColumns;
 }
@@ -88,8 +91,12 @@ function element<T extends HTMLElement>(ref: string, type: new () => T): T {
 /** The state of the page and its controls. */
 class Page {
   private model: Model | null = null;
+  // Whether the model needs an ARV table. A model that does not takes 1.0 at
+  // every station instead.
+  private usesArv = true;
   private arv: Map<string, number> | null = null;
   private stations: Station[] | null = null;
+  private uniformTable: Map<string, number> | null = null;
   private stationsByNumber = new Map<string, Station>();
   private readonly quakes: Quake[] = [];
   private quake: Quake | null = null;
@@ -113,6 +120,8 @@ class Page {
     depth: element('depth', HTMLInputElement),
     magnitude: element('magnitude', HTMLInputElement),
   };
+  private readonly arvNote = element('arv-note', HTMLElement);
+  private readonly arvSource = element('arv-source', HTMLElement);
   private readonly offset = element('offset', HTMLSelectElement);
   private readonly quakeList = element('quake-list', HTMLElement);
   private readonly predictionStatus = element('prediction-status', HTMLElement);
@@ -189,11 +198,15 @@ class Page {
   /** Opens a model file, which replaces the model read before. */
   private async readModel(file: File): Promise<LoadedFile> {
     const model = Model.fromBytes(new Uint8Array(await file.arrayBuffer()));
+    const usesArv = modelUsesArv(model.manifest);
     return {
       description: `model ${model.modelId}`,
       apply: () => {
         this.model?.free();
         this.model = model;
+        this.usesArv = usesArv;
+        this.arvNote.hidden = usesArv;
+        this.arvSource.hidden = !usesArv;
         this.update();
       },
       discard: () => {
@@ -224,6 +237,7 @@ class Page {
         `${count(operating)} in operation now`,
       apply: () => {
         this.stations = stations;
+        this.uniformTable = uniformArv(stations);
         this.stationsByNumber = new Map(
           stations.map(station => [station.number, station]),
         );
@@ -353,11 +367,10 @@ class Page {
     this.predictionError.hidden = true;
     const quake = this.shownQuake();
     const hypocenter = this.readHypocenter();
-    if (this.model === null || this.arv === null || this.stations === null) {
-      this.predictionStatus.textContent =
-        this.mode === 'past'
-          ? 'Read the four files and choose a quake.'
-          : 'Read the model, the ARV table, and the station list.';
+    const usesArv = this.usesArv;
+    const arv = usesArv ? this.arv : this.uniformTable;
+    if (this.model === null || arv === null || this.stations === null) {
+      this.predictionStatus.textContent = missingFilesText(this.mode, usesArv);
     } else if (this.mode === 'past' && quake === null) {
       this.predictionStatus.textContent = 'Read a quake file.';
     } else if (hypocenter === null) {
@@ -368,9 +381,9 @@ class Page {
     } else {
       const sites =
         quake === null
-          ? scenarioSites(this.stations, this.arv)
-          : quakeSites(this.stations, this.arv, quake);
-      this.predict(this.model, quake, hypocenter, sites);
+          ? scenarioSites(this.stations, arv)
+          : quakeSites(this.stations, arv, quake);
+      this.predict(this.model, quake, hypocenter, usesArv, sites);
     }
     this.timing.textContent = '';
     this.draw(hypocenter);
@@ -389,6 +402,7 @@ class Page {
     model: Model,
     quake: Quake | null,
     hypocenter: Hypocenter,
+    usesArv: boolean,
     sites: SiteSet,
   ): void {
     const offset = Number(this.offset.value);
@@ -406,7 +420,7 @@ class Page {
     }
     const elapsed = performance.now() - start;
     const edited = quake !== null && isEdited(quake, hypocenter);
-    this.result = {quake, hypocenter, offset, edited, sites, columns};
+    this.result = {quake, hypocenter, offset, edited, usesArv, sites, columns};
     this.predictionStatus.textContent = predictionText(
       sites,
       columns.status,
@@ -486,7 +500,7 @@ class Page {
         result.columns.status,
         result.columns.intensityClass,
       );
-      this.showSummaryLines(summaryLines(summary));
+      this.showSummaryLines(summaryLines(summary, result.usesArv));
     }
   }
 
@@ -539,7 +553,9 @@ class Page {
     );
     if (result !== null && index !== undefined && index !== -1) {
       const columns = result.columns;
-      rows.push(['ARV', String(result.sites.arv[index])]);
+      if (result.usesArv) {
+        rows.push(['ARV', String(result.sites.arv[index])]);
+      }
       if (columns.status[index] === STATUS_OK) {
         rows.push(
           ['Probability felt', percent(columns.probability[index])],
@@ -638,6 +654,22 @@ class Page {
       URL.revokeObjectURL(url);
     });
   }
+}
+
+/**
+ * Returns the line that asks for the files still missing for a prediction.
+ * @param usesArv Whether the model read needs an ARV table; true before a
+ *     model is read.
+ */
+function missingFilesText(mode: Mode, usesArv: boolean): string {
+  if (mode === 'past') {
+    return usesArv
+      ? 'Read the four files and choose a quake.'
+      : 'Read the model, the station list, and a quake file.';
+  }
+  return usesArv
+    ? 'Read the model, the ARV table, and the station list.'
+    : 'Read the model and the station list.';
 }
 
 /** Predicts at the sites and copies the columns out of the prediction. */

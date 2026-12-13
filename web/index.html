@@ -66,6 +66,9 @@
               type="file"
               accept=".csv"
             />
+            <p class="hint" data-ref="arv-note" hidden>
+              Not needed: the model does not use ARV
+            </p>
             <ul class="status" data-ref="arv-status"></ul>
           </div>
           <div class="field">
@@ -170,8 +173,12 @@
         <footer class="sources">
           <p>
             Hypocenters, seismic intensities, and stations: Japan Meteorological
-            Agency (edited). ARV: derived from the Cabinet Office's seismic
-            intensity increments. Base map:
+            Agency (edited).
+            <span data-ref="arv-source"
+              >ARV: derived from the Cabinet Office's seismic intensity
+              increments.</span
+            >
+            Base map:
             <a
               href="https://maps.gsi.go.jp/development/ichiran.html"
               target="_blank"

@@ -6,7 +6,7 @@ import {describe, expect, it} from 'vitest';
 
 import {parseArvTable} from './arv';
 import {Quake, parseQuake} from './quake';
-import {quakeSites, scenarioSites} from './sites';
+import {quakeSites, scenarioSites, uniformArv} from './sites';
 import {parseStationList} from './stations';
 
 /** Returns the text of a fixture file. */
@@ -34,6 +34,22 @@ describe('scenarioSites', () => {
     expect(Array.from(sites.arv)).toEqual([1.2, 2.0, 1.5, 0.9, 1.1, 1.3]);
     expect(sites.latitude[0]).toBe(35 + 1 / 60);
     expect(sites.longitude[0]).toBe(140 + 1 / 60);
+  });
+});
+
+describe('uniformArv', () => {
+  it('gives every station an ARV of one', () => {
+    const arv = uniformArv(STATIONS);
+    expect([...arv.keys()]).toEqual(STATIONS.map(station => station.number));
+    expect([...arv.values()]).toEqual(STATIONS.map(() => 1));
+  });
+
+  it('leaves out no station in operation', () => {
+    const sites = scenarioSites(STATIONS, uniformArv(STATIONS));
+    expect(sites.withoutArv).toBe(0);
+    expect(sites.stations).toEqual(
+      STATIONS.filter(station => station.inOperation),
+    );
   });
 });
 

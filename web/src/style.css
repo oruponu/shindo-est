@@ -133,6 +133,10 @@ button:disabled {
   width: 100%;
 }
 
+.field .hint {
+  margin: 4px 0 0;
+}
+
 .status,
 .quakes {
   color: var(--muted);

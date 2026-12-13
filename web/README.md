@@ -68,7 +68,11 @@ dropped anywhere on the page:
 - Model: a model file, such as the `model.bin` produced by following the
   steps for `training.final build` in
   [training/README.md](../training/README.md).
-- ARV table: `arv.csv` from `training.arv`.
+- ARV table: `arv.csv` from `training.arv`. A model whose `arv_source`
+  starts with `none` ([docs/model-format.md](../docs/model-format.md)) does
+  not need one: the page assigns an ARV of 1.0 to every station, indicates
+  in the field that the table is not needed, and omits the ARV from station
+  popups.
 - Station list: `code_p.dat`, extracted from the JMA `code_p.zip`. The page
   does not read ZIP files.
 - Quakes: one or more quake files from `training.replay`. The page lists
@@ -88,18 +92,19 @@ is loaded as if it had been chosen there, and the field shows the outcome.
 ## Modes
 
 In `Past quake` mode, the page predicts intensity classes for stations that
-were in operation at the origin time of the quake and have an ARV. It shows
-stations with a predicted intensity class of 1 or higher on the left map and
-the observed intensity classes on the right map, and compares the classes at
-stations that have both. Editing the hypocenter triggers a new prediction
-but stops the comparison, as the prediction is then no longer for the
-observed quake.
+were in operation at the origin time of the quake and have an ARV (if the
+model uses ARV). It shows stations with a predicted intensity class of 1 or
+higher on the left map and the observed intensity classes on the right map,
+and compares the classes at stations that have both. Editing the hypocenter
+triggers a new prediction but stops the comparison, as the prediction is
+then no longer for the observed quake.
 
 In `Scenario` mode, the page predicts intensity classes for the hypocenter
-entered in the fields, at stations that have an ARV and are in operation now
-according to the station list. It needs only the model, the ARV table, and
-the station list, shows the predicted map alone, and predicts once all four
-hypocenter values are entered. Each mode keeps its own hypocenter values.
+entered in the fields, at stations that are in operation now according to
+the station list and have an ARV (if the model uses ARV). It needs only
+the model, the ARV table (if the model uses ARV), and the station list.
+It shows only the predicted map and predicts once all four hypocenter
+values are entered. Each mode keeps its own hypocenter values.
 
 In both modes, `Download CSV` saves the prediction inputs and outputs for
 each station, and `Time 20 runs` reports the median time of 20 predictions
@@ -115,7 +120,8 @@ Hypocenters, seismic intensities, and stations: Japan Meteorological Agency
 (edited). ARV: derived from the Cabinet Office's seismic intensity
 increments. Base map:
 [GSI Tiles](https://maps.gsi.go.jp/development/ichiran.html). The page shows
-these sources and the source recorded in each quake file.
+these sources and the source recorded in each quake file; it hides the ARV
+source while a model that does not use ARV is loaded.
 
 The built page bundles MapLibre GL JS (BSD-3-Clause) and the code generated
 by wasm-bindgen (MIT or Apache-2.0). Publishing `dist/` would require

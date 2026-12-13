@@ -64,6 +64,14 @@ export function quakeSites(
   return siteSet(chosen, arv, quake.operating.length - chosen.length);
 }
 
+/**
+ * Returns an ARV of 1.0 for every station, which models trained without the
+ * ARV take in place of a table.
+ */
+export function uniformArv(stations: Station[]): Map<string, number> {
+  return new Map(stations.map(station => [station.number, 1]));
+}
+
 /** Returns the columns of the chosen stations that have an ARV. */
 function siteSet(
   chosen: Station[],
