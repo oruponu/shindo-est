@@ -9,9 +9,14 @@ increment one sigma below the mean. They are read from the ZIP file as
 distributed, and each station takes the value of the 250 m mesh holding its
 position. A value that is missing is left out instead of being filled in.
 
+With --uniform, every station inside the first-order meshes gets an ARV of
+1.0 instead, without the Cabinet Office's data. A model trained on that
+table does not use the ARV.
+
 Usage:
     python -m training.arv [--sums PATH] [--jma DIR] [--ground DIR]
         [--out PATH]
+    python -m training.arv --uniform [--sums PATH] [--jma DIR] [--out PATH]
 """
 
 import argparse
@@ -34,6 +39,7 @@ from training import sources
 CABINET_OFFICE = "to250mr3japan.zip"
 DEFAULT_GROUND_DIRECTORY = features.REPOSITORY / "training" / "data" / "ground"
 DEFAULT_TABLE = features.REPOSITORY / "training" / "data" / "arv.csv"
+UNIFORM_TABLE = features.REPOSITORY / "training" / "data" / "arv-uniform.csv"
 
 _INCREMENT_PER_DECADE = 1.72
 _DECIMALS = 3
@@ -151,6 +157,21 @@ def station_arv(
     }
 
 
+def uniform_table(stations: Iterable[bulletin.Station]) -> dict[str, float]:
+    """Gives every station inside the first-order meshes an ARV of 1.0.
+
+    Args:
+        stations: The stations.
+
+    Returns:
+        1.0 for each station number that station_meshes finds a mesh for.
+
+    Raises:
+        ValueError: Two stations have the same number.
+    """
+    return dict.fromkeys(station_meshes(stations), 1.0)
+
+
 def write_table(path: pathlib.Path, table: Mapping[str, float]) -> None:
     """Writes the ARV of each station as CSV in the order of the numbers.
 
@@ -234,6 +255,35 @@ def build(
     return Coverage(stations=len(stations), with_arv=len(table))
 
 
+def build_uniform(
+    jma: pathlib.Path,
+    out: pathlib.Path,
+    sums_path: pathlib.Path = sources.SHA256SUMS,
+) -> Coverage:
+    """Checks the station list, then writes an ARV of 1.0 for each station.
+
+    Args:
+        jma: The directory holding code_p.zip.
+        out: The CSV file to write.
+        sums_path: The SHA256SUMS file.
+
+    Returns:
+        How many stations there are and how many are in the table.
+
+    Raises:
+        sources.SourceError: The station list fails its check.
+        ValueError: The station list cannot be read as expected.
+        zipfile.BadZipFile: The station list is not a ZIP file.
+        OSError: A file cannot be read or written.
+    """
+    station_list = jma / "code_p.zip"
+    sources.verify(station_list, sources.read_sums(sums_path))
+    stations = bulletin.read_stations(bulletin.read_zip(station_list))
+    table = uniform_table(stations)
+    write_table(out, table)
+    return Coverage(stations=len(stations), with_arv=len(table))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs the command line.
 
@@ -254,13 +304,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--ground", type=pathlib.Path, default=DEFAULT_GROUND_DIRECTORY
     )
-    parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_TABLE)
+    parser.add_argument("--out", type=pathlib.Path)
+    parser.add_argument(
+        "--uniform",
+        action="store_true",
+        help="write 1.0 for every station, without the ground data",
+    )
     arguments = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
-        coverage = build(
-            arguments.jma, arguments.ground, arguments.out, arguments.sums
-        )
+        if arguments.uniform:
+            coverage = build_uniform(
+                arguments.jma, arguments.out or UNIFORM_TABLE, arguments.sums
+            )
+        else:
+            coverage = build(
+                arguments.jma,
+                arguments.ground,
+                arguments.out or DEFAULT_TABLE,
+                arguments.sums,
+            )
     except (
         sources.SourceError,
         ValueError,
