@@ -46,7 +46,7 @@ const EXPECTED = Object.freeze({
  * The simplification interval, in meters.
  * @const {number}
  */
-const INTERVAL = 20;
+const INTERVAL = 80;
 
 /**
  * The area of the smallest island kept, in square meters. Land that shares an

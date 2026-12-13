@@ -1,0 +1,20 @@
+{
+  "areas": {
+    "folder": "20240520_AreaForecastLocalE_GIS",
+    "version": "20240520",
+    "sha256": {
+      ".dbf": "a5df952b534f56080e1ed01e2f40e46f5cc3b15287fb4220cdb6bb86348a2756",
+      ".shp": "aa7d1b114ec8f1e0be3903fd19f1b23791ac0c18aa48653e3519ae550002dd99",
+      ".shx": "318b2248173af1fc08dc9e06ca0968f436fa61d2a6468f161ed3720f74914831"
+    }
+  },
+  "prefectures": {
+    "folder": "20190125_AreaInformationPrefectureEarthquake_GIS",
+    "version": "20190125",
+    "sha256": {
+      ".dbf": "0e63230aad69dd46511cfe424c145696b0986ae5b05aa42f4799e5d250ddfdde",
+      ".shp": "f33e87ab56fd54621d2f81977ec881299def494fcb5691aa038f307506ae3e07",
+      ".shx": "38b04ae361a15662d95515075a3ea1f8a9b13e88ba5d2fbefad624e12694b995"
+    }
+  }
+}
