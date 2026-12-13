@@ -5,4 +5,5 @@ crates/shindo-est-py/.venv/
 training/data/
 web/node_modules/
 web/dist/
+web/public/data/
 web/src/wasm/

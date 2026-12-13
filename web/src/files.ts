@@ -28,9 +28,16 @@ export interface LoadedFile {
 /**
  * Reads one file, or throws an Error that says why the file was not read.
  */
-type ReadFile = (file: File) => Promise<LoadedFile>;
+export type ReadFile = (file: File) => Promise<LoadedFile>;
+
+/**
+ * What a line of a status element tells: a file read, a file not read, or a
+ * file still being loaded.
+ */
+export type StatusKind = 'read' | 'error' | 'pending';
 
 const ERROR_CLASS = 'error';
+const PENDING_CLASS = 'pending';
 // The bytes read first from a dropped file: enough for the header of the ARV
 // table and to tell JSON from other files without reading a large file.
 const START_BYTES = 1024;
@@ -47,11 +54,13 @@ const FIELD_LABELS: Array<[Field, string]> = [
  * files are chosen again before the earlier ones are read, the files of the
  * earlier choice that are not yet in use are dropped.
  * @param read Reads one file; called in the order of the files.
+ * @param onChoose Called when files are chosen, before they are read.
  */
 export function watchFileInput(
   input: HTMLInputElement,
   status: HTMLElement,
   read: ReadFile,
+  onChoose: () => void = () => {},
 ): void {
   let latest = 0;
   input.addEventListener('change', () => {
@@ -59,6 +68,7 @@ export function watchFileInput(
     if (files.length === 0) {
       return;
     }
+    onChoose();
     latest += 1;
     const choice = latest;
     void readFiles(files, status, read, () => choice === latest);
@@ -68,7 +78,7 @@ export function watchFileInput(
 /**
  * Reads files one after another, puts each to use, and lists the outcomes.
  * When none is read, the files read before stay listed below the errors, as
- * they are still in use.
+ * they are still in use; the errors and pending lines before do not.
  * @param isLatest Tells whether the files are still the latest choice; once
  *     they are not, the rest is dropped and the status keeps the files put to
  *     use so far.
@@ -84,7 +94,6 @@ async function readFiles(
   let shown = 0;
   let anyRead = false;
   for (const file of files) {
-    const item = document.createElement('li');
     let loaded: LoadedFile;
     try {
       loaded = await read(file);
@@ -92,9 +101,9 @@ async function readFiles(
       if (!isLatest()) {
         return;
       }
-      item.textContent = `${file.name}: not read, ${errorMessage(error)}`;
-      item.className = ERROR_CLASS;
-      items.push(item);
+      items.push(
+        statusItem(`${file.name}: not read, ${errorMessage(error)}`, 'error'),
+      );
       continue;
     }
     if (!isLatest()) {
@@ -102,8 +111,7 @@ async function readFiles(
       return;
     }
     loaded.apply();
-    item.textContent = `${file.name}: ${loaded.description}`;
-    items.push(item);
+    items.push(statusItem(`${file.name}: ${loaded.description}`));
     // Lists each file once it is in use, so that a newer choice that drops
     // the rest still finds it listed. The first file put to use replaces the
     // lines of the earlier choice; later ones add the lines listed since.
@@ -120,7 +128,9 @@ async function readFiles(
     return;
   }
   const kept = Array.from(status.children).filter(
-    item => !item.classList.contains(ERROR_CLASS),
+    item =>
+      !item.classList.contains(ERROR_CLASS) &&
+      !item.classList.contains(PENDING_CLASS),
   );
   status.replaceChildren(...items, ...kept);
 }
@@ -236,9 +246,17 @@ function placeFiles(
 
 /** Returns a status line that tells why a file was not used. */
 function errorItem(text: string): Element {
+  return statusItem(text, 'error');
+}
+
+export function statusItem(text: string, kind: StatusKind = 'read'): Element {
   const item = document.createElement('li');
   item.textContent = text;
-  item.className = ERROR_CLASS;
+  if (kind === 'error') {
+    item.className = ERROR_CLASS;
+  } else if (kind === 'pending') {
+    item.className = PENDING_CLASS;
+  }
   return item;
 }
 

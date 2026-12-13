@@ -17,10 +17,20 @@ import {PredictionColumns, predictionCsv} from './export';
 import {
   Field,
   LoadedFile,
+  ReadFile,
   errorMessage,
+  statusItem,
   watchDrops,
   watchFileInput,
 } from './files';
+import {
+  AutoLoad,
+  DataIndex,
+  dataFetcher,
+  fetchDataFile,
+  indexFetcher,
+  loadDataIndex,
+} from './hosted';
 import {COLORS, LABELS, STATUS_OK} from './intensity';
 import {count, percent, predictionText, quantity, summaryLines} from './lines';
 import {modelUsesArv} from './manifest';
@@ -78,6 +88,8 @@ const EDITED_NOTICE =
   'Hypocenter edited: not a comparison with the observation.';
 const STATUS_NAMES = ['ok', 'out of scope', 'invalid input'];
 const EMPTY: Points = {type: 'FeatureCollection', features: []};
+const FIELDS: Field[] = ['model', 'arv', 'station', 'quake'];
+const MODEL_LOADING = 'Loading the model (about 16 MB)...';
 
 /** Returns the element of a type that the page marks with a data-ref. */
 function element<T extends HTMLElement>(ref: string, type: new () => T): T {
@@ -113,6 +125,13 @@ class Page {
   // The hypocenter fields of the mode not shown, in the order of
   // hypocenterInputs. A scenario starts with empty fields.
   private otherFields = ['', '', '', ''];
+  private readonly autoLoad = new AutoLoad();
+  private readonly readers: Record<Field, ReadFile> = {
+    model: file => this.readModel(file),
+    arv: file => this.readArv(file),
+    station: file => this.readStations(file),
+    quake: file => this.readQuake(file),
+  };
 
   private readonly hypocenterInputs = {
     latitude: element('latitude', HTMLInputElement),
@@ -120,8 +139,21 @@ class Page {
     depth: element('depth', HTMLInputElement),
     magnitude: element('magnitude', HTMLInputElement),
   };
+  private readonly fileStatus: Record<Field, HTMLElement> = {
+    model: element('model-status', HTMLElement),
+    arv: element('arv-status', HTMLElement),
+    station: element('station-status', HTMLElement),
+    quake: element('quake-status', HTMLElement),
+  };
+  private readonly dataStatus = element('data-status', HTMLElement);
   private readonly arvNote = element('arv-note', HTMLElement);
   private readonly arvSource = element('arv-source', HTMLElement);
+  private readonly modelId = element('model-id', HTMLElement);
+  // The lines that give the date of the station list served with the page.
+  private readonly stationDateNotes = [
+    element('station-date', HTMLElement),
+    element('scenario-stations', HTMLElement),
+  ];
   private readonly offset = element('offset', HTMLSelectElement);
   private readonly quakeList = element('quake-list', HTMLElement);
   private readonly predictionStatus = element('prediction-status', HTMLElement);
@@ -132,36 +164,51 @@ class Page {
   private readonly summary = element('summary', HTMLElement);
   private readonly editedNotice = element('edited-notice', HTMLElement);
   private readonly quakeSource = element('quake-source', HTMLElement);
-  private readonly modeInputs: Record<Mode, HTMLInputElement> = {
-    past: element('mode-past', HTMLInputElement),
-    scenario: element('mode-scenario', HTMLInputElement),
-  };
 
   constructor(
     private readonly predictedMap: MapLibreMap,
     private readonly observedMap: MapLibreMap,
   ) {
-    const fields: Array<[Field, (file: File) => Promise<LoadedFile>]> = [
-      ['model', file => this.readModel(file)],
-      ['arv', file => this.readArv(file)],
-      ['station', file => this.readStations(file)],
-      ['quake', file => this.readQuake(file)],
-    ];
+    this.watchFiles();
+    this.watchControls();
+    for (const map of [predictedMap, observedMap]) {
+      onPointClick(map, (number, longitude, latitude) => {
+        this.showStation(map, number, longitude, latitude);
+      });
+    }
+  }
+
+  /**
+   * Reads the files chosen in each field or dropped on the page. A choice in
+   * a field keeps out the file the page loads on its own there.
+   */
+  private watchFiles(): void {
     const fileInputs: Record<Field, HTMLInputElement> = {
       model: element('model-file', HTMLInputElement),
       arv: element('arv-file', HTMLInputElement),
       station: element('station-file', HTMLInputElement),
       quake: element('quake-file', HTMLInputElement),
     };
-    for (const [field, read] of fields) {
-      watchFileInput(
-        fileInputs[field],
-        element(`${field}-status`, HTMLElement),
-        read,
-      );
+    for (const field of FIELDS) {
+      const input = fileInputs[field];
+      watchFileInput(input, this.fileStatus[field], this.readers[field], () => {
+        this.autoLoad.markManual(field);
+      });
+      // Files chosen while the page was starting sent no change it could see.
+      if (input.files !== null && input.files.length > 0) {
+        input.dispatchEvent(new Event('change'));
+      }
     }
     watchDrops(document.body, fileInputs, element('drop-status', HTMLElement));
-    for (const [mode, input] of Object.entries(this.modeInputs)) {
+  }
+
+  /** Watches the mode, the hypocenter, the offset, and the buttons. */
+  private watchControls(): void {
+    const modeInputs: Record<Mode, HTMLInputElement> = {
+      past: element('mode-past', HTMLInputElement),
+      scenario: element('mode-scenario', HTMLInputElement),
+    };
+    for (const [mode, input] of Object.entries(modeInputs)) {
       input.addEventListener('change', () => {
         // modeInputs has exactly the modes as keys.
         this.setMode(mode as Mode);
@@ -169,7 +216,7 @@ class Page {
     }
     // A browser may keep the choice of a reloaded page, but the page starts
     // with a past quake.
-    this.modeInputs.past.checked = true;
+    modeInputs.past.checked = true;
     for (const input of Object.values(this.hypocenterInputs)) {
       input.addEventListener('input', () => {
         // The result on the page is no longer for the values in the fields.
@@ -188,25 +235,121 @@ class Page {
     this.downloadButton.addEventListener('click', () => {
       this.download();
     });
-    for (const map of [predictedMap, observedMap]) {
-      onPointClick(map, (number, longitude, latitude) => {
-        this.showStation(map, number, longitude, latitude);
-      });
+  }
+
+  /**
+   * Loads the data served with the page, if there is an index of it. A page
+   * served without one waits for files chosen by hand.
+   */
+  async loadHosted(): Promise<void> {
+    let index: DataIndex | null;
+    try {
+      index = await loadDataIndex(indexFetcher);
+    } catch (error) {
+      this.dataStatus.replaceChildren(
+        statusItem(
+          `Could not load the data index: ${errorMessage(error)}`,
+          'error',
+        ),
+      );
+      return;
     }
+    if (index !== null) {
+      await this.loadBundled(index);
+    }
+  }
+
+  /**
+   * Loads the model, the station list, and the quakes of a data index, the
+   * first quake first. A file that cannot be loaded leaves the others.
+   */
+  private async loadBundled(index: DataIndex): Promise<void> {
+    const loadStations = async () => {
+      if (await this.loadBundledFile('station', index.stations)) {
+        for (const note of this.stationDateNotes) {
+          note.textContent =
+            `Stations in operation on ${index.stationListDate} ` +
+            'according to the JMA station list';
+          note.hidden = false;
+        }
+      }
+    };
+    const loadQuakes = async () => {
+      for (const name of index.quakes) {
+        await this.loadBundledFile('quake', name);
+      }
+    };
+    await Promise.all([
+      this.loadBundledFile('model', index.model, MODEL_LOADING),
+      loadStations(),
+      loadQuakes(),
+    ]);
+  }
+
+  /**
+   * Loads a file of the data directory into a field and lists the outcome
+   * beside it, unless a file was chosen there by hand, before or while it is
+   * loaded. Quakes join the list, so they are loaded even then.
+   * @param pending The line to show while the file is loaded.
+   * @return Whether the file was put to use.
+   */
+  private async loadBundledFile(
+    field: Field,
+    name: string,
+    pending?: string,
+  ): Promise<boolean> {
+    const adds = field === 'quake';
+    const wanted = () => adds || this.autoLoad.shouldApply(field);
+    const status = this.fileStatus[field];
+    const show = (line: Element) => {
+      if (adds) {
+        status.append(line);
+      } else {
+        status.replaceChildren(line);
+      }
+    };
+    if (!wanted()) {
+      return false;
+    }
+    if (pending !== undefined) {
+      show(statusItem(pending, 'pending'));
+    }
+    let loaded: LoadedFile;
+    try {
+      const file = await fetchDataFile(dataFetcher, name);
+      loaded = await this.readers[field](file);
+    } catch (error) {
+      if (wanted()) {
+        show(
+          statusItem(`Could not load ${name}: ${errorMessage(error)}`, 'error'),
+        );
+      }
+      return false;
+    }
+    if (!wanted()) {
+      loaded.discard?.();
+      return false;
+    }
+    loaded.apply();
+    show(statusItem(`${name}: ${loaded.description}`));
+    return true;
   }
 
   /** Opens a model file, which replaces the model read before. */
   private async readModel(file: File): Promise<LoadedFile> {
     const model = Model.fromBytes(new Uint8Array(await file.arrayBuffer()));
+    const modelId = model.modelId;
     const usesArv = modelUsesArv(model.manifest);
     return {
-      description: `model ${model.modelId}`,
+      description: `model ${modelId}`,
       apply: () => {
         this.model?.free();
         this.model = model;
         this.usesArv = usesArv;
         this.arvNote.hidden = usesArv;
         this.arvSource.hidden = !usesArv;
+        this.modelId.textContent = `Model: ${modelId}.`;
+        this.modelId.hidden = false;
         this.update();
       },
       discard: () => {
@@ -227,7 +370,10 @@ class Page {
     };
   }
 
-  /** Reads a station list. */
+  /**
+   * Reads a station list. Putting it to use hides the date of the list
+   * served with the page, which is shown again only for that list.
+   */
   private async readStations(file: File): Promise<LoadedFile> {
     const stations = parseStationList(await file.text());
     const operating = stations.filter(station => station.inOperation).length;
@@ -236,6 +382,9 @@ class Page {
         `${quantity(stations.length, 'station')}, ` +
         `${count(operating)} in operation now`,
       apply: () => {
+        for (const note of this.stationDateNotes) {
+          note.hidden = true;
+        }
         this.stations = stations;
         this.uniformTable = uniformArv(stations);
         this.stationsByNumber = new Map(
@@ -797,8 +946,10 @@ async function main(): Promise<void> {
   syncMaps(predictedMap, observedMap);
   await init();
   const page = new Page(predictedMap, observedMap);
+  const hosted = page.loadHosted();
   await Promise.all([whenLoaded(predictedMap), whenLoaded(observedMap)]);
   page.draw();
+  await hosted;
 }
 
 main().catch(error => {

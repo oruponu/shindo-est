@@ -96,7 +96,8 @@ button:disabled {
   border-bottom: none;
 }
 
-.scenario-mode .past-only {
+.scenario-mode .past-only,
+body:not(.scenario-mode) .scenario-only {
   display: none;
 }
 

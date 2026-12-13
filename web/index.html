@@ -42,11 +42,13 @@
               Scenario
             </label>
           </div>
+          <p class="hint scenario-only" data-ref="scenario-stations" hidden></p>
         </section>
 
         <section>
           <h2>Files</h2>
           <p class="hint">Choose the files below, or drop them on the page.</p>
+          <ul class="status" data-ref="data-status"></ul>
           <ul class="status" data-ref="drop-status"></ul>
           <div class="field">
             <label for="model-file">Model (model.bin)</label>
@@ -79,6 +81,7 @@
               type="file"
               accept=".dat"
             />
+            <p class="hint" data-ref="station-date" hidden></p>
             <ul class="status" data-ref="station-status"></ul>
           </div>
           <div class="field">
@@ -184,9 +187,17 @@
               target="_blank"
               rel="noopener"
               >GSI Tiles</a
-            >.
+            >. Map tiles are loaded from the GSI website.
           </p>
           <p data-ref="quake-source" hidden></p>
+          <p>
+            <span data-ref="model-id" hidden></span>
+            <a href="https://github.com/oruponu/shindo-est">Repository</a>,
+            <a
+              href="https://github.com/oruponu/shindo-est/blob/main/docs/model-card.md"
+              >model card</a
+            >, and <a href="THIRD-PARTY-NOTICES.txt">third-party notices</a>.
+          </p>
         </footer>
       </main>
     </div>
