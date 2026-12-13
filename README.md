@@ -16,7 +16,7 @@ To pack a model file from a manifest, two models in LightGBM's text format, and 
 cargo run --release -p shindo-est-cli -- pack manifest.txt classifier.txt regressor.txt kuril.csv izu_bonin.csv model.bin
 ```
 
-No trained model has been published yet. [tests/fixtures/bundle](tests/fixtures/bundle) contains a small synthetic model. [docs/model-card.md](docs/model-card.md) describes the model that the `training` package builds, including its evaluation results and limitations.
+The model `jma-2004-2024-no-arv-1` is available in the release [model/jma-2004-2024-no-arv-1](https://github.com/oruponu/shindo-est/releases/tag/model/jma-2004-2024-no-arv-1), and the demo page at https://shindo-est.oruponu.net runs it. It does not use ARV: the ARV supplied for a site does not affect its predictions. A model that also uses ARV (`jma-2004-2024-cabinet-office-1`) has been built but is not published. [docs/model-card.md](docs/model-card.md) describes the published model, including its evaluation results and limitations, and outlines the unpublished model. [tests/fixtures/bundle](tests/fixtures/bundle) contains a small synthetic model.
 
 ## Supported platforms
 
@@ -189,11 +189,11 @@ foreach (var result in model.Predict(hypocenter, sites, offset: 0.2))
 
 ## Web page
 
-[web/](web) contains a page that runs the model in the browser using WebAssembly and shows the predicted intensity class of each station on a map, alongside the intensity classes observed in a past quake. It is built and run locally and is not published. [web/README.md](web/README.md) describes how to build it, how to open it, and the files it reads.
+[web/](web) contains a page that runs the model in the browser using WebAssembly and shows the predicted intensity class of each station on a map, alongside the intensity classes observed in a past quake. The demo is hosted at https://shindo-est.oruponu.net with the published model, the JMA station list, and data for two past quakes. It automatically loads these files when opened. GitHub Actions deploys the page from `main` ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)). The page can also be built and run locally with other files. [web/README.md](web/README.md) describes how to build and open the page and which files it reads.
 
 ## Training
 
-The `training` package builds training data from the JMA seismic intensity bulletin and ARV values derived from the Cabinet Office's seismic intensity increments. It compares variants of the LightGBM training settings, evaluates the selected settings once on earthquakes from 2020 to 2024, and trains the model described in [docs/model-card.md](docs/model-card.md). It computes the features using the `shindo_est` module. Users must obtain the source files themselves; they are not included in the repository. [training/README.md](training/README.md) describes the requirements, the sources and their terms, and the commands.
+The `training` package builds training data from the JMA seismic intensity bulletin and ARV values derived from the Cabinet Office's seismic intensity increments. It computes the features using the `shindo_est` module. It compares variants of the LightGBM training settings, evaluates the selected settings once on earthquakes from 2020 to 2024, and trains the models described in [docs/model-card.md](docs/model-card.md). The published model is trained in the same way, with an ARV of 1.0 assigned to every station and without the Cabinet Office's data. Users must obtain the source data files themselves; they are not included in the repository. [training/README.md](training/README.md) describes the requirements, the data sources and their terms of use, and the commands.
 
 ## License
 

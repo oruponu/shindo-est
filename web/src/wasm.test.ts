@@ -4,6 +4,7 @@
 import {readFileSync} from 'node:fs';
 import {beforeAll, describe, expect, it} from 'vitest';
 
+import {modelUsesArv} from './manifest';
 import {Model, initSync, intensityLabel} from './wasm/shindo_est';
 
 const BUNDLE = new URL('../../tests/fixtures/bundle/', import.meta.url);
@@ -143,6 +144,12 @@ describe('the WebAssembly module', () => {
         prediction.free();
       }
     }
+  });
+
+  it('the fixture model asks for an ARV table', () => {
+    // Its arv_source starts with "None", which is not the lower-case none
+    // that marks models trained without the ARV.
+    expect(modelUsesArv(model.manifest)).toBe(true);
   });
 
   it('fromBytes rejects a file that is not a model', () => {

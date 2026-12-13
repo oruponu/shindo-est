@@ -96,7 +96,8 @@ button:disabled {
   border-bottom: none;
 }
 
-.scenario-mode .past-only {
+.scenario-mode .past-only,
+body:not(.scenario-mode) .scenario-only {
   display: none;
 }
 
@@ -131,6 +132,10 @@ button:disabled {
 
 .field input {
   width: 100%;
+}
+
+.field .hint {
+  margin: 4px 0 0;
 }
 
 .status,

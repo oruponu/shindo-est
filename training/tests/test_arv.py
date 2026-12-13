@@ -13,6 +13,7 @@ import zipfile
 from training import arv
 from training import bulletin
 from training import mesh
+from training import sources
 
 _MINUS_SIGMA = chr(0xFF0D) + chr(0x03C3)
 _MEAN = chr(0x5E73) + chr(0x5747)
@@ -244,6 +245,81 @@ class ArvTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("SHA256SUMS", logs.output[0])
         self.assertFalse(out.exists())
+
+    def test_uniform_table_gives_every_station_in_a_mesh_one(self):
+        stations = [
+            _station("7654321", 2120, 8340),
+            _station("7654322", 2160, 8400),
+            _station("7654323", 0, 0),
+        ]
+
+        with self.assertLogs("training.arv", level="WARNING"):
+            table = arv.uniform_table(stations)
+
+        self.assertEqual(table, {"7654321": 1.0, "7654322": 1.0})
+
+    def _station_list(self):
+        jma = self.root / "jma"
+        jma.mkdir()
+        path = jma / "code_p.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("code_p.dat", _STATIONS.encode("ascii"))
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        sums = self.root / "SHA256SUMS"
+        sums.write_text(f"{digest}  code_p.zip\n", encoding="ascii")
+        return jma, sums
+
+    def test_build_uniform_does_not_need_the_ground_file(self):
+        jma, sums = self._station_list()
+        out = self.root / "arv-uniform.csv"
+
+        with self.assertLogs("training.arv", level="WARNING"):
+            coverage = arv.build_uniform(jma, out, sums)
+
+        self.assertEqual(
+            arv.read_table(out), {"7654321": 1.0, "7654322": 1.0}
+        )
+        self.assertEqual(coverage, arv.Coverage(stations=3, with_arv=2))
+
+    def test_build_uniform_checks_the_station_list(self):
+        jma, sums = self._station_list()
+        zeros = "0" * 64
+        sums.write_text(f"{zeros}  code_p.zip\n", encoding="ascii")
+        out = self.root / "arv-uniform.csv"
+
+        with self.assertRaises(sources.SourceError):
+            arv.build_uniform(jma, out, sums)
+
+        self.assertFalse(out.exists())
+
+    def test_cli_uniform_writes_the_uniform_table(self):
+        jma, sums = self._station_list()
+        out = self.root / "arv-uniform.csv"
+        output = io.StringIO()
+
+        with (
+            contextlib.redirect_stdout(output),
+            self.assertLogs("training.arv", level="WARNING"),
+        ):
+            status = arv.main([
+                "--uniform",
+                "--sums", str(sums),
+                "--jma", str(jma),
+                "--ground", str(self.root / "missing"),
+                "--out", str(out),
+            ])
+
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            arv.read_table(out), {"7654321": 1.0, "7654322": 1.0}
+        )
+        self.assertIn(
+            str(arv.Coverage(stations=3, with_arv=2)), output.getvalue()
+        )
+
+    def test_uniform_table_lives_beside_the_arv_table(self):
+        self.assertEqual(arv.UNIFORM_TABLE.name, "arv-uniform.csv")
+        self.assertEqual(arv.UNIFORM_TABLE.parent, arv.DEFAULT_TABLE.parent)
 
 
 if __name__ == "__main__":

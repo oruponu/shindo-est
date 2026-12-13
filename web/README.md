@@ -3,8 +3,11 @@
 A page that runs the model in the browser using WebAssembly and shows the
 predicted intensity class of each station on a map, alongside the intensity
 classes observed in a past quake. Everything runs on the computer that opens
-the page: the files it reads are not sent anywhere. The page is meant to be
-run locally and is not published.
+the page: the files it reads are not sent anywhere. The demo page at
+https://shindo-est.oruponu.net is served with the files of a model release
+and loads them when it opens (see
+[Data served with the page](#data-served-with-the-page)). A page built
+without those files reads the files that the user chooses.
 
 The page is for research and visualization only. It is not official
 information, and not an earthquake forecast.
@@ -34,9 +37,10 @@ types, and writes the page to `dist/`. Other scripts:
 
 The tests include a check of the WebAssembly module using the synthetic model
 in [tests/fixtures/bundle](../tests/fixtures/bundle): its predictions must
-match `expected.csv` bit for bit, as those of the Rust library and the Python
-binding do; two NaN values count as equal. The tests use the module in
-`src/wasm/`, so after changing the core or `crates/shindo-est-wasm`, rebuild it:
+match `expected.csv` bit for bit, just as the predictions of the Rust library
+and the Python binding do. Two NaN values count as equal. The tests use the
+module in `src/wasm/`, so after changing the core or `crates/shindo-est-wasm`,
+rebuild it:
 
 ```sh
 npm run wasm && npm test
@@ -47,9 +51,9 @@ Continuous integration runs these tests in the `web` job of
 
 ## Opening the page
 
-The page must be served over HTTP: browsers do not load its scripts and its
-WebAssembly module from a file opened directly. Any static file server works,
-such as Python's built-in HTTP server. From the repository root:
+The page must be served over HTTP or HTTPS: browsers do not load its scripts
+and its WebAssembly module from a file opened directly. Any static file server
+works, such as Python's built-in HTTP server. From the repository root:
 
 ```sh
 python3 -m http.server --bind 127.0.0.1 8000 --directory web/dist
@@ -60,6 +64,55 @@ can be copied to another computer and served there in the same way; that
 computer needs neither Node.js nor Rust. The computer must be online for the
 map to appear, because the base map tiles are loaded from the GSI website.
 
+## Data served with the page
+
+`npm run fetch-release` downloads the files of the GitHub release that
+[release.json](release.json) names into `public/data/`, and `npm run build`
+then copies them into `dist/data/`. `release.json` specifies the repository,
+the tag, and the expected SHA-256 hash of each file to download. The script
+puts the files in `public/data/` only after every file matches its hash, and
+removes the directory if any step fails, so that a build never serves files
+left from an earlier fetch.
+
+When the page opens, it reads `data/index.json`, which names the files in
+`data/`:
+
+```json
+{
+  "format": "shindo-est-data-1",
+  "model": "model.bin",
+  "stations": "code_p.dat",
+  "stationListDate": "2026-10-06",
+  "quakes": ["20260728162715.json", "20260420165258.json"]
+}
+```
+
+The page loads the model, the station list, and the quake files as if they
+had been chosen in the fields. It loads the quakes in the order listed, so the
+first one is displayed. A model or station list chosen or dropped afterwards
+replaces the loaded one. A quake file is added to the list, replacing only a
+quake with the same ID, and the displayed quake changes only when it is
+replaced. `stationListDate` is the date of the station list: in `Scenario`
+mode, the stations in operation now are those in operation on that date, and
+the page shows the date. Without `data/index.json`, the page waits for files
+to be chosen. `npm run build` copies whatever `public/data/` holds, so to
+build a page without the release files, remove `public/data/` first. To serve
+different data, publish a release containing the files and an `index.json`,
+and change the tag and the SHA-256 hashes in `release.json` to those of that
+release.
+
+## Deploying
+
+The workflow [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)
+runs `npm run fetch-release` and `npm run build` for pull requests, pushes
+to `main`, and manual runs. On `main`, it then deploys `dist/` to Cloudflare
+Workers with `npm run deploy` (`wrangler deploy`), using the secrets
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` of the `production`
+environment. [wrangler.jsonc](wrangler.jsonc) serves `dist/` as static
+assets, with no Worker script, on the domain `shindo-est.oruponu.net`, and
+[public/_headers](public/_headers) sets how long browsers cache the files in
+`data/`.
+
 ## Files to choose
 
 The page reads four kinds of files, chosen in the fields on the left or
@@ -68,11 +121,16 @@ dropped anywhere on the page:
 - Model: a model file, such as the `model.bin` produced by following the
   steps for `training.final build` in
   [training/README.md](../training/README.md).
-- ARV table: `arv.csv` from `training.arv`.
+- ARV table: `arv.csv` from `training.arv`. A model whose `arv_source`
+  starts with `none` ([docs/model-format.md](../docs/model-format.md)) does
+  not need one: the page assigns an ARV of 1.0 to every station, indicates
+  in the field that the table is not needed, and omits the ARV from station
+  popups.
 - Station list: `code_p.dat`, extracted from the JMA `code_p.zip`. The page
   does not read ZIP files.
 - Quakes: one or more quake files from `training.replay`. The page lists
-  them; choosing one fills in the hypocenter fields and runs the prediction.
+  them; choosing one fills in the hypocenter and magnitude fields and runs
+  the prediction.
 
 A dropped file is placed in a field according to its name and content: a
 `.bin` file is a model, a `.dat` file a station list, a file whose first
@@ -81,32 +139,35 @@ line is `number,arv` an ARV table, and JSON whose `format` is
 cannot be read to tell which field they belong to, are listed below
 `Files`. So are files dropped together for the same model, ARV table, or
 station list field, each of which takes only one file. The same goes for
-files whose destination field receives a manually chosen file while they
-are being placed. None of these files is loaded. A file placed in a field
-is loaded as if it had been chosen there, and the field shows the outcome.
+dropped files whose destination field receives a manually chosen file while
+the dropped files are being read. None of these files is loaded. A file
+placed in a field is loaded as if it had been chosen there, and the field
+shows the result.
 
 ## Modes
 
 In `Past quake` mode, the page predicts intensity classes for stations that
-were in operation at the origin time of the quake and have an ARV. It shows
-stations with a predicted intensity class of 1 or higher on the left map and
-the observed intensity classes on the right map, and compares the classes at
-stations that have both. Editing the hypocenter triggers a new prediction
-but stops the comparison, as the prediction is then no longer for the
-observed quake.
+were in operation at the origin time of the quake and have an ARV (if the
+model uses ARV). It shows stations with a predicted intensity class of 1 or
+higher on the left map and the observed intensity classes on the right map,
+and compares the classes at stations that have both. Editing the hypocenter
+or magnitude triggers a new prediction but stops the comparison, as the
+prediction is then no longer for the observed quake.
 
 In `Scenario` mode, the page predicts intensity classes for the hypocenter
-entered in the fields, at stations that have an ARV and are in operation now
-according to the station list. It needs only the model, the ARV table, and
-the station list, shows the predicted map alone, and predicts once all four
-hypocenter values are entered. Each mode keeps its own hypocenter values.
+and magnitude entered in the fields, at stations that are in operation now
+according to the station list and have an ARV (if the model uses ARV). It
+needs only the model, the ARV table (if the model uses ARV), and the station
+list. It shows only the predicted map and predicts once all four values
+(latitude, longitude, depth, and magnitude) are entered. Each mode keeps its
+own values in these fields.
 
 In both modes, `Download CSV` saves the prediction inputs and outputs for
 each station, and `Time 20 runs` reports the median time of 20 predictions
 after 3 warm-up runs.
 
-[fixtures/](fixtures/) holds fictional files for trying the page without real
-data; use them with the synthetic model in
+[fixtures/](fixtures/) holds files of fictional data for trying the page
+without real data; use them with the synthetic model in
 [tests/fixtures/bundle](../tests/fixtures/bundle).
 
 ## Sources
@@ -115,8 +176,13 @@ Hypocenters, seismic intensities, and stations: Japan Meteorological Agency
 (edited). ARV: derived from the Cabinet Office's seismic intensity
 increments. Base map:
 [GSI Tiles](https://maps.gsi.go.jp/development/ichiran.html). The page shows
-these sources and the source recorded in each quake file.
+these sources and the source recorded in each quake file; it hides the ARV
+source while a model that does not use ARV is loaded.
 
-The built page bundles MapLibre GL JS (BSD-3-Clause) and the code generated
-by wasm-bindgen (MIT or Apache-2.0). Publishing `dist/` would require
-including their license notices.
+The built page bundles MapLibre GL JS (BSD-3-Clause), the code generated by
+wasm-bindgen (MIT or Apache-2.0), and other third-party code. Their license
+notices are in
+[public/THIRD-PARTY-NOTICES.txt](public/THIRD-PARTY-NOTICES.txt), which the
+build copies into `dist/`; the build also copies this project's
+[LICENSE](../LICENSE) as `dist/LICENSE.txt`. The page links to the notices,
+and the sources of the release files are listed in [NOTICE](../NOTICE).

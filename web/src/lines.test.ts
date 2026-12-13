@@ -64,19 +64,20 @@ describe('predictionText', () => {
 });
 
 describe('summaryLines', () => {
+  const summary: Summary = {
+    compared: 4,
+    sameClass: 2,
+    withinOne: 3,
+    predictedBelowOne: 1,
+    observedWithoutPrediction: 5,
+    notListed: 1200,
+    notListedPredictedFelt: 7,
+    unmatched: 0,
+    unknownClasses: 0,
+  };
+
   it('gives the reasons a station may have no prediction', () => {
-    const summary: Summary = {
-      compared: 4,
-      sameClass: 2,
-      withinOne: 3,
-      predictedBelowOne: 1,
-      observedWithoutPrediction: 5,
-      notListed: 1200,
-      notListedPredictedFelt: 7,
-      unmatched: 0,
-      unknownClasses: 0,
-    };
-    expect(summaryLines(summary)).toEqual([
+    expect(summaryLines(summary, /* usesArv= */ true)).toEqual([
       'Compared 4 stations: same class 50.0%, within one class 75.0%.',
       'Predicted below intensity 1 among them: 1',
       'Observed without a prediction (not in the station list, no ARV, or ' +
@@ -86,5 +87,12 @@ describe('summaryLines', () => {
       'Observations at stations not in operation: 0',
       'Observations of an unknown class: 0',
     ]);
+  });
+
+  it('leaves out the ARV as a reason for a model without it', () => {
+    expect(summaryLines(summary, /* usesArv= */ false)[2]).toBe(
+      'Observed without a prediction (not in the station list or no ' +
+        'result): 5',
+    );
   });
 });
