@@ -27,12 +27,20 @@ a tenth more of them. It writes them with the manifest, which shindo-est
 pack turns into a model file. check then compares that model file with the
 LightGBM models on every candidate of the quakes of TEST_YEARS.
 
+Each profile in PROFILES is a kind of distributed model with its own
+identifier, hurdle values, manifest, and output directory. The default one
+is the model above. The no-ARV one is trained on a table giving every
+station an ARV of 1.0, so its models never split on log_arv; evaluate,
+build, and check refuse any other table, and build and check refuse models
+that split on it.
+
 Usage:
-    python -m training.final evaluate [--dataset PATH] [--arv PATH]
-        [--out DIR]
-    python -m training.final build [--dataset PATH] [--arv PATH] [--out DIR]
-    python -m training.final check --model PATH [--dataset PATH] [--arv PATH]
-        [--out DIR]
+    python -m training.final evaluate [--profile NAME] [--dataset PATH]
+        [--arv PATH] [--out DIR]
+    python -m training.final build [--profile NAME] [--dataset PATH]
+        [--arv PATH] [--out DIR]
+    python -m training.final check --model PATH [--profile NAME]
+        [--dataset PATH] [--arv PATH] [--out DIR]
 """
 
 import argparse
@@ -46,7 +54,7 @@ import statistics
 import subprocess
 import sys
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 import lightgbm
 import numpy as np
@@ -135,6 +143,10 @@ _MODEL_SOURCES = (
     " https://doi.org/10.5066/F7PV6JNV",
 )
 
+CABINET_OFFICE = "cabinet-office"
+NO_ARV = "no-arv"
+DEFAULT_PROFILE = CABINET_OFFICE
+
 _logger = logging.getLogger(__name__)
 
 type _Json = dict[str, Any]
@@ -146,7 +158,101 @@ type _Predictions = tuple[
 
 
 class FinalRunError(Exception):
-    """The final evaluation or build may not run in the present state."""
+    """The evaluation, build, or check may not run in the present state."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Profile:
+    """A kind of distributed model.
+
+    Attributes:
+        name: The name that --profile takes.
+        model_id: The identifier of the models.
+        hurdle: The hurdle values, None until they are chosen.
+        arv_source: The manifest's arv_source.
+        training_conditions: The start of the manifest's
+            training_conditions, before the rows left out and SETTINGS.
+        sources: The manifest's source lines.
+        uniform_arv: Whether the ARV table must give every station 1.0, so
+            that the models never split on log_arv.
+        default_out: The directory written to without --out.
+        previous_rmse: The RMSE of a previous model on all stations and on
+            the held-out ones, shown beside the results, or None.
+    """
+
+    name: str
+    model_id: str
+    hurdle: metrics.HurdleValues | None
+    arv_source: str
+    training_conditions: str
+    sources: tuple[str, ...]
+    uniform_arv: bool
+    default_out: pathlib.Path
+    previous_rmse: Mapping[str, float] | None
+
+
+def _cabinet_office() -> Profile:
+    """Returns the default profile from the module's constants.
+
+    It is built on each call, so that it always holds the constants'
+    present values.
+    """
+    return Profile(
+        name=CABINET_OFFICE,
+        model_id=MODEL_ID,
+        hurdle=HURDLE,
+        arv_source=_ARV_SOURCE,
+        training_conditions=_TRAINING_CONDITIONS,
+        sources=_MODEL_SOURCES,
+        uniform_arv=False,
+        default_out=DEFAULT_OUT,
+        previous_rmse=PREVIOUS_RMSE,
+    )
+
+
+PROFILES: Mapping[str, Profile] = {
+    CABINET_OFFICE: _cabinet_office(),
+    NO_ARV: Profile(
+        name=NO_ARV,
+        model_id="jma-2004-2024-no-arv-1",
+        hurdle=None,
+        arv_source=(
+            "none (every site's ARV was 1.0 in training; the models do not"
+            " use log_arv)"
+        ),
+        training_conditions=(
+            "Quakes with a maximum intensity of 3 or more and a JMA"
+            " magnitude; stations in code_p.dat inside the first-order"
+            " meshes; unfelt stations beyond max(2 x the farthest felt"
+            " distance, 50 km) sampled at 3% with weight 1/0.03"
+        ),
+        sources=(_MODEL_SOURCES[0], _MODEL_SOURCES[2]),
+        uniform_arv=True,
+        default_out=features.REPOSITORY / "training" / "data" / "final-no-arv",
+        previous_rmse=None,
+    ),
+}
+
+
+def arv_splits(booster: lightgbm.Booster) -> int:
+    """Returns how many times the trees of a model split on log_arv.
+
+    Every split node is counted. feature_importance would leave out the
+    splits without a gain.
+
+    Args:
+        booster: A model trained on features.FEATURE_NAMES.
+    """
+    index = features.FEATURE_NAMES.index("log_arv")
+    trees = booster.dump_model()["tree_info"]
+    nodes = [tree["tree_structure"] for tree in trees]
+    count = 0
+    while nodes:
+        node = nodes.pop()
+        if "split_feature" in node:
+            count += node["split_feature"] == index
+            nodes += (node["left_child"], node["right_child"])
+    return count
 
 
 def evaluation_split(
@@ -179,38 +285,45 @@ def evaluate(
     out_directory: pathlib.Path,
     *,
     threads: int = 16,
+    profile: Profile | None = None,
 ) -> None:
     """Trains and predicts the evaluation split once, then measures it.
 
     Writes runs.FILES to out_directory/EVALUATION unless they are there from
-    the same inputs. Then measures each of runs.GROUPS of stations with
-    HURDLE and each of OFFSETS, breaks the displays of all stations without
-    an offset down by the depth, the magnitude, and the epicentral distance,
-    and writes them with PREVIOUS_RMSE to RESULTS_JSON and RESULTS_MARKDOWN
-    in the same directory.
+    the same inputs. Then measures each of runs.GROUPS of stations with the
+    profile's hurdle values and each of OFFSETS, breaks the displays of all
+    stations without an offset down by the depth, the magnitude, and the
+    epicentral distance, and writes them with the model's identifier and
+    the profile's previous_rmse to RESULTS_JSON and RESULTS_MARKDOWN in the
+    same directory.
 
     Args:
         dataset_path: The dataset written by training.dataset.
         arv_path: The ARV table written by training.arv.
         out_directory: The directory to write to.
         threads: The number of threads computing features.
+        profile: The kind of model, None for the default profile.
 
     Raises:
         features.StaleExtensionError: The installed extension is out of
             date.
         FinalRunError: The repository has changes, the evaluation was made
             from other inputs (the files, the version of shindo_est, the
-            commit, SETTINGS, or HURDLE) or lacks some of its files, its
-            results are there without a readable record, or the dataset has
-            no rows of TEST_YEARS to measure. Nothing is written then.
+            commit, SETTINGS, or the hurdle values) or lacks some of its
+            files, its results are there without a readable record, or the
+            dataset has no rows of TEST_YEARS to measure. Also when the
+            profile's hurdle values are not chosen, or it needs a uniform
+            ARV table and arv_path is not one. Nothing is written then.
         ValueError: A file cannot be read as a dataset or an ARV table.
         subprocess.CalledProcessError: git cannot tell the commit of the
             repository.
         OSError: A file cannot be read or written.
     """
+    profile = _resolve(profile)
     features.check_extension()
+    _refuse_the_profile(profile, arv_path)
     directory = out_directory / EVALUATION
-    digests, inputs = _inputs(dataset_path, arv_path, _clean_head())
+    digests, inputs = _inputs(dataset_path, arv_path, _clean_head(), profile)
     evaluated = runs.complete(directory, inputs)
     if evaluated:
         _logger.info("%s: evaluated already", directory)
@@ -237,11 +350,14 @@ def evaluate(
         selection.candidates(data, split.test, eligible),
     )
     record = json.loads((directory / runs.RECORD).read_text(encoding="ascii"))
-    _report(directory, data, table, predicted, record, threads)
+    _report(directory, data, table, predicted, record, threads, profile)
 
 
 def manifest(
-    values: metrics.HurdleValues = HURDLE, model_id: str = MODEL_ID
+    values: metrics.HurdleValues | None = None,
+    model_id: str | None = None,
+    *,
+    profile: Profile | None = None,
 ) -> str:
     """Returns the manifest of the distributed model in its canonical form.
 
@@ -249,8 +365,10 @@ def manifest(
     source lines come last. training_conditions ends with SETTINGS.
 
     Args:
-        values: The hurdle values.
-        model_id: The identifier of the models.
+        values: The hurdle values, None for those of the profile.
+        model_id: The identifier of the models, None for that of the
+            profile.
+        profile: The kind of model, None for the default profile.
 
     Returns:
         The manifest.
@@ -258,13 +376,21 @@ def manifest(
     Raises:
         ValueError: A hurdle value is not finite or is not written in plain
             decimal notation by repr, so its canonical form would differ.
+        FinalRunError: values is None and the profile's hurdle values are
+            not chosen.
     """
+    profile = _resolve(profile)
+    if values is None:
+        values = _chosen(profile)
+    if model_id is None:
+        model_id = profile.model_id
     settings = ", ".join(
         f"{name}={value}"
         for name, value in dataclasses.asdict(SETTINGS).items()
     )
     conditions = (
-        f"{_TRAINING_CONDITIONS}; suspicious unfelt rows of quakes shallower"
+        f"{profile.training_conditions}; suspicious unfelt rows of quakes"
+        f" shallower"
         f" than {selection.DEEP_QUAKE_DEPTH:g} km left out; {settings}"
     )
     lines = [
@@ -275,10 +401,10 @@ def manifest(
         ("hurdle_felt_floor", _plain(values.felt_floor)),
         ("hurdle_unfelt_ceiling", _plain(values.unfelt_ceiling)),
         ("hurdle_logit_per_intensity", _plain(values.logit_per_intensity)),
-        ("arv_source", _ARV_SOURCE),
+        ("arv_source", profile.arv_source),
         ("training_period", _TRAINING_PERIOD),
         ("training_conditions", conditions),
-        *(("source", source) for source in _MODEL_SOURCES),
+        *(("source", source) for source in profile.sources),
     ]
     return "".join(f"{key}={value}\n" for key, value in lines)
 
@@ -307,6 +433,7 @@ def build(
     out_directory: pathlib.Path,
     *,
     threads: int = 16,
+    profile: Profile | None = None,
 ) -> None:
     """Trains the distributed model on build_rows.
 
@@ -321,13 +448,17 @@ def build(
         arv_path: The ARV table given to evaluate.
         out_directory: The directory evaluate wrote to.
         threads: The number of threads computing features.
+        profile: The kind of model, None for the default profile.
 
     Raises:
         features.StaleExtensionError: The installed extension is out of
             date.
         FinalRunError: The repository has changes, or the evaluation is not
             there, has not written its results, or was made from other
-            inputs than the commit. Nothing is written then.
+            inputs than the commit. Also when the profile's hurdle values
+            are not chosen, it needs a uniform ARV table and arv_path is not
+            one, or its models must not split on log_arv and do. Nothing is
+            written then.
         ValueError: A file cannot be read as a dataset or an ARV table, or
             the validation quakes leave the classifier or the regressor
             without training or validation rows.
@@ -337,25 +468,32 @@ def build(
             repository.
         OSError: A file cannot be read or written.
     """
+    profile = _resolve(profile)
     features.check_extension()
-    _, inputs = _inputs(dataset_path, arv_path, _clean_head())
+    _refuse_the_profile(profile, arv_path)
+    _, inputs = _inputs(dataset_path, arv_path, _clean_head(), profile)
     _refuse_another_evaluation(out_directory / EVALUATION, inputs)
     directory = out_directory / MODEL
     if _built(directory, inputs):
+        if profile.uniform_arv:
+            _refuse_arv_splits(profile, _arv_splits(_read_models(directory)))
         _logger.info("%s: built already", directory)
         return
     data = dataset.Dataset.load(dataset_path)
     table = arv.read_table(arv_path)
+    started = time.monotonic()
+    rows = np.flatnonzero(build_rows(data, table))
+    early, rounds, model = _train(data, table, rows, threads)
+    _refuse_arv_splits(profile, _arv_splits(model))
     directory.mkdir(parents=True, exist_ok=True)
     # A check of the models that this replaces does not hold for the new.
     for name in (BUILD_RECORD, CHECK_RECORD):
         (directory / name).unlink(missing_ok=True)
-    started = time.monotonic()
-    rows = np.flatnonzero(build_rows(data, table))
-    early, rounds, model = _train(data, table, rows, threads)
     model.classifier.save_model(directory / "classifier.txt")
     model.regressor.save_model(directory / "regressor.txt")
-    (directory / MANIFEST).write_bytes(manifest().encode("ascii"))
+    (directory / MANIFEST).write_bytes(
+        manifest(profile=profile).encode("ascii")
+    )
     record = {
         "rows": len(rows),
         "early_stopping_rounds": {
@@ -379,9 +517,10 @@ def check(
     out_directory: pathlib.Path,
     *,
     threads: int = 16,
-    values: metrics.HurdleValues = HURDLE,
+    values: metrics.HurdleValues | None = None,
     slabs: shindo_est.SlabGeometry | None = None,
     expected_manifest: str | None = None,
+    profile: Profile | None = None,
 ) -> None:
     """Checks a model file against the LightGBM models that build wrote.
 
@@ -389,8 +528,9 @@ def check(
     LightGBM models on float32 features must give probabilities and
     regression values within TOLERANCE of each other and the same intensity
     class. Then writes CHECK_RECORD to out_directory/MODEL with the number
-    of pairs, the largest differences, the size of the model file, and the
-    median time to predict the stations in operation.
+    of pairs, the largest differences, the size of the model file, the
+    median time to predict the stations in operation, and how many times
+    each model splits on log_arv.
 
     Args:
         model_path: The model file packed from the files build wrote.
@@ -398,12 +538,14 @@ def check(
         arv_path: The ARV table given to build.
         out_directory: The directory build wrote to.
         threads: The number of threads computing features.
-        values: The hurdle values that give the LightGBM displays.
+        values: The hurdle values that give the LightGBM displays, None for
+            those of the profile.
         slabs: The slab geometry of the LightGBM features, None for that of
             the repository. The repository's grids must be the ones build
             read either way.
         expected_manifest: The manifest the model file must hold, None for
-            manifest(values).
+            manifest(values) of the profile.
+        profile: The kind of model, None for the default profile.
 
     Raises:
         ValueError: A candidate's predictions differ; the message names the
@@ -418,22 +560,29 @@ def check(
             date.
         OSError: A file cannot be read or written, as BUILD_RECORD before a
             build.
+        FinalRunError: The profile's hurdle values are not chosen and values
+            is None, it needs a uniform ARV table and arv_path is not one,
+            or its models must not split on log_arv and do.
     """
+    keywords = _keyword(profile)
+    profile = _resolve(profile)
     features.check_extension()
+    _refuse_the_table(profile, arv_path)
+    if values is None:
+        values = _chosen(profile)
     directory = out_directory / MODEL
     _refuse_other_files(directory, dataset_path, arv_path)
     model = shindo_est.Model.open(model_path)
     if expected_manifest is None:
-        expected_manifest = manifest(values)
+        expected_manifest = manifest(values, **keywords)
     if model.manifest != expected_manifest:
         raise ValueError(f"{model_path}: the manifest is not the one built")
-    boosters = hurdle.Hurdle(
-        classifier=lightgbm.Booster(model_file=directory / "classifier.txt"),
-        regressor=lightgbm.Booster(model_file=directory / "regressor.txt"),
-    )
+    boosters = _read_models(directory)
     # The files are the ones built, so an earlier check of them no longer
-    # holds if this comparison fails.
+    # holds if they split on log_arv or this comparison fails.
     (directory / CHECK_RECORD).unlink(missing_ok=True)
+    splits = _arv_splits(boosters)
+    _refuse_arv_splits(profile, splits)
     data = dataset.Dataset.load(dataset_path)
     table = arv.read_table(arv_path)
     eligible = selection.stations_with_arv(data, table)
@@ -459,6 +608,7 @@ def check(
         _stations_in_operation(data, eligible),
         station_arv,
     )
+    record["arv_splits"] = splits
     (directory / CHECK_RECORD).write_text(
         json.dumps(record, indent=2) + "\n", encoding="ascii"
     )
@@ -474,18 +624,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         The exit status: 0 on success, 1 when evaluate, build, or check
         raises one of the errors listed in its Raises section.
     """
-    arguments = _parser().parse_args(argv)
+    arguments = parse_arguments(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     files = (arguments.dataset, arguments.arv, arguments.out)
+    # The default profile is left to the commands, which build it from the
+    # module's constants.
+    options = _keyword(
+        None
+        if arguments.profile == DEFAULT_PROFILE
+        else PROFILES[arguments.profile]
+    )
     try:
         if arguments.command == "evaluate":
-            evaluate(*files)
+            evaluate(*files, **options)
             output = arguments.out / EVALUATION / RESULTS_MARKDOWN
         elif arguments.command == "build":
-            build(*files)
+            build(*files, **options)
             output = arguments.out / MODEL / BUILD_RECORD
         else:
-            check(arguments.model, *files)
+            check(arguments.model, *files, **options)
             output = arguments.out / MODEL / CHECK_RECORD
         text = output.read_text(encoding="ascii")
     except (
@@ -500,6 +657,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     print(text, end="")
     return 0
+
+
+def parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
+    """Parses the command line and fills in the defaults of the profile.
+
+    Args:
+        argv: The arguments after the program name. None reads sys.argv.
+
+    Returns:
+        The arguments. Without --out, out is the profile's default_out;
+        without --arv, arv is arv.UNIFORM_TABLE for a profile that needs a
+        uniform table and arv.DEFAULT_TABLE for the others.
+    """
+    arguments = _parser().parse_args(argv)
+    profile = PROFILES[arguments.profile]
+    if arguments.out is None:
+        arguments.out = profile.default_out
+    if arguments.arv is None:
+        arguments.arv = (
+            arv.UNIFORM_TABLE if profile.uniform_arv else arv.DEFAULT_TABLE
+        )
+    return arguments
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -521,9 +700,10 @@ def _parser() -> argparse.ArgumentParser:
             "--dataset", type=pathlib.Path, default=dataset.DEFAULT_DATASET
         )
         command.add_argument(
-            "--arv", type=pathlib.Path, default=arv.DEFAULT_TABLE
+            "--profile", choices=tuple(PROFILES), default=DEFAULT_PROFILE
         )
-        command.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
+        command.add_argument("--arv", type=pathlib.Path)
+        command.add_argument("--out", type=pathlib.Path)
     return parser
 
 
@@ -536,7 +716,10 @@ def _between(
 
 
 def _inputs(
-    dataset_path: pathlib.Path, arv_path: pathlib.Path, head: str
+    dataset_path: pathlib.Path,
+    arv_path: pathlib.Path,
+    head: str,
+    profile: Profile,
 ) -> tuple[dict[str, str], _Json]:
     """Returns what the evaluation is made from.
 
@@ -544,11 +727,14 @@ def _inputs(
         dataset_path: The dataset given to evaluate.
         arv_path: The ARV table given to evaluate.
         head: The commit of the repository that makes the evaluation.
+        profile: The kind of model, whose hurdle values are chosen.
 
     Returns:
         A tuple (digests, inputs) of the SHA-256 of the dataset and the ARV
         table by name, as runs.load takes them, and every input that the
-        record holds.
+        record holds. The name of the profile is among them unless it is
+        the default one, so that the records of the default model made
+        before the profiles still match.
     """
     digests = {
         "dataset": sources.file_sha256(dataset_path),
@@ -560,8 +746,10 @@ def _inputs(
         "shindo_est": shindo_est.__version__,
         "head": head,
         "settings": SETTINGS.parameters(),
-        "hurdle": dataclasses.asdict(HURDLE),
+        "hurdle": dataclasses.asdict(_chosen(profile)),
     }
+    if profile.name != DEFAULT_PROFILE:
+        inputs["profile"] = profile.name
     return digests, inputs
 
 
@@ -633,6 +821,104 @@ def _clean_head() -> str:
             " record names the code that made it"
         )
     return head
+
+
+class _Keyword(TypedDict, total=False):
+    """The profile keyword of a call, left out for the default profile.
+
+    Attributes:
+        profile: The kind of model passed on to evaluate, build, check, or
+            manifest.
+    """
+
+    profile: Profile
+
+
+def _keyword(profile: Profile | None) -> _Keyword:
+    """Returns the keyword that passes profile on, none for None."""
+    return {} if profile is None else {"profile": profile}
+
+
+def _resolve(profile: Profile | None) -> Profile:
+    """Returns profile, or the default profile for None."""
+    return _cabinet_office() if profile is None else profile
+
+
+def _chosen(profile: Profile) -> metrics.HurdleValues:
+    """Returns the hurdle values of a profile.
+
+    Raises:
+        FinalRunError: They are not chosen yet.
+    """
+    if profile.hurdle is None:
+        raise FinalRunError(
+            f"the hurdle values of {profile.name} are not chosen yet; run"
+            " training.tuning with its ARV table and set them in PROFILES"
+        )
+    return profile.hurdle
+
+
+def _refuse_the_table(profile: Profile, arv_path: pathlib.Path) -> None:
+    """Raises FinalRunError unless the ARV table suits the profile.
+
+    Raises:
+        FinalRunError: The profile needs a uniform ARV table and some
+            station has an ARV other than 1.0.
+        ValueError: The file is not an ARV table.
+        OSError: The file cannot be read.
+    """
+    if not profile.uniform_arv:
+        return
+    if any(value != 1.0 for value in arv.read_table(arv_path).values()):
+        raise FinalRunError(
+            f"{arv_path} is not a uniform ARV table; the {profile.name}"
+            " models are trained with an ARV of 1.0 at every station, as"
+            " python -m training.arv --uniform writes"
+        )
+
+
+def _refuse_the_profile(profile: Profile, arv_path: pathlib.Path) -> None:
+    """Raises FinalRunError unless the profile can evaluate or build.
+
+    Raises:
+        FinalRunError: The hurdle values are not chosen, or the ARV table
+            does not suit the profile.
+        ValueError: The file is not an ARV table.
+        OSError: The file cannot be read.
+    """
+    _chosen(profile)
+    _refuse_the_table(profile, arv_path)
+
+
+def _read_models(directory: pathlib.Path) -> hurdle.Hurdle:
+    """Reads the LightGBM models that build wrote to directory.
+
+    Raises:
+        lightgbm.basic.LightGBMError: A model is not there or cannot be
+            read.
+    """
+    return hurdle.Hurdle(
+        classifier=lightgbm.Booster(model_file=directory / "classifier.txt"),
+        regressor=lightgbm.Booster(model_file=directory / "regressor.txt"),
+    )
+
+
+def _arv_splits(model: hurdle.Hurdle) -> dict[str, int]:
+    """Returns how many times each model splits on log_arv."""
+    return {
+        "classifier": arv_splits(model.classifier),
+        "regressor": arv_splits(model.regressor),
+    }
+
+
+def _refuse_arv_splits(profile: Profile, splits: Mapping[str, int]) -> None:
+    """Raises FinalRunError if models that must not split on log_arv do."""
+    if profile.uniform_arv and any(splits.values()):
+        counts = ", ".join(f"{name} {count}" for name, count in splits.items())
+        raise FinalRunError(
+            f"the {profile.name} models must not split on log_arv, but they"
+            f" do ({counts})"
+        )
 
 
 def _plain(value: float) -> str:
@@ -1050,6 +1336,7 @@ def _report(
     predicted: runs.Predictions,
     record: _Json,
     threads: int,
+    profile: Profile,
 ) -> None:
     """Measures the predictions and writes RESULTS_JSON and RESULTS_MARKDOWN.
 
@@ -1061,24 +1348,28 @@ def _report(
         record: The record that runs.RECORD holds, with the settings, the
             trees, the train rows, and the test rows of the run.
         threads: The number of threads computing the distances.
+        profile: The kind of model, whose hurdle values are chosen.
     """
+    values = _chosen(profile)
     measures: _Json = {}
     for offset in OFFSETS:
         measures[str(offset)] = {}
         for group, chosen in runs.groups(data).items():
             measures[str(offset)][group], _ = runs.measure(
-                data, predicted, chosen, HURDLE, offset=offset
+                data, predicted, chosen, values, offset=offset
             )
     results = {
+        "model_id": profile.model_id,
         "settings": record["settings"],
-        "hurdle": dataclasses.asdict(HURDLE),
+        "hurdle": dataclasses.asdict(values),
         "trees": record["trees"],
         "train_rows": record["train_rows"],
         "test_rows": record["test_rows"],
         "measures": measures,
-        "breakdown": _breakdown(data, table, predicted, threads),
-        "previous_rmse": dict(PREVIOUS_RMSE),
+        "breakdown": _breakdown(data, table, predicted, values, threads),
     }
+    if profile.previous_rmse is not None:
+        results["previous_rmse"] = dict(profile.previous_rmse)
     (directory / RESULTS_JSON).write_text(
         json.dumps(results, indent=2) + "\n", encoding="ascii"
     )
@@ -1091,6 +1382,7 @@ def _breakdown(
     data: dataset.Dataset,
     table: selection.ArvTable,
     predicted: runs.Predictions,
+    values: metrics.HurdleValues,
     threads: int,
 ) -> _Json:
     """Breaks the displays of all stations down by depth, Mj, and distance.
@@ -1099,6 +1391,7 @@ def _breakdown(
         data: The dataset.
         table: The ARV table, for the distances.
         predicted: The predictions of the test rows.
+        values: The hurdle values of the displays.
         threads: The number of threads computing the distances.
 
     Returns:
@@ -1108,7 +1401,7 @@ def _breakdown(
     rows = predicted.test_rows
     quakes = data.row_quake[rows]
     shown = metrics.display(
-        predicted.test_probability, predicted.test_regression, HURDLE
+        predicted.test_probability, predicted.test_regression, values
     )
     keys = {
         "depth": (data.quake_depth[quakes], metrics.DEPTH_EDGES),
@@ -1127,8 +1420,14 @@ def _breakdown(
 
 
 def _markdown(results: _Json) -> str:
-    """Returns the results, PREVIOUS_RMSE among them, as Markdown tables."""
-    lines = ["# Final evaluation on 2020 to 2024", ""]
+    """Returns the results as Markdown tables."""
+    model_id = results["model_id"]
+    lines = [
+        "# Final evaluation on 2020 to 2024",
+        "",
+        f"Model: {model_id}",
+        "",
+    ]
     settings = results["settings"]
     lines += runs.markdown_table(
         ("Setting", "Value"),
@@ -1152,10 +1451,11 @@ def _markdown(results: _Json) -> str:
             body.append((offset, group, *cells))
     header = ("Offset", "Stations", *(key for _, key in _COLUMNS))
     lines += runs.markdown_table(header, body)
-    lines += ["## Previous model", ""]
-    lines += runs.markdown_table(
-        ("Stations", "felt_rmse"), list(results["previous_rmse"].items())
-    )
+    if "previous_rmse" in results:
+        lines += ["## Previous model", ""]
+        lines += runs.markdown_table(
+            ("Stations", "felt_rmse"), list(results["previous_rmse"].items())
+        )
     for name, parts in results["breakdown"].items():
         lines += [f"## Breakdown by {name}", ""]
         lines += runs.markdown_table(

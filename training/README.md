@@ -263,6 +263,51 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    training/.venv/bin/python -m training.final check --model training/data/final/model/model.bin --dataset training/data/dataset.npz --arv training/data/arv.csv --out training/data/final
    ```
 
+## Training a model without ARV
+
+A model that does not use ARV is trained the same way, with a table that
+assigns an ARV of 1.0 to every station in place of `arv.csv`. Since the
+feature `log_arv` is therefore zero for every row, neither model splits on
+it, and the model file keeps the same 14 features. The table is written from
+`code_p.zip` alone, without the Cabinet Office's data, and has a row for
+each station inside the first-order meshes (about 1 s):
+
+```sh
+training/.venv/bin/python -m training.arv --uniform
+```
+
+It writes `training/data/arv-uniform.csv`. Then:
+
+1. Run steps 4 and 5 for `guard-weighted` alone, with that table and in a
+   separate output directory:
+
+   ```sh
+   training/.venv/bin/python -m training.tuning run --dataset training/data/dataset.npz --arv training/data/arv-uniform.csv --out training/data/tuning-no-arv --variant guard-weighted
+   training/.venv/bin/python -m training.tuning report --dataset training/data/dataset.npz --arv training/data/arv-uniform.csv --out training/data/tuning-no-arv
+   ```
+
+2. Store the threshold and the logit slope that `report` selects for
+   `guard-weighted` in the `hurdle` field of `PROFILES[NO_ARV]` in
+   `training/final.py`, and commit the change. Until this is done, `final`
+   refuses to run the profile.
+
+3. Run steps 6 to 9 with `--profile no-arv`. The profile reads
+   `training/data/arv-uniform.csv` and writes to `training/data/final-no-arv/`
+   unless overridden by `--arv` or `--out`, and `pack` takes the files from
+   `training/data/final-no-arv/model/`:
+
+   ```sh
+   training/.venv/bin/python -m training.final evaluate --profile no-arv --dataset training/data/dataset.npz
+   training/.venv/bin/python -m training.final build --profile no-arv --dataset training/data/dataset.npz
+   cargo run --release -p shindo-est-cli -- pack training/data/final-no-arv/model/manifest.txt training/data/final-no-arv/model/classifier.txt training/data/final-no-arv/model/regressor.txt data/slab2/kur.csv data/slab2/izu.csv training/data/final-no-arv/model/model.bin
+   training/.venv/bin/python -m training.final check --profile no-arv --model training/data/final-no-arv/model/model.bin --dataset training/data/dataset.npz
+   ```
+
+The profile refuses an ARV table with any value other than 1.0. `build`
+and `check` also refuse models that split on `log_arv`, and `check`
+records the number of splits on `log_arv` for each model in `check.json`.
+The manifest's `arv_source` starts with `none`.
+
 ## Replaying a quake
 
 `training.replay` writes a quake file for the web page (`web/`), which

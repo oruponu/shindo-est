@@ -937,6 +937,105 @@ class CheckTest(_Directory):
         built.assert_called_once_with(evaluate.PREVIOUS)
         self.assertTrue((self.model / "check.json").exists())
 
+    def test_check_records_the_log_arv_splits(self):
+        self._check()
+
+        record = json.loads((self.model / "check.json").read_text())
+        self.assertEqual(
+            record["arv_splits"], {"classifier": 0, "regressor": 1}
+        )
+
+    def test_no_arv_check_refuses_models_that_split_on_log_arv(self):
+        self.arv_path = self.directory / "arv-uniform.csv"
+        arv.write_table(self.arv_path, dict.fromkeys(self.table, 1.0))
+        self._record_build()
+        # A record of an earlier check that passed no longer holds.
+        (self.model / "check.json").write_text("{}")
+
+        with self.assertRaisesRegex(final.FinalRunError, "log_arv"):
+            final.check(
+                self.model / "model.bin",
+                self.dataset_path,
+                self.arv_path,
+                self.out,
+                threads=2,
+                values=evaluate.PREVIOUS,
+                slabs=_fixture_slabs(),
+                expected_manifest=(
+                    features.FIXTURES / "manifest.txt"
+                ).read_text(),
+                profile=_NO_ARV_CHOSEN,
+            )
+
+        self.assertFalse((self.model / "check.json").exists())
+
+    def test_no_arv_check_expects_the_manifest_of_the_profile(self):
+        self.arv_path = self.directory / "arv-uniform.csv"
+        arv.write_table(self.arv_path, dict.fromkeys(self.table, 1.0))
+        self._record_build()
+        fixture = (features.FIXTURES / "manifest.txt").read_text()
+
+        with (
+            mock.patch.object(final, "manifest", return_value=fixture) as built,
+            mock.patch.object(final, "arv_splits", return_value=0),
+        ):
+            final.check(
+                self.model / "model.bin",
+                self.dataset_path,
+                self.arv_path,
+                self.out,
+                threads=2,
+                values=evaluate.PREVIOUS,
+                slabs=_fixture_slabs(),
+                profile=_NO_ARV_CHOSEN,
+            )
+
+        built.assert_called_once_with(
+            evaluate.PREVIOUS, profile=_NO_ARV_CHOSEN
+        )
+
+    def test_no_arv_check_uses_the_hurdle_values_of_the_profile(self):
+        self.arv_path = self.directory / "arv-uniform.csv"
+        arv.write_table(self.arv_path, dict.fromkeys(self.table, 1.0))
+        self._record_build()
+
+        with (
+            mock.patch.object(final, "manifest", return_value="") as built,
+            self.assertRaisesRegex(ValueError, "manifest"),
+        ):
+            final.check(
+                self.model / "model.bin",
+                self.dataset_path,
+                self.arv_path,
+                self.out,
+                threads=2,
+                slabs=_fixture_slabs(),
+                profile=_NO_ARV_CHOSEN,
+            )
+
+        built.assert_called_once_with(
+            _NO_ARV_CHOSEN.hurdle, profile=_NO_ARV_CHOSEN
+        )
+
+    def test_no_arv_check_refuses_a_table_that_is_not_uniform(self):
+        # The table is not the one to check with, so an earlier record of
+        # the files still holds.
+        (self.model / "check.json").write_text("{}")
+
+        with self.assertRaisesRegex(
+            final.FinalRunError, "not a uniform ARV table"
+        ):
+            final.check(
+                self.model / "model.bin",
+                self.dataset_path,
+                self.arv_path,
+                self.out,
+                threads=2,
+                profile=_NO_ARV_CHOSEN,
+            )
+
+        self.assertEqual((self.model / "check.json").read_text(), "{}")
+
 
 class MainTest(_Directory):
 
@@ -1007,6 +1106,254 @@ class MainTest(_Directory):
                 status = final.main(["evaluate", *self._arguments()])
 
         self.assertEqual(status, 1)
+
+    def test_main_passes_the_profile(self):
+        self.evaluation.mkdir(parents=True)
+        (self.evaluation / "results.md").write_text("# no-arv\n")
+        output = io.StringIO()
+
+        with (
+            mock.patch.object(final, "evaluate") as run,
+            contextlib.redirect_stdout(output),
+        ):
+            status = final.main(
+                ["evaluate", "--profile=no-arv", *self._arguments()]
+            )
+
+        self.assertEqual(status, 0)
+        run.assert_called_once_with(
+            self.dataset_path,
+            self.arv_path,
+            self.out,
+            profile=final.PROFILES[final.NO_ARV],
+        )
+
+    def test_profile_defaults(self):
+        data = features.REPOSITORY / "training" / "data"
+        for options, out, table in (
+            ([], data / "final", data / "arv.csv"),
+            (["--profile=cabinet-office"], data / "final", data / "arv.csv"),
+            (
+                ["--profile=no-arv"],
+                data / "final-no-arv",
+                data / "arv-uniform.csv",
+            ),
+        ):
+            with self.subTest(options=options):
+                arguments = final.parse_arguments(["build", *options])
+
+                self.assertEqual((arguments.out, arguments.arv), (out, table))
+
+        arguments = final.parse_arguments(
+            ["build", "--profile=no-arv", *self._arguments()]
+        )
+        self.assertEqual(
+            (arguments.out, arguments.arv), (self.out, self.arv_path)
+        )
+
+
+# The no-ARV profile with hurdle values other than those of the default
+# profile, so that using the default values shows.
+_NO_ARV_CHOSEN = dataclasses.replace(
+    final.PROFILES[final.NO_ARV],
+    hurdle=evaluate.HurdleValues(0.4, 0.5, 0.49, 2.0),
+)
+_NO_ARV_UNCHOSEN = dataclasses.replace(
+    final.PROFILES[final.NO_ARV], hurdle=None
+)
+
+
+class ProfileTest(unittest.TestCase):
+
+    def test_the_default_profile_is_the_present_model(self):
+        profile = final.PROFILES[final.DEFAULT_PROFILE]
+
+        self.assertEqual(final.DEFAULT_PROFILE, final.CABINET_OFFICE)
+        self.assertEqual(profile.model_id, final.MODEL_ID)
+        self.assertEqual(profile.hurdle, final.HURDLE)
+        self.assertEqual(profile.default_out, final.DEFAULT_OUT)
+        self.assertEqual(profile.previous_rmse, final.PREVIOUS_RMSE)
+        self.assertFalse(profile.uniform_arv)
+
+    def test_the_no_arv_profile(self):
+        profile = final.PROFILES[final.NO_ARV]
+
+        self.assertEqual(profile.name, "no-arv")
+        self.assertEqual(profile.model_id, "jma-2004-2024-no-arv-1")
+        self.assertTrue(profile.uniform_arv)
+        self.assertEqual(profile.default_out.name, "final-no-arv")
+        self.assertIsNone(profile.previous_rmse)
+        self.assertTrue(profile.arv_source.startswith("none ("))
+        self.assertNotIn("Cabinet Office", " ".join(profile.sources))
+        self.assertNotIn("Cabinet Office", profile.training_conditions)
+
+    def test_no_arv_manifest(self):
+        text = final.manifest(profile=_NO_ARV_CHOSEN)
+
+        lines = text.splitlines()
+        self.assertEqual(lines[0], "model_id=jma-2004-2024-no-arv-1")
+        self.assertEqual(
+            lines[3:7],
+            [
+                "hurdle_felt_probability=0.4",
+                "hurdle_felt_floor=0.5",
+                "hurdle_unfelt_ceiling=0.49",
+                "hurdle_logit_per_intensity=2.0",
+            ],
+        )
+        self.assertIn(
+            "arv_source=none (every site's ARV was 1.0 in training; the"
+            " models do not use log_arv)\n",
+            text,
+        )
+        self.assertIn(
+            "training_conditions=Quakes with a maximum intensity of 3 or more"
+            " and a JMA magnitude; stations in code_p.dat inside the"
+            " first-order meshes; unfelt stations beyond",
+            text,
+        )
+        self.assertNotIn("Cabinet Office", text)
+        self.assertEqual(
+            [line for line in lines if line.startswith("source=")],
+            [
+                "source=Source: Japan Meteorological Agency website"
+                " (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e"
+                ".html), edited",
+                "source=Slab2: Hayes, G., 2018, U.S. Geological Survey data"
+                " release, https://doi.org/10.5066/F7PV6JNV",
+            ],
+        )
+
+    def test_no_arv_manifest_needs_chosen_hurdle_values(self):
+        with self.assertRaisesRegex(final.FinalRunError, "not chosen yet"):
+            final.manifest(profile=_NO_ARV_UNCHOSEN)
+
+
+class NoArvTest(_Directory):
+    """Tests of the no-ARV profile on the dataset with an ARV of 1.0."""
+
+    def setUp(self):
+        super().setUp()
+        self.uniform_path = self.directory / "arv-uniform.csv"
+        arv.write_table(self.uniform_path, dict.fromkeys(self.table, 1.0))
+
+    def _run(self, command, arv_path=None, profile=_NO_ARV_CHOSEN):
+        command(
+            self.dataset_path,
+            self.uniform_path if arv_path is None else arv_path,
+            self.out,
+            threads=2,
+            profile=profile,
+        )
+
+    def test_no_arv_refuses_a_table_that_is_not_uniform(self):
+        for command in (final.evaluate, final.build):
+            with self.subTest(command=command.__name__):
+                with self.assertRaisesRegex(
+                    final.FinalRunError, "not a uniform ARV table"
+                ):
+                    self._run(command, self.arv_path)
+
+                self.assertFalse(self.out.exists())
+
+    def test_no_arv_refuses_unchosen_hurdle_values(self):
+        for command in (final.evaluate, final.build):
+            with self.subTest(command=command.__name__):
+                with self.assertRaisesRegex(
+                    final.FinalRunError, "not chosen yet"
+                ):
+                    self._run(command, profile=_NO_ARV_UNCHOSEN)
+
+                self.assertFalse(self.out.exists())
+
+    def test_no_arv_models_never_split_on_log_arv(self):
+        self._run(final.evaluate)
+        self._run(final.build)
+
+        model = self.out / "model"
+        for name in ("classifier.txt", "regressor.txt"):
+            booster = lightgbm.Booster(model_file=model / name)
+            self.assertEqual(final.arv_splits(booster), 0)
+        self.assertEqual(
+            (model / "manifest.txt").read_text(),
+            final.manifest(profile=_NO_ARV_CHOSEN),
+        )
+
+    def test_no_arv_build_keeps_the_records_when_refused(self):
+        self._run(final.evaluate)
+        model = self.out / "model"
+        model.mkdir()
+        for name in ("build.json", "check.json"):
+            (model / name).write_text(f'{{"{name}": true}}\n')
+
+        with (
+            mock.patch.object(final, "arv_splits", return_value=1),
+            self.assertRaisesRegex(final.FinalRunError, "log_arv"),
+        ):
+            self._run(final.build)
+
+        for name in ("build.json", "check.json"):
+            self.assertEqual(
+                (model / name).read_text(), f'{{"{name}": true}}\n'
+            )
+
+    def test_no_arv_build_refuses_built_models_that_split_on_log_arv(self):
+        self._run(final.evaluate)
+        self._run(final.build)
+
+        with (
+            mock.patch.object(final, "_train") as train,
+            mock.patch.object(final, "arv_splits", return_value=1),
+            self.assertRaisesRegex(final.FinalRunError, "log_arv"),
+        ):
+            self._run(final.build)
+
+        train.assert_not_called()
+
+    def test_no_arv_build_refuses_models_that_split_on_log_arv(self):
+        self._run(final.evaluate)
+
+        with (
+            mock.patch.object(final, "arv_splits", return_value=1),
+            self.assertRaisesRegex(final.FinalRunError, "log_arv"),
+        ):
+            self._run(final.build)
+
+        self.assertFalse((self.out / "model").exists())
+
+    def test_default_profile_records_no_profile_key(self):
+        self._evaluate()
+
+        record = json.loads((self.evaluation / "training.json").read_text())
+        self.assertNotIn("profile", record["inputs"])
+
+    def test_no_arv_records_its_profile(self):
+        self._run(final.evaluate)
+
+        record = json.loads((self.evaluation / "training.json").read_text())
+        self.assertEqual(record["inputs"]["profile"], "no-arv")
+        self.assertEqual(
+            record["inputs"]["hurdle"],
+            dataclasses.asdict(_NO_ARV_CHOSEN.hurdle),
+        )
+
+    def test_results_name_the_model(self):
+        self._evaluate()
+
+        self.assertEqual(self._results()["model_id"], final.MODEL_ID)
+        markdown = (self.evaluation / "results.md").read_text()
+        self.assertIn(final.MODEL_ID, markdown)
+        self.assertIn("## Previous model", markdown)
+
+    def test_no_arv_results_leave_out_the_previous_model(self):
+        self._run(final.evaluate)
+
+        results = self._results()
+        self.assertEqual(results["model_id"], "jma-2004-2024-no-arv-1")
+        self.assertNotIn("previous_rmse", results)
+        markdown = (self.evaluation / "results.md").read_text()
+        self.assertIn("jma-2004-2024-no-arv-1", markdown)
+        self.assertNotIn("## Previous model", markdown)
 
 
 if __name__ == "__main__":
