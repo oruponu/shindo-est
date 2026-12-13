@@ -14,7 +14,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "wasm": "node scripts/build-wasm.js"
+    "wasm": "node scripts/build-wasm.js",
+    "fetch-release": "node scripts/fetch-release.js"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
