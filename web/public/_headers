@@ -1,0 +1,5 @@
+/data/*
+  Cache-Control: public, max-age=3600
+
+/data/model.bin
+  Content-Type: application/octet-stream

@@ -7,8 +7,8 @@ import {defineConfig} from 'vitest/config';
 export default defineConfig({
   base: './',
   build: {
-    // MapLibre GL alone is about 1 MB, and the page is served from the local
-    // computer, where splitting it gains little.
+    // MapLibre GL alone is about 1 MB, and the map cannot draw without it, so
+    // splitting it gains little.
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
       output: {
