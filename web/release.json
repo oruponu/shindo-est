@@ -1,5 +1,11 @@
 {
   "repository": "oruponu/shindo-est",
   "tag": "model/jma-2004-2024-no-arv-1",
-  "files": {}
+  "files": {
+    "index.json": "5acb9811af6bc6e5a4c7feeeb7265472091b9b2b62e03bd4111178bcf0b4231c",
+    "model.bin": "4c6dd4b01ca571b62485262e48d753f3b1fe180829fe5c0c85f90cd7e432c48c",
+    "code_p.dat": "011cd3c1bb5e04754efd0f068dbcb0f58f98caca4dfab3f4ac2b6c0142be7e72",
+    "20260728162715.json": "dc7581b8f22bf15071e8878ca877c52374e4e8001dc8c6af1b1292ebacb0c449",
+    "20260420165258.json": "9194cf2e5cc347219128e871c4397ca8c010e3d5b2a924e69357ef069b3515ec"
+  }
 }
