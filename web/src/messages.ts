@@ -32,6 +32,14 @@ export interface Messages {
   quakeNext: string;
   customSource: string;
   editSource: string;
+  /** The label before the depth of the chosen quake. */
+  quakeDepth: string;
+  /** The label before the highest observed class of the chosen quake. */
+  quakeObservedMax: string;
+  /** Shown in place of the highest class of a quake without observations. */
+  quakeNoRecord: string;
+  /** The notice for a quake within the period the model was trained on. */
+  trainingNotice: string;
 
   // The maps.
   mapsLabel: string;
@@ -64,6 +72,29 @@ export interface Messages {
 
   // The results.
   loading: string;
+  /** The line shown when the data could not be loaded, given the reason. */
+  loadFailed: (reason: string) => string;
+  /** The line shown when the page is served without data. */
+  noData: string;
+  /** The label of the table that compares the predictions with the record. */
+  summaryComparisonLabel: string;
+  /** The label of the table that counts the predicted stations. */
+  summaryCountLabel: string;
+  /** The heading of the compared stations, given their count. */
+  summaryCompared: (count: string) => string;
+  summarySameClass: string;
+  summaryWithinOne: string;
+  /** The heading of the highest class, given the highest observed one. */
+  summaryMaxObserved: (label: string) => string;
+  summaryMax: string;
+  /** The heading of the predicted stations, given their count. */
+  summaryPredicted: (count: string) => string;
+  summaryFelt: string;
+  summaryStrong: string;
+  /** A number of stations, given the count. */
+  summaryStations: (count: string) => string;
+  /** The note that the model takes an ARV of 1.0 at every station. */
+  arvFixedModel: string;
   detailsMore: string;
   methodsOpen: string;
 
@@ -79,6 +110,11 @@ export interface Messages {
   sourcesQuakesTerm: string;
   sourcesQuakesBefore: string;
   sourcesQuakesLink: string;
+  sourcesQuakesBetween: string;
+  /** The link to JMA's page of the station list. */
+  sourcesStationsLink: string;
+  /** The URL of that page in this language. */
+  sourcesStationsHref: string;
   sourcesQuakesAfter: string;
   sourcesBaseMapTerm: string;
   sourcesBaseMapBefore: string;
@@ -101,6 +137,13 @@ export interface Messages {
   close: string;
   chooserTitle: string;
   chooserFilter: string;
+  /** The number of quakes that match the search, given the count. */
+  chooserFound: (count: string) => string;
+  /** The title of the group of quakes after the training period. */
+  chooserAfter: string;
+  /** The title of the group of quakes during the training period. */
+  chooserDuring: string;
+  chooserNone: string;
   methodsTitle: string;
   settingsTitle: string;
 }

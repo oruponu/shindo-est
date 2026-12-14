@@ -23,6 +23,11 @@ export const ja: Messages = {
   quakeNext: '次の地震',
   customSource: '震源を指定',
   editSource: '震源とマグニチュードを変更',
+  quakeDepth: '深さ',
+  quakeObservedMax: '最大震度',
+  quakeNoRecord: '記録なし',
+  trainingNotice:
+    '公開モデルの学習期間中に発生した地震です。未知の地震に対する精度の評価には使用できません。',
 
   mapsLabel: '震度分布',
   mapTabsLabel: '表示する地図',
@@ -47,6 +52,21 @@ export const ja: Messages = {
   viewAll: '全体',
 
   loading: 'モデルと観測データを読み込んでいます…',
+  loadFailed: reason => `データを読み込めませんでした（${reason}）。`,
+  noData: '公開データがありません。',
+  summaryComparisonLabel: '予測と観測の震度階級の比較',
+  summaryCountLabel: '条件を指定した予測',
+  // \u3000 is an ideographic space between the heading and its count.
+  summaryCompared: count => `比較した観測点\u3000${count}地点`,
+  summarySameClass: '同じ階級',
+  summaryWithinOne: '差が1階級以内',
+  summaryMaxObserved: label => `最大震度（観測${label}）`,
+  summaryMax: '最大震度',
+  summaryPredicted: count => `予測した地点\u3000${count}地点`,
+  summaryFelt: '震度1以上',
+  summaryStrong: '震度5強以上',
+  summaryStations: count => `${count}地点`,
+  arvFixedModel: '学習モデルは全地点で地盤増幅度（ARV）を1.0に固定しています。',
   detailsMore: '詳しく見る',
   methodsOpen: '計算方法',
 
@@ -61,6 +81,10 @@ export const ja: Messages = {
   sourcesQuakesTerm: '震源・震度・観測点',
   sourcesQuakesBefore: '気象庁の',
   sourcesQuakesLink: '震度データベース',
+  sourcesQuakesBetween: 'と',
+  sourcesStationsLink: '震度観測点の一覧',
+  sourcesStationsHref:
+    'https://www.data.jma.go.jp/eqev/data/bulletin/shindo.html',
   sourcesQuakesAfter: 'のデータを加工して使用しています。',
   sourcesBaseMapTerm: '地図',
   sourcesBaseMapBefore: '気象庁の',
@@ -80,6 +104,10 @@ export const ja: Messages = {
   close: '閉じる',
   chooserTitle: '地震を選択',
   chooserFilter: '震央地名や発生年で検索',
+  chooserFound: count => `${count}件`,
+  chooserAfter: '公開モデルの学習期間後（2025年以降）',
+  chooserDuring: '公開モデルの学習期間中（2004〜2024年）',
+  chooserNone: '該当する地震はありません。震央地名や発生年を変更してください。',
   methodsTitle: '計算方法と比較の条件',
   settingsTitle: 'データと設定',
 };
