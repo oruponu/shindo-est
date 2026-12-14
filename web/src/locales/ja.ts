@@ -11,5 +11,74 @@ import {Messages} from '../messages';
 /** The Japanese messages of the page. */
 export const ja: Messages = {
   pageTitle: '震度の予測と観測',
+  documentTitle: '震度の予測と観測 | shindo-est',
   classLabels: ['無感', '1', '2', '3', '4', '5弱', '5強', '6弱', '6強', '7'],
+
+  languageSwitch: 'English',
+  settingsOpen: 'データと設定',
+
+  quakeNavLabel: '地震を選択',
+  quakePrevious: '前の地震',
+  quakeChoose: '地震を選択',
+  quakeNext: '次の地震',
+  customSource: '震源を指定',
+  editSource: '震源とマグニチュードを変更',
+
+  mapsLabel: '震度分布',
+  mapTabsLabel: '表示する地図',
+  methodModel: '学習モデル',
+  methodEquation: '距離減衰式',
+  methodObserved: '観測',
+  plotsLabel: '観測点ごとの震度階級を色で示した地図',
+  mapModelLabel: '学習モデルの地図。地図はすべて連動します。',
+  mapEquationLabel: '距離減衰式の地図。地図はすべて連動します。',
+  mapObservedLabel: '観測の地図。地図はすべて連動します。',
+  zoomIn: '拡大',
+  zoomOut: '縮小',
+  resetView: '初期の範囲に戻す',
+
+  showEquation: '距離減衰式を表示',
+  legendLabel: '震度の凡例',
+  legendTitle: '震度',
+  epicenter: '震央',
+  extentLabel: '表示範囲',
+  viewNear: '震央付近',
+  viewAll: '全体',
+
+  loading: 'モデルと観測データを読み込んでいます…',
+  detailsMore: '詳しく見る',
+  methodsOpen: '計算方法',
+
+  disclaimer:
+    'このモデルは手法の検証用で、防災情報としての利用は想定していません（出力は過去の観測に基づく推定で、気象庁の情報ではありません）。\n地震動の予報業務には気象業務法第17条による気象庁長官の許可が必要なため、出力を予報として第三者へ提供することはできません。',
+  disclaimerShort:
+    '手法の検証用のデモで、気象庁の情報ではありません。防災情報としての利用は想定していません。',
+  attributionShort:
+    '震源・震度・観測点・地図は気象庁のデータを加工して表示しています。',
+  sourcesLink: '出典とライセンス',
+  sourcesTitle: '出典とライセンス',
+  sourcesQuakesTerm: '震源・震度・観測点',
+  sourcesQuakesBefore: '気象庁の',
+  sourcesQuakesLink: '震度データベース',
+  sourcesQuakesAfter: 'のデータを加工して使用しています。',
+  sourcesBaseMapTerm: '地図',
+  sourcesBaseMapBefore: '気象庁の',
+  sourcesBaseMapLink: '予報区等GISデータ',
+  sourcesBaseMapData:
+    '（地震情報／細分区域2024年5月20日版、地震情報／都道府県等2019年1月25日版）を、',
+  sourcesLicenseLink: '公共データ利用規約（第1.0版）',
+  sourcesBaseMapEdited:
+    'に従って使用しています。地図はshindo-estが単純化・加工したもので、気象庁が作成したものではありません。気象庁は、このデータについて次のように記載しています。',
+  // \u3000 is the ideographic space of JMA's text.
+  sourcesApproval:
+    '「この地図の作成に当たっては、国土地理院長の承認を得て、同院発行の数値地図25000（空間データ基盤）、数値地図（国土基本情報）、電子国土基本図（地図情報）を使用した。（承認番号\u3000平30情使 第401号・令２情使 第125号・令３情使 第90号・令３情使 第123号・令３情使 第648号・令４情使 第437号・令５情使 第71号・令６情使 第382号・令７情使 第395号）」',
+  sourcesModelTerm: 'モデルとソフトウェア',
+  sourcesModelCard: 'モデルの説明',
+  sourcesNotices: 'サードパーティーライセンス',
+
+  close: '閉じる',
+  chooserTitle: '地震を選択',
+  chooserFilter: '震央地名や発生年で検索',
+  methodsTitle: '計算方法と比較の条件',
+  settingsTitle: 'データと設定',
 };
