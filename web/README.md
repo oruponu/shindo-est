@@ -100,6 +100,15 @@ different data, publish a release containing the files and an `index.json`,
 and change the tag and the SHA-256 hashes in `release.json` to those of that
 release.
 
+A quake file gives the epicenter name in Japanese in `epicenter_name` and may
+give it in English in `epicenter_name_en`. The English names in the release
+come from the
+[epicenter dictionary](https://www.data.jma.go.jp/multi/data/dictionary/epi.json)
+used by the JMA
+[multilingual earthquake information](https://www.data.jma.go.jp/multi/quake/index.html?lang=en)
+page, with consecutive spaces collapsed and leading and trailing spaces
+removed.
+
 ## Base map data
 
 The map is drawn from four files in `public/map/`, which `npm run map` writes
