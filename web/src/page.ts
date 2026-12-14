@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * @fileoverview What the page shows: the chosen quake, the mode, the map shown
- * on a phone, the chosen station, the language, and whether the equation is
- * shown. Each change redraws the page from this state once the maps have
- * loaded.
+ * @fileoverview The state the page is drawn from. Each change redraws the page
+ * from this state once the maps have loaded.
  */
 
 import {
@@ -20,7 +18,7 @@ import {Language} from './i18n';
 import {STATUS_OK} from './intensity';
 import {Messages} from './messages';
 import {Method, Mode, Panels, panelsFor} from './panels';
-import {Quake} from './quake';
+import {Hypocenter, Quake} from './quake';
 import {SiteSet} from './sites';
 
 /** The quake the page opens on when the data has it. */
@@ -38,8 +36,13 @@ export function initialQuake(quakes: readonly Quake[]): Quake {
 
 /** The state that the page is drawn from. */
 export interface PageView {
+  /**
+   * The past quake chosen last, which a scenario keeps for the step buttons.
+   */
   quake: Quake;
   mode: Mode;
+  /** The hypocenter predicted for: the quake's own, or a scenario's. */
+  hypocenter: Hypocenter;
   /** The map a phone shows, one at a time. */
   shownMap: Method;
   /** The number of the chosen station, or null. */
@@ -72,6 +75,7 @@ export class PageState {
     this.view = {
       quake,
       mode: 'past',
+      hypocenter: quake.hypocenter,
       shownMap: 'model',
       station: null,
       language,
@@ -86,7 +90,19 @@ export class PageState {
 
   /** Chooses a past quake as recorded, without a chosen station. */
   select(quake: Quake): Promise<void> {
-    this.view = {...this.view, quake, mode: 'past', station: null};
+    this.view = {
+      ...this.view,
+      quake,
+      mode: 'past',
+      hypocenter: quake.hypocenter,
+      station: null,
+    };
+    return this.render();
+  }
+
+  /** Predicts a hypocenter entered by hand, without a chosen station. */
+  enterScenario(hypocenter: Hypocenter): Promise<void> {
+    this.view = {...this.view, mode: 'scenario', hypocenter, station: null};
     return this.render();
   }
 
@@ -132,7 +148,7 @@ export class PageState {
   }
 }
 
-/** The classes of both methods at the operating stations of a quake. */
+/** The classes of both methods at the stations predicted for. */
 export interface Prediction {
   sites: SiteSet;
   model: MethodClasses;
@@ -143,7 +159,8 @@ export interface Prediction {
 /** What the page shows below and on the maps for a state. */
 export interface Results {
   panels: Panels;
-  comparison: Comparison;
+  /** The comparison with the record, or null unless the mode compares. */
+  comparison: Comparison | null;
   counts: Record<'model' | 'equation', ScenarioCount | null>;
   /**
    * The stations the equation is scored or counted on, and how many of them
@@ -161,17 +178,20 @@ export function pageResults(
   view: Readonly<PageView>,
   prediction: Prediction,
 ): Results {
-  const {quake} = view;
   const equation =
     prediction.equation === null ? null : toMethodClasses(prediction.equation);
+  const panels = panelsFor(view.mode, view.hypocenter.depth, view.showEquation);
   return {
-    panels: panelsFor(view.mode, quake.hypocenter.depth, view.showEquation),
-    comparison: compareMethods(
-      quake,
-      prediction.sites,
-      prediction.model,
-      equation,
-    ),
+    panels,
+    comparison:
+      panels.scoring === 'comparison'
+        ? compareMethods(
+            view.quake,
+            prediction.sites,
+            prediction.model,
+            equation,
+          )
+        : null,
     counts: {
       model: scenarioCount(prediction.model),
       equation: equation === null ? null : scenarioCount(equation),

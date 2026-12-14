@@ -25,7 +25,7 @@ export interface Quake {
   originTime: string;
   /** The name of the epicenter region. */
   epicenterName: string;
-  /** The hypocenter as the file gives it, which edits are compared with. */
+  /** The hypocenter as the file gives it. */
   hypocenter: Hypocenter;
   /** The source of the data, to show on the page. */
   source: string;
@@ -93,22 +93,6 @@ export function parseQuake(text: string): Quake {
     unmatchedStations: count(file.unmatched_stations, 'unmatched_stations'),
     unknownClasses: count(file.unknown_classes, 'unknown_classes'),
   };
-}
-
-/**
- * Tells whether a hypocenter differs from that of a quake, so that the page
- * stops comparing with the observation.
- * @param quake The quake whose hypocenter is the original.
- * @param input The hypocenter on the page.
- */
-export function isEdited(quake: Quake, input: Hypocenter): boolean {
-  const original = quake.hypocenter;
-  return (
-    input.latitude !== original.latitude ||
-    input.longitude !== original.longitude ||
-    input.depth !== original.depth ||
-    input.magnitude !== original.magnitude
-  );
 }
 
 /** Returns a value that must be a JSON object. */

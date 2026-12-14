@@ -15,7 +15,7 @@ import {
   initialQuake,
   pageResults,
 } from './page';
-import {Quake} from './quake';
+import {Hypocenter, Quake} from './quake';
 
 /** Returns a quake with an ID, a depth, and observed classes. */
 function quake(
@@ -145,6 +145,7 @@ describe('PageState', () => {
     expect(drawn.at(-1)).toEqual({
       quake: quake('b'),
       mode: 'past',
+      hypocenter: quake('b').hypocenter,
       shownMap: 'model',
       station: null,
       language: 'ja',
@@ -212,12 +213,13 @@ describe('pageResults', () => {
   it('leaves out the equation for a quake deeper than 150 km', async () => {
     const drawn: PageView[] = [];
     const state = recordingState(quake('a'), drawn);
-    await state.select(quake('deep', 363, {'7654301': 1}));
+    await state.select(quake('deep', /* depth= */ 363, {'7654301': 1}));
     const results = pageResults(drawn[0], prediction([1, 0, 0], null));
     expect(results.panels.maps).toEqual(['model', 'observed']);
     expect(results.panels.equationToggle).toBe('disabled');
     expect(equationNote(results.panels, ja)).toBe(ja.equationSkippedDeep);
-    expect(results.comparison.equation).toBeNull();
+    expect(results.comparison).not.toBeNull();
+    expect(results.comparison?.equation).toBeNull();
     expect(results.counts.equation).toBeNull();
     expect(results.equationRange).toBeNull();
   });
@@ -249,10 +251,10 @@ describe('pageResults', () => {
     expect(hidden.panels.rows).toEqual(['model']);
     expect(hidden.panels.equationToggle).toBe('off');
     expect(shown.panels.rows).toEqual(['model', 'equation']);
-    expect(hidden.comparison.compared).toBe(2);
-    expect(shown.comparison.compared).toBe(2);
-    expect(hidden.comparison.model).toEqual(shown.comparison.model);
-    expect(hidden.comparison.model.sameClass).toBe(0.5);
+    expect(hidden.comparison?.compared).toBe(2);
+    expect(shown.comparison?.compared).toBe(2);
+    expect(hidden.comparison?.model).toEqual(shown.comparison?.model);
+    expect(hidden.comparison?.model.sameClass).toBe(0.5);
   });
 
   it('counts the compared stations within the range of the equation', async () => {
@@ -273,5 +275,69 @@ describe('pageResults', () => {
     await state.setShowEquation(false);
     await state.select(quake('b'));
     expect(drawn.at(-1)?.showEquation).toBe(false);
+  });
+});
+
+describe('entering a hypocenter', () => {
+  const observed = {'7654301': 2, '7654302': 1, '7654303': 3};
+  /** The hypocenter of the scenario in the prototype. */
+  const entered: Hypocenter = {
+    latitude: 35,
+    longitude: 139.5,
+    depth: 30,
+    magnitude: 7,
+  };
+
+  it('predicts a hypocenter entered by hand without comparing', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a', /* depth= */ 16, observed), drawn);
+    await state.enterScenario(entered);
+    const [view] = drawn;
+    expect(view.mode).toBe('scenario');
+    expect(view.hypocenter).toEqual(entered);
+    const results = pageResults(
+      view,
+      prediction([2, 1, 3], {classes: [2, 1, 2], withinRange: [1, 1, 1]}),
+    );
+    expect(results.panels.maps).toEqual(['model', 'equation']);
+    expect(results.panels.scoring).toBe('count');
+    expect(results.comparison).toBeNull();
+    expect(results.counts.model).toEqual({
+      predicted: 3,
+      felt: 3,
+      strong: 0,
+      maxClass: 3,
+    });
+    expect(results.counts.equation?.felt).toBe(3);
+  });
+
+  it('computes the equation for a scenario down to 150 km', async () => {
+    const drawn: PageView[] = [];
+    const past = quake('a', /* depth= */ 16, observed);
+    const state = recordingState(past, drawn);
+    await state.enterScenario({...past.hypocenter, depth: 150});
+    await state.enterScenario({...past.hypocenter, depth: 151});
+    const [at150, at151] = drawn.map(
+      view =>
+        pageResults(view, {
+          ...prediction([2, 1, 3], null),
+        }).panels,
+    );
+    expect(at150.maps).toEqual(['model', 'equation']);
+    expect(at150.equationToggle).toBe('on');
+    expect(at151.maps).toEqual(['model']);
+    expect(at151.tabs).toBe(false);
+    expect(at151.equationToggle).toBe('disabled');
+  });
+
+  it('starts a selection after a scenario as the quake recorded', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.enterScenario(entered);
+    await state.select(quake('b', /* depth= */ 40));
+    expect(drawn.at(-1)?.mode).toBe('past');
+    expect(drawn.at(-1)?.hypocenter).toEqual(
+      quake('b', /* depth= */ 40).hypocenter,
+    );
   });
 });

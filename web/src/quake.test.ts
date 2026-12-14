@@ -4,7 +4,7 @@
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 
-import {isEdited, parseQuake} from './quake';
+import {parseQuake} from './quake';
 
 const FIXTURE = readFileSync(
   new URL('../fixtures/quake-fixture.json', import.meta.url),
@@ -117,13 +117,5 @@ describe('parseQuake', () => {
     expect(() => {
       parseQuake(fixtureWith({epicenter_name: 3}));
     }).toThrow(/epicenter_name/);
-  });
-});
-
-describe('isEdited', () => {
-  it('is false for the quake hypocenter and true after one change', () => {
-    const quake = parseQuake(FIXTURE);
-    expect(isEdited(quake, {...quake.hypocenter})).toBe(false);
-    expect(isEdited(quake, {...quake.hypocenter, depth: 81})).toBe(true);
   });
 });

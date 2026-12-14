@@ -27,9 +27,6 @@
         <circle cx="12" cy="12" r="2" />
         <path d="M12 2v3M2 12h3M22 12h-3M12 19v3" />
       </symbol>
-      <symbol id="i-edit" viewBox="0 0 24 24">
-        <path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1zM14 5l5 5" />
-      </symbol>
       <symbol id="i-close" viewBox="0 0 24 24">
         <path d="M6 6l12 12M6 18 18 6" />
       </symbol>
@@ -39,7 +36,7 @@
       <header>
         <div class="title">
           <div class="logo">shindo-est</div>
-          <h1 data-i18n="pageTitle"></h1>
+          <h1 data-ref="page-title" data-i18n="pageTitle"></h1>
         </div>
         <button data-ref="lang-toggle" id="language" class="plain" hidden>
           <span data-i18n="languageSwitch"></span>
@@ -81,7 +78,13 @@
             >
               <svg class="icon"><use href="#i-down" /></svg>
             </button>
-            <button data-ref="custom-source" id="custom" class="custom">
+            <button
+              data-ref="custom-source"
+              id="custom"
+              class="custom"
+              aria-haspopup="dialog"
+              aria-pressed="false"
+            >
               <svg class="icon"><use href="#i-center" /></svg>
               <span data-i18n="customSource"></span>
             </button>
@@ -91,13 +94,6 @@
             <span data-ref="quake-magnitude"></span>
             <span data-ref="quake-depth"></span>
             <span data-ref="quake-peak"></span>
-            <button
-              data-ref="edit-source"
-              id="edit"
-              data-i18n-attr="title:editSource aria-label:editSource"
-            >
-              <svg class="icon"><use href="#i-edit" /></svg>
-            </button>
           </div>
         </div>
         <p data-ref="notice-panel" id="change" hidden></p>
@@ -387,6 +383,74 @@
           <p data-i18n="methodsComparison"></p>
         </section>
       </div>
+    </dialog>
+
+    <dialog data-ref="source-form" aria-labelledby="source-title">
+      <div class="dialog-top">
+        <h2 id="source-title" data-i18n="scenarioTitle"></h2>
+        <button type="button" class="exit" data-i18n-attr="aria-label:close">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <form data-ref="source-fields" class="dialog-body" novalidate>
+        <p data-ref="source-help"></p>
+        <div class="fieldgrid">
+          <label>
+            <span data-i18n="sourceLatitude"></span>
+            <input
+              name="latitude"
+              type="number"
+              inputmode="decimal"
+              min="-90"
+              max="90"
+              step="any"
+            />
+          </label>
+          <label>
+            <span data-i18n="sourceLongitude"></span>
+            <input
+              name="longitude"
+              type="number"
+              inputmode="decimal"
+              min="-180"
+              max="180"
+              step="any"
+            />
+          </label>
+          <label>
+            <span data-i18n="sourceDepth"></span>
+            <input
+              name="depth"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              max="700"
+              step="any"
+            />
+          </label>
+          <label>
+            <span data-i18n="sourceMagnitude"></span>
+            <input
+              name="magnitude"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              max="10"
+              step="any"
+            />
+          </label>
+        </div>
+        <p data-ref="source-error" class="error" role="alert"></p>
+        <div class="formbottom">
+          <button type="button" class="exit" data-i18n="sourceCancel"></button>
+          <button
+            type="submit"
+            data-ref="source-submit"
+            class="primary"
+            data-i18n="sourceSubmit"
+          ></button>
+        </div>
+      </form>
     </dialog>
 
     <dialog data-ref="settings" id="controls" aria-labelledby="settings-title">
