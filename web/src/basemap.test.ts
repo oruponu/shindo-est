@@ -4,7 +4,7 @@
 import type {GeoJSONSourceSpecification, LayerSpecification} from 'maplibre-gl';
 import {describe, expect, it} from 'vitest';
 
-import {MAX_ZOOM, mapStyle} from './basemap';
+import {MAX_ZOOM, MIN_ZOOM, mapStyle} from './basemap';
 
 const PAGE = 'https://example.org/sub/index.html';
 
@@ -142,7 +142,13 @@ describe('mapStyle', () => {
 });
 
 describe('MAX_ZOOM', () => {
-  it('allows zooming in to 12', () => {
-    expect(MAX_ZOOM).toBe(12);
+  it('allows zooming in to a scale of about 5 km', () => {
+    expect(MAX_ZOOM).toBe(10);
+  });
+});
+
+describe('MIN_ZOOM', () => {
+  it('allows zooming out to all of Japan on a 320 px phone', () => {
+    expect(MIN_ZOOM).toBe(2.5);
   });
 });

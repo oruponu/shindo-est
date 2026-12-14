@@ -17,7 +17,7 @@ import {
 // moves; Vite copies the worker and gives its URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
-import {MAX_ZOOM, POINTS, mapStyle} from './basemap';
+import {MAX_ZOOM, MIN_ZOOM, POINTS, mapStyle} from './basemap';
 import {Hypocenter} from './quake';
 import {Bounds, JAPAN} from './view';
 
@@ -158,6 +158,7 @@ export function createMap(container: HTMLElement): MapLibreMap {
     container,
     style: mapStyle(document.baseURI),
     bounds: JAPAN,
+    minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
     // addAttribution shows the base map's own attribution instead.
     attributionControl: false,

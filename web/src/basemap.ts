@@ -10,8 +10,17 @@ import type {LineLayerSpecification, StyleSpecification} from 'maplibre-gl';
 
 import {COLORS} from './intensity';
 
-/** The largest zoom of the maps. */
-export const MAX_ZOOM = 12;
+/**
+ * The largest zoom of the maps, where the scale bar shows about 5 km. Closer
+ * views add little, as the points are a station each.
+ */
+export const MAX_ZOOM = 10;
+
+/**
+ * The smallest zoom of the maps, where a phone 320 px wide shows all of
+ * Japan with the padding of the view of all points.
+ */
+export const MIN_ZOOM = 2.5;
 
 /** The source and layer of the stations. */
 export const POINTS = 'points';
