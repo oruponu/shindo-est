@@ -49,7 +49,7 @@ function main(): void {
   showLegend(element('legend', HTMLElement));
   const modelMap = createMap(element('map-model', HTMLElement));
   const observedMap = createMap(element('map-observed', HTMLElement));
-  syncMaps(modelMap, observedMap);
+  syncMaps([modelMap, observedMap]);
 }
 
 main();

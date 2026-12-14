@@ -9,6 +9,7 @@
 import {
   GeoJSONSource,
   LngLatBounds,
+  LngLatLike,
   Map as MapLibreMap,
   Marker,
   setWorkerUrl,
@@ -38,10 +39,23 @@ const MULTIPLICATION_SIGN = String.fromCharCode(0xd7);
 
 const epicenters = new WeakMap<MapLibreMap, Marker>();
 
+/**
+ * Keeps a map facing north. The maps of a group share only their center and
+ * zoom, so a map turned by two fingers or by keys would no longer line up
+ * with the others.
+ */
+export function keepNorthUp(map: {
+  touchZoomRotate: {disableRotation(): void};
+  keyboard: {disableRotation(): void};
+}): void {
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+}
+
 /** Creates a map of Japan in a container, without points. */
 export function createMap(container: HTMLElement): MapLibreMap {
   setWorkerUrl(workerUrl);
-  return new MapLibreMap({
+  const map = new MapLibreMap({
     container,
     style: mapStyle(document.baseURI),
     bounds: JAPAN,
@@ -51,6 +65,8 @@ export function createMap(container: HTMLElement): MapLibreMap {
     pitchWithRotate: false,
     touchPitch: false,
   });
+  keepNorthUp(map);
+  return map;
 }
 
 /** Resolves when the style of a map has loaded, so its points can be set. */
@@ -98,21 +114,75 @@ export function onPointClick(
   });
 }
 
-/** Moves and zooms each map with the other. */
-export function syncMaps(first: MapLibreMap, second: MapLibreMap): void {
+/** The center and zoom that the maps of a group share. */
+export interface Camera {
+  center: LngLatLike;
+  zoom: number;
+}
+
+/** Maps that move together, of which some may be hidden. */
+export interface MapGroup {
+  /**
+   * Shows or hides a map in the group. A map that is shown again is resized
+   * and put in the last camera; a hidden map no longer follows the others.
+   * To swap the only visible map, show the new one before hiding the old.
+   */
+  showMap(map: MapLibreMap, visible: boolean): void;
+  /**
+   * Returns the last camera of a visible map, or null before any map moves or
+   * is hidden.
+   */
+  camera(): Camera | null;
+}
+
+/** Moves and zooms the visible maps together, whichever of them moves. */
+export function syncMaps(maps: readonly MapLibreMap[]): MapGroup {
+  const visible = new Set(maps);
+  let last: Camera | null = null;
   let moving = false;
-  const follow = (leader: MapLibreMap, follower: MapLibreMap) => {
-    leader.on('move', () => {
-      if (moving) {
+  const cameraOf = (map: MapLibreMap): Camera => ({
+    center: map.getCenter(),
+    zoom: map.getZoom(),
+  });
+  // jumpTo fires move on the map it moves, which must not move the others.
+  const jump = (targets: Iterable<MapLibreMap>, camera: Camera) => {
+    moving = true;
+    try {
+      for (const target of targets) {
+        target.jumpTo(camera);
+      }
+    } finally {
+      moving = false;
+    }
+  };
+  for (const map of maps) {
+    map.on('move', () => {
+      if (moving || !visible.has(map)) {
         return;
       }
-      moving = true;
-      follower.jumpTo({center: leader.getCenter(), zoom: leader.getZoom()});
-      moving = false;
+      last = cameraOf(map);
+      jump(
+        [...visible].filter(other => other !== map),
+        last,
+      );
     });
+  }
+  return {
+    showMap(map, show) {
+      if (!show) {
+        if (visible.delete(map)) {
+          last = cameraOf(map);
+        }
+        return;
+      }
+      map.resize();
+      visible.add(map);
+      if (last !== null) {
+        jump([map], last);
+      }
+    },
+    camera: () => last,
   };
-  follow(first, second);
-  follow(second, first);
 }
 
 /** Marks the epicenter of a hypocenter, or removes the mark for null. */
