@@ -11,8 +11,9 @@ import './fonts';
 
 import {Map as MapLibreMap} from 'maplibre-gl';
 
-import {MethodClasses, compareMethods, scenarioCount} from './compare';
+import {MethodClasses} from './compare';
 import {watchDisclaimer} from './disclaimer';
+import {attenuation, toMethodClasses} from './equation';
 import {errorMessage} from './files';
 import {
   DataIndex,
@@ -25,6 +26,7 @@ import {
   CLASS_LABELS,
   applyMessages,
   currentLanguage,
+  formatCount,
   formatOriginTime,
   formatShortTime,
 } from './i18n';
@@ -44,8 +46,16 @@ import {
   whenLoaded,
 } from './map';
 import {Messages} from './messages';
-import {PageState, PageView, initialQuake} from './page';
-import {Method, Panels, panelsFor} from './panels';
+import {
+  PageState,
+  PageView,
+  Prediction,
+  Results,
+  equationNote,
+  initialQuake,
+  pageResults,
+} from './page';
+import {Method, Panels, equationComputed, panelsFor} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
 import {Hypocenter, Quake, parseQuake} from './quake';
 import {SiteSet, quakeSites, uniformArv} from './sites';
@@ -74,7 +84,6 @@ const UNWIRED = [
   'edit-source',
   'settings-toggle',
   'details-toggle',
-  'methods-toggle',
 ];
 
 /** Returns the element of a type that the page marks with a data-ref. */
@@ -143,12 +152,6 @@ async function loadData(index: DataIndex): Promise<Data> {
   return {model, stations, quakes};
 }
 
-/** A prediction at the operating stations of a quake. */
-interface Prediction {
-  sites: SiteSet;
-  classes: MethodClasses;
-}
-
 /** Predicts the classes at the sites for a hypocenter. */
 function predict(
   model: Model,
@@ -191,8 +194,7 @@ function point(
 }
 
 /** Returns the predicted classes of intensity 1 or more as points. */
-function predictedPoints(prediction: Prediction): Points {
-  const {sites, classes} = prediction;
+function predictedPoints(sites: SiteSet, classes: MethodClasses): Points {
   const features: Points['features'] = [];
   sites.stations.forEach((station, index) => {
     const intensityClass = classes.intensityClass[index];
@@ -204,6 +206,13 @@ function predictedPoints(prediction: Prediction): Points {
     }
   });
   return {type: 'FeatureCollection', features};
+}
+
+/** Returns the equation's classes of intensity 1 or more as points. */
+function equationPoints(prediction: Prediction): Points {
+  return prediction.equation === null
+    ? {type: 'FeatureCollection', features: []}
+    : predictedPoints(prediction.sites, toMethodClasses(prediction.equation));
 }
 
 /** Returns the observed classes of a quake at listed stations as points. */
@@ -244,10 +253,12 @@ class Page {
   private readonly state: PageState;
   private extent: Extent = 'near';
   private drawnQuake: Quake | null = null;
+  /** Whether the equation's map was shown in the last draw. */
+  private drawnEquation = false;
 
   constructor(
     private readonly data: Data,
-    private readonly maps: Record<'model' | 'observed', MapLibreMap>,
+    private readonly maps: Record<Method, MapLibreMap>,
     private readonly group: MapGroup,
     mapsReady: Promise<void>,
   ) {
@@ -305,6 +316,20 @@ class Page {
     });
     element('quake-next', HTMLButtonElement).addEventListener('click', () => {
       step(1);
+    });
+    const showEquation = element('show-equation', HTMLInputElement);
+    showEquation.addEventListener('change', () => {
+      void this.state.setShowEquation(showEquation.checked);
+    });
+    const methods = element('methods', HTMLDialogElement);
+    element('methods-toggle', HTMLButtonElement).addEventListener(
+      'click',
+      () => {
+        methods.showModal();
+      },
+    );
+    methods.querySelector('.exit')?.addEventListener('click', () => {
+      methods.close();
     });
     this.watchChooser();
     for (const button of mapTabs()) {
@@ -423,10 +448,14 @@ class Page {
     );
   }
 
-  /** Returns the prediction for a quake, predicting it the first time. */
+  /**
+   * Returns the predictions of both methods for a quake, predicting them the
+   * first time. The equation is computed only down to its depth limit.
+   */
   private predictionFor(quake: Quake): Prediction {
     let prediction = this.predictions.get(quake.id);
     if (prediction === undefined) {
+      const {hypocenter} = quake;
       const sites = quakeSites(
         this.data.stations,
         uniformArv(this.data.stations),
@@ -434,7 +463,10 @@ class Page {
       );
       prediction = {
         sites,
-        classes: predict(this.data.model, quake.hypocenter, sites),
+        model: predict(this.data.model, hypocenter, sites),
+        equation: equationComputed(hypocenter.depth)
+          ? attenuation(hypocenter, sites)
+          : null,
       };
       this.predictions.set(quake.id, prediction);
     }
@@ -448,21 +480,14 @@ class Page {
   private draw(view: Readonly<PageView>): void {
     const {quake} = view;
     const messages = this.messages;
-    // TODO: Pass the equation toggle once the page can show the equation.
-    const panels = panelsFor(
-      view.mode,
-      quake.hypocenter.depth,
-      /* showEquation= */ false,
-    );
     const prediction = this.predictionFor(quake);
-    const comparison = compareMethods(
-      quake,
-      prediction.sites,
-      prediction.classes,
-      /* equation= */ null,
+    const results = pageResults(view, prediction);
+    const {panels} = results;
+    showPoints(
+      this.maps.model,
+      predictedPoints(prediction.sites, prediction.model),
     );
-    const counts = {model: scenarioCount(prediction.classes), equation: null};
-    showPoints(this.maps.model, predictedPoints(prediction));
+    showPoints(this.maps.equation, equationPoints(prediction));
     showPoints(
       this.maps.observed,
       observedPoints(quake, this.stationsByNumber),
@@ -474,17 +499,23 @@ class Page {
     renderSummary(
       element('summary', HTMLElement),
       panels,
-      comparison,
-      counts,
+      results.comparison,
+      results.counts,
       messages,
       view.language,
     );
+    this.showEquation(results);
     this.showQuake(quake);
+    const equationShown = panels.maps.includes('equation');
     if (quake !== this.drawnQuake) {
-      this.drawnQuake = quake;
       this.extent = opensOnAll(quake.hypocenter, quake.id) ? 'all' : 'near';
       this.fitExtent();
+    } else if (equationShown !== this.drawnEquation && this.extent === 'all') {
+      // The view of all points takes in the equation's points while shown.
+      this.fitExtent();
     }
+    this.drawnQuake = quake;
+    this.drawnEquation = equationShown;
     element('progress', HTMLElement).hidden = true;
     element('results', HTMLElement).hidden = false;
   }
@@ -508,16 +539,10 @@ class Page {
         if (visible(method) !== show) {
           continue;
         }
-        const map =
-          method === 'model' || method === 'observed'
-            ? this.maps[method]
-            : null;
         if (show) {
           figure.hidden = false;
         }
-        if (map !== null) {
-          this.group.showMap(map, show);
-        }
+        this.group.showMap(this.maps[method], show);
         if (!show) {
           figure.hidden = true;
         }
@@ -529,6 +554,33 @@ class Page {
       button.hidden = !panels.maps.includes(method);
       button.setAttribute('aria-pressed', String(method === tabbed));
     }
+  }
+
+  /**
+   * Shows the equation's check box, the reason it is off, the note on the ARV,
+   * and the range line of the methods.
+   */
+  private showEquation(results: Results): void {
+    const messages = this.messages;
+    const {panels, equationRange} = results;
+    const check = element('show-equation', HTMLInputElement);
+    check.checked = panels.equationToggle === 'on';
+    check.disabled = panels.equationToggle === 'disabled';
+    const note = element('equation-note', HTMLElement);
+    note.textContent = equationNote(panels, messages) ?? '';
+    note.hidden = note.textContent === '';
+    element('arv-note', HTMLElement).textContent = panels.rows.includes(
+      'equation',
+    )
+      ? messages.arvFixedBoth
+      : messages.arvFixedModel;
+    element('methods-range', HTMLElement).textContent =
+      equationRange === null
+        ? messages.methodsRangeSkipped
+        : messages.methodsRangeCount(
+            formatCount(equationRange.stations, this.language),
+            formatCount(equationRange.withinRange, this.language),
+          );
   }
 
   /** Shows the quake's details and notes, and enables the step buttons. */
@@ -557,19 +609,28 @@ class Page {
     const note = element('training-note', HTMLElement);
     note.hidden = !duringTraining(quake);
     note.textContent = note.hidden ? '' : messages.trainingNotice;
-    element('arv-note', HTMLElement).textContent = messages.arvFixedModel;
   }
 
   /** Returns the box of the chosen extent around the current quake. */
   private extentBounds(): Bounds {
-    const {quake} = this.state.currentView();
+    const view = this.state.currentView();
+    const {quake} = view;
     if (this.extent === 'near') {
       return nearView(quake.hypocenter, quake.id);
     }
+    const prediction = this.predictionFor(quake);
     const features = [
-      ...predictedPoints(this.predictionFor(quake)).features,
+      ...predictedPoints(prediction.sites, prediction.model).features,
       ...observedPoints(quake, this.stationsByNumber).features,
     ];
+    const {maps} = panelsFor(
+      view.mode,
+      quake.hypocenter.depth,
+      view.showEquation,
+    );
+    if (maps.includes('equation')) {
+      features.push(...equationPoints(prediction).features);
+    }
     return allView(
       features.map(feature => {
         const [longitude, latitude] = feature.geometry.coordinates;
@@ -598,8 +659,15 @@ async function main(): Promise<void> {
     element('sticky-disclaimer', HTMLElement),
   );
   showLegend(element('legend', HTMLElement), CLASS_LABELS[currentLanguage()]);
-  const maps: Record<'model' | 'observed', MapLibreMap> = {
+  const equationCheck = element('show-equation', HTMLInputElement).closest(
+    'label',
+  );
+  if (equationCheck !== null) {
+    equationCheck.hidden = false;
+  }
+  const maps: Record<Method, MapLibreMap> = {
     model: createMap(element('map-model', HTMLElement)),
+    equation: createMap(element('map-equation', HTMLElement)),
     observed: createMap(element('map-observed', HTMLElement)),
   };
   const group = syncMaps(Object.values(maps));

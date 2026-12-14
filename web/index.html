@@ -216,6 +216,7 @@
             </button>
           </div>
           <div data-ref="details" id="detail" hidden></div>
+          <p data-ref="equation-note" id="equation-note" hidden></p>
           <p data-ref="training-note" id="training-note" hidden></p>
           <div class="footnotes">
             <p data-ref="arv-note" id="arv-note"></p>
@@ -349,7 +350,43 @@
           <svg class="icon"><use href="#i-close" /></svg>
         </button>
       </div>
-      <div data-ref="methods-body" class="dialog-body"></div>
+      <div data-ref="methods-body" class="dialog-body">
+        <section>
+          <h3 data-i18n="methodModel"></h3>
+          <p data-i18n="methodsModel"></p>
+        </section>
+        <section>
+          <h3 data-i18n="methodEquation"></h3>
+          <p>
+            <span data-i18n="methodsEquationBefore"></span
+            ><a
+              href="https://doi.org/10.3130/aijs.64.63_2"
+              target="_blank"
+              rel="noopener"
+              data-i18n="methodsEquationSource"
+            ></a
+            ><span data-i18n="methodsEquationBetween"></span
+            ><a
+              href="https://doi.org/10.11314/jisss.1.51"
+              target="_blank"
+              rel="noopener"
+              data-i18n="methodsIntensitySource"
+            ></a
+            ><span data-i18n="methodsEquationAfter"></span>
+          </p>
+          <p data-i18n="methodsArv"></p>
+          <p data-ref="methods-range"></p>
+          <details>
+            <summary data-i18n="methodsRangeTitle"></summary>
+            <p data-i18n="methodsRange"></p>
+            <p data-i18n="methodsDistance"></p>
+          </details>
+        </section>
+        <section>
+          <h3 data-i18n="methodsComparisonTitle"></h3>
+          <p data-i18n="methodsComparison"></p>
+        </section>
+      </div>
     </dialog>
 
     <dialog data-ref="settings" id="controls" aria-labelledby="settings-title">

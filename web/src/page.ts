@@ -3,13 +3,25 @@
 
 /**
  * @fileoverview What the page shows: the chosen quake, the mode, the map shown
- * on a phone, the chosen station, and the language. Each change redraws the
- * page from this state once the maps have loaded.
+ * on a phone, the chosen station, the language, and whether the equation is
+ * shown. Each change redraws the page from this state once the maps have
+ * loaded.
  */
 
+import {
+  Comparison,
+  MethodClasses,
+  ScenarioCount,
+  compareMethods,
+  scenarioCount,
+} from './compare';
+import {EquationResult, toMethodClasses} from './equation';
 import {Language} from './i18n';
-import {Method, Mode} from './panels';
+import {STATUS_OK} from './intensity';
+import {Messages} from './messages';
+import {Method, Mode, Panels, panelsFor} from './panels';
 import {Quake} from './quake';
+import {SiteSet} from './sites';
 
 /** The quake the page opens on when the data has it. */
 export const INITIAL_QUAKE_ID = '20260728162715';
@@ -33,6 +45,8 @@ export interface PageView {
   /** The number of the chosen station, or null. */
   station: string | null;
   language: Language;
+  /** Whether the equation's map and row are shown where it was computed. */
+  showEquation: boolean;
 }
 
 /** Keeps what the page shows and redraws it when that changes. */
@@ -61,6 +75,7 @@ export class PageState {
       shownMap: 'model',
       station: null,
       language,
+      showEquation: true,
     };
   }
 
@@ -78,6 +93,12 @@ export class PageState {
   /** Shows one map on a phone. */
   showMap(method: Method): Promise<void> {
     this.view = {...this.view, shownMap: method};
+    return this.render();
+  }
+
+  /** Shows or hides the equation's map, tab, and row. */
+  setShowEquation(show: boolean): Promise<void> {
+    this.view = {...this.view, showEquation: show};
     return this.render();
   }
 
@@ -109,4 +130,92 @@ export class PageState {
       this.fail(error);
     }
   }
+}
+
+/** The classes of both methods at the operating stations of a quake. */
+export interface Prediction {
+  sites: SiteSet;
+  model: MethodClasses;
+  /** The equation's result, or null where it was not computed. */
+  equation: EquationResult | null;
+}
+
+/** What the page shows below and on the maps for a state. */
+export interface Results {
+  panels: Panels;
+  comparison: Comparison;
+  counts: Record<'model' | 'equation', ScenarioCount | null>;
+  /**
+   * The stations the equation is scored or counted on, and how many of them
+   * are within the data it was fitted to, or null where it was not computed.
+   */
+  equationRange: {stations: number; withinRange: number} | null;
+}
+
+/**
+ * Returns what the page shows for a state. The equation enters the
+ * comparison whenever it was computed, so that hiding it changes neither the
+ * compared stations nor the model's score.
+ */
+export function pageResults(
+  view: Readonly<PageView>,
+  prediction: Prediction,
+): Results {
+  const {quake} = view;
+  const equation =
+    prediction.equation === null ? null : toMethodClasses(prediction.equation);
+  return {
+    panels: panelsFor(view.mode, quake.hypocenter.depth, view.showEquation),
+    comparison: compareMethods(
+      quake,
+      prediction.sites,
+      prediction.model,
+      equation,
+    ),
+    counts: {
+      model: scenarioCount(prediction.model),
+      equation: equation === null ? null : scenarioCount(equation),
+    },
+    equationRange: equationRange(view, prediction),
+  };
+}
+
+/**
+ * Counts the stations within the equation's range: of the compared stations
+ * for a past quake as recorded, else of every station it was computed for.
+ */
+function equationRange(
+  view: Readonly<PageView>,
+  prediction: Prediction,
+): Results['equationRange'] {
+  const {sites, model, equation} = prediction;
+  if (equation === null) {
+    return null;
+  }
+  const observations = view.quake.observations;
+  let stations = 0;
+  let withinRange = 0;
+  sites.stations.forEach((station, index) => {
+    const counted =
+      equation.intensityClass[index] >= 0 &&
+      (view.mode !== 'past' ||
+        (model.status[index] === STATUS_OK &&
+          model.intensityClass[index] >= 0 &&
+          observations.has(station.number)));
+    if (counted) {
+      stations += 1;
+      withinRange += equation.withinRange[index];
+    }
+  });
+  return {stations, withinRange};
+}
+
+/** Returns why the equation cannot be shown, or null when it can. */
+export function equationNote(
+  panels: Panels,
+  messages: Messages,
+): string | null {
+  return panels.equationToggle === 'disabled'
+    ? messages.equationSkippedDeep
+    : null;
 }
