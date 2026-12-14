@@ -40,6 +40,7 @@ import {
   addZoomButtons,
   createMap,
   fitView,
+  revealMaps,
   showEpicenter,
   showPoints,
   syncMaps,
@@ -522,38 +523,35 @@ class Page {
 
   /**
    * Shows the maps of the panels, or on a phone the one map chosen with the
-   * tabs. Maps are shown before others are hidden, so the camera carries over.
+   * tabs. The tabs come first, since the number of columns follows them.
    */
   private showMaps(panels: Panels, shownMap: Method): void {
     const phone = this.phone.matches;
     const tabbed = panels.maps.includes(shownMap) ? shownMap : panels.maps[0];
-    const visible = (method: Method) =>
-      panels.maps.includes(method) && (!phone || method === tabbed);
-    const figures = [
-      ...document.querySelectorAll<HTMLElement>('#plots .plot[data-method]'),
-    ];
-    for (const show of [true, false]) {
-      for (const figure of figures) {
-        // Each figure's data-method in index.html names a method.
-        const method = figure.dataset.method as Method;
-        if (visible(method) !== show) {
-          continue;
-        }
-        if (show) {
-          figure.hidden = false;
-        }
-        this.group.showMap(this.maps[method], show);
-        if (!show) {
-          figure.hidden = true;
-        }
-      }
-    }
     for (const button of mapTabs()) {
       // Each tab's data-method in index.html names a method.
       const method = button.dataset.method as Method;
       button.hidden = !panels.maps.includes(method);
       button.setAttribute('aria-pressed', String(method === tabbed));
     }
+    const figures = [
+      ...document.querySelectorAll<HTMLElement>('#plots .plot[data-method]'),
+    ];
+    revealMaps(
+      this.group,
+      figures.map(figure => {
+        // Each figure's data-method in index.html names a method.
+        const method = figure.dataset.method as Method;
+        return {
+          map: this.maps[method],
+          visible:
+            panels.maps.includes(method) && (!phone || method === tabbed),
+          hide: (hidden: boolean) => {
+            figure.hidden = hidden;
+          },
+        };
+      }),
+    );
   }
 
   /**

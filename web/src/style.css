@@ -1350,7 +1350,7 @@ header {
   --views: 3;
 }
 
-.maps:has(.plot[data-method='equation'][hidden]) {
+.maps:has(.key[data-method='equation'][hidden]) {
   --views: 2;
 }
 

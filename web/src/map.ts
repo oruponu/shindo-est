@@ -290,6 +290,33 @@ export function syncMaps(maps: readonly MapLibreMap[]): MapGroup {
   };
 }
 
+/** A map of a group, whether to show it, and how to hide its element. */
+export interface Reveal {
+  map: MapLibreMap;
+  visible: boolean;
+  /** Hides the element that holds the map, or shows it for false. */
+  hide(hidden: boolean): void;
+}
+
+/**
+ * Shows the visible maps of a group and hides the others. Every element is
+ * hidden or shown first, so that each map is resized to its final width;
+ * then the visible maps are shown before the others are hidden, so the camera
+ * carries over.
+ */
+export function revealMaps(group: MapGroup, reveals: readonly Reveal[]): void {
+  for (const {visible, hide} of reveals) {
+    hide(!visible);
+  }
+  for (const show of [true, false]) {
+    for (const {map, visible} of reveals) {
+      if (visible === show) {
+        group.showMap(map, show);
+      }
+    }
+  }
+}
+
 /** The buttons that zoom whichever map is visible. */
 export interface ZoomButtons {
   zoomIn: HTMLElement;
