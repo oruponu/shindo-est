@@ -93,3 +93,169 @@ export function summarize(
   }
   return summary;
 }
+
+/** The classes one method predicted at each site. */
+export interface MethodClasses {
+  /** The status of each site; only STATUS_OK sites have a class. */
+  status: Int32Array;
+  /** The class of each site, 0 to 9, or -1 where the method did not run. */
+  intensityClass: Int32Array;
+}
+
+/** How one method's classes compare with the observed ones. */
+export interface MethodScore {
+  /** The fraction, 0 to 1, of compared stations in the observed class. */
+  sameClass: number | null;
+  /** The fraction of compared stations within one class of the observed. */
+  withinOne: number | null;
+  /** The highest class predicted at a compared station. */
+  maxClass: number | null;
+}
+
+/**
+ * How the model, and the equation when it ran, compare with the observed
+ * classes on the same stations. Each score is null without a compared station.
+ */
+export interface Comparison {
+  /** Stations with an observed class and a class from every method given. */
+  compared: number;
+  /** The highest observed class of the quake, at any station. */
+  observedMax: number | null;
+  model: MethodScore;
+  /** The equation's score, or null when it was not given. */
+  equation: MethodScore | null;
+  /** Chosen stations that the database does not list. */
+  notListed: number;
+  /** Stations with an observed class but no model prediction. */
+  observedWithoutPrediction: number;
+  /** Observations at stations not in operation in the station list. */
+  unmatched: number;
+  /** Observations whose class was not known. */
+  unknownClasses: number;
+}
+
+/** Counts of one method's classes, shown when there is nothing to compare. */
+export interface ScenarioCount {
+  /** Stations with a predicted class. */
+  predicted: number;
+  /** Stations predicted at intensity 1 or more (class 1 or more). */
+  felt: number;
+  /** Stations predicted at intensity 5+ or more (class 6 or more). */
+  strong: number;
+  /** The highest predicted class, or null without a predicted station. */
+  maxClass: number | null;
+}
+
+const FELT_CLASS = 1;
+const STRONG_CLASS = 6;
+
+/** Returns the class of each site at which a method ran, by station number. */
+function classesByStation(
+  sites: SiteSet,
+  classes: MethodClasses,
+): Map<string, number> {
+  const byStation = new Map<string, number>();
+  sites.stations.forEach((station, index) => {
+    if (
+      classes.status[index] === STATUS_OK &&
+      classes.intensityClass[index] >= 0
+    ) {
+      byStation.set(station.number, classes.intensityClass[index]);
+    }
+  });
+  return byStation;
+}
+
+/** Scores predicted classes against observed ones, pair by pair. */
+function score(pairs: ReadonlyArray<[number, number]>): MethodScore {
+  if (pairs.length === 0) {
+    return {sameClass: null, withinOne: null, maxClass: null};
+  }
+  let same = 0;
+  let within = 0;
+  let maxClass = 0;
+  for (const [predicted, observed] of pairs) {
+    const difference = Math.abs(predicted - observed);
+    same += difference === 0 ? 1 : 0;
+    within += difference <= 1 ? 1 : 0;
+    maxClass = Math.max(maxClass, predicted);
+  }
+  return {
+    sameClass: same / pairs.length,
+    withinOne: within / pairs.length,
+    maxClass,
+  };
+}
+
+/**
+ * Compares the model, and the equation, with the observed classes on the
+ * stations where every one of them has a class, so that both methods are
+ * scored on the same stations. Pass the equation whenever it was computed,
+ * whether or not it is shown, so that showing it does not change the model's
+ * score; pass null only when it was not computed. Stations that the database
+ * does not list are not compared, since they may have recorded below
+ * intensity 1 or nothing.
+ */
+export function compareMethods(
+  quake: Quake,
+  sites: SiteSet,
+  model: MethodClasses,
+  equation: MethodClasses | null,
+): Comparison {
+  const modelClasses = classesByStation(sites, model);
+  const equationClasses =
+    equation === null ? null : classesByStation(sites, equation);
+  const modelPairs: Array<[number, number]> = [];
+  const equationPairs: Array<[number, number]> = [];
+  let observedMax: number | null = null;
+  let observedWithoutPrediction = 0;
+  for (const [number, observed] of quake.observations) {
+    observedMax = Math.max(observedMax ?? observed, observed);
+    const modelClass = modelClasses.get(number);
+    if (modelClass === undefined) {
+      observedWithoutPrediction += 1;
+      continue;
+    }
+    const equationClass = equationClasses?.get(number);
+    if (equationClasses !== null && equationClass === undefined) {
+      continue;
+    }
+    modelPairs.push([modelClass, observed]);
+    if (equationClass !== undefined) {
+      equationPairs.push([equationClass, observed]);
+    }
+  }
+  const notListed = sites.stations.filter(
+    station => !quake.observations.has(station.number),
+  ).length;
+  return {
+    compared: modelPairs.length,
+    observedMax,
+    model: score(modelPairs),
+    equation: equationClasses === null ? null : score(equationPairs),
+    notListed,
+    observedWithoutPrediction,
+    unmatched: quake.unmatchedStations,
+    unknownClasses: quake.unknownClasses,
+  };
+}
+
+/** Counts the predicted, felt and strong stations of one method's classes. */
+export function scenarioCount(classes: MethodClasses): ScenarioCount {
+  const count: ScenarioCount = {
+    predicted: 0,
+    felt: 0,
+    strong: 0,
+    maxClass: null,
+  };
+  classes.intensityClass.forEach((intensityClass, index) => {
+    if (classes.status[index] !== STATUS_OK || intensityClass < 0) {
+      return;
+    }
+    count.predicted += 1;
+    count.felt += intensityClass >= FELT_CLASS ? 1 : 0;
+    count.strong += intensityClass >= STRONG_CLASS ? 1 : 0;
+    count.maxClass = Math.max(count.maxClass ?? intensityClass, intensityClass);
+  });
+  return count;
+}

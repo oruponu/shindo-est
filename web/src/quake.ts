@@ -42,6 +42,9 @@ export interface Quake {
 /** The format that a quake file names. */
 export const QUAKE_FORMAT = 'shindo-est-quake-1';
 const STATION = /^\d{7}$/;
+// An ISO 8601 time with seconds and an offset, as training.replay writes it.
+const ORIGIN_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const LOWEST_CLASS = 1;
 const HIGHEST_CLASS = 9;
 const HYPOCENTER_FIELDS = ['latitude', 'longitude', 'depth', 'magnitude'];
@@ -76,7 +79,7 @@ export function parseQuake(text: string): Quake {
   checkRange(finite[1], LONGITUDE_LIMIT, 'hypocenter.longitude');
   return {
     id: textField(file.id, 'id'),
-    originTime: textField(file.origin_time, 'origin_time'),
+    originTime: originTime(file.origin_time),
     epicenterName: textField(file.epicenter_name, 'epicenter_name'),
     hypocenter: {
       latitude: finite[0],
@@ -122,6 +125,15 @@ function textField(value: unknown, field: string): string {
     throw new Error(`${field} is not text`);
   }
   return value;
+}
+
+/** Returns an origin time, which must be ISO 8601 text of a real time. */
+function originTime(value: unknown): string {
+  const text = textField(value, 'origin_time');
+  if (!ORIGIN_TIME.test(text) || Number.isNaN(Date.parse(text))) {
+    throw new Error('origin_time is not an ISO 8601 time');
+  }
+  return text;
 }
 
 /** Returns a value that must be a finite number. */

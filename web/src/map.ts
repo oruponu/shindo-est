@@ -8,7 +8,7 @@
 
 import {
   GeoJSONSource,
-  LngLatBounds,
+  LngLatLike,
   Map as MapLibreMap,
   Marker,
   setWorkerUrl,
@@ -17,8 +17,9 @@ import {
 // moves; Vite copies the worker and gives its URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
-import {MAX_ZOOM, POINTS, mapStyle} from './basemap';
+import {MAX_ZOOM, MIN_ZOOM, POINTS, mapStyle} from './basemap';
 import {Hypocenter} from './quake';
+import {Bounds, JAPAN} from './view';
 
 /** The properties of each point that showPoints draws. */
 export interface PointProperties {
@@ -28,29 +29,146 @@ export interface PointProperties {
   class: number;
 }
 
-const JAPAN: [[number, number], [number, number]] = [
-  [122, 24],
-  [154, 46],
-];
-const FIT_PADDING = 40;
-const FIT_MAX_ZOOM = 9;
 const MULTIPLICATION_SIGN = String.fromCharCode(0xd7);
+/** Zoom levels per zoom button click, a scale of 1.55 times. */
+const ZOOM_STEP = Math.log2(1.55);
 
 const epicenters = new WeakMap<MapLibreMap, Marker>();
+
+/**
+ * Keeps a map facing north. The maps of a group share only their center and
+ * zoom, so a map turned by two fingers or by keys would no longer line up
+ * with the others.
+ */
+export function keepNorthUp(map: {
+  touchZoomRotate: {disableRotation(): void};
+  keyboard: {disableRotation(): void};
+}): void {
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+}
+
+/** The length of the equator in kilometers, which MapLibre's zoom 0 spans. */
+const EQUATOR_KM = 40075.016686;
+/** The width of the world in pixels at zoom 0. */
+const WORLD_PIXELS = 512;
+/** The longest scale bar in pixels, and its longest share of the map. */
+const SCALE_MAX = 85;
+const SCALE_SHARE = 0.2;
+/** The distance in pixels of the scale bar from the map's left edge. */
+const SCALE_INSET = 15;
+/** The space in pixels kept between the scale bar and the attribution. */
+const SCALE_GAP = 6;
+
+/** Returns the kilometers per pixel at a latitude and zoom. */
+export function kmPerPixel(latitude: number, zoom: number): number {
+  return (
+    (EQUATOR_KM * Math.cos((latitude * Math.PI) / 180)) /
+    (WORLD_PIXELS * 2 ** zoom)
+  );
+}
+
+/** Returns the longest bar a map of a width may show, in pixels. */
+function longestBar(mapWidth: number): number {
+  return Math.min(SCALE_MAX, mapWidth * SCALE_SHARE);
+}
+
+/**
+ * Returns the length of a scale bar: the longest of 1, 2, or 5 times a power
+ * of ten kilometers that is shorter than the longest bar.
+ */
+export function scaleBar(
+  kmPerPixel: number,
+  mapWidth: number,
+): {km: number; pixels: number} {
+  let km = 0.01;
+  for (let power = -2; power <= 4; power++) {
+    for (const digit of [1, 2, 5]) {
+      const candidate = digit * 10 ** power;
+      if (candidate / kmPerPixel < longestBar(mapWidth)) {
+        km = candidate;
+      }
+    }
+  }
+  return {km, pixels: km / kmPerPixel};
+}
+
+/**
+ * Returns whether the scale bar fits in the lower left of a map, where it
+ * shares the bottom with the attribution. The longest bar the map may show
+ * decides, so the bar does not jump between corners as the map zooms.
+ * @param attributionLeft The distance of the attribution from the map's left
+ *     edge, in pixels.
+ */
+export function scaleFitsBelow(
+  mapWidth: number,
+  attributionLeft: number,
+): boolean {
+  return SCALE_INSET + longestBar(mapWidth) + SCALE_GAP <= attributionLeft;
+}
+
+/**
+ * Shows a scale bar: a length over a bracket. It is in the lower left of a
+ * map, or in the upper left when the attribution leaves no room below.
+ */
+export function addScale(map: MapLibreMap): void {
+  const svg = 'http://www.w3.org/2000/svg';
+  const bar = document.createElementNS(svg, 'svg');
+  bar.classList.add('scale-bar');
+  bar.setAttribute('aria-hidden', 'true');
+  const label = document.createElementNS(svg, 'text');
+  label.setAttribute('x', '0');
+  label.setAttribute('y', '8');
+  const halo = document.createElementNS(svg, 'path');
+  halo.classList.add('halo');
+  const line = document.createElementNS(svg, 'path');
+  bar.append(label, halo, line);
+  const container = map.getContainer();
+  container.append(bar);
+  const update = () => {
+    const width = container.clientWidth;
+    const {km, pixels} = scaleBar(
+      kmPerPixel(map.getCenter().lat, map.getZoom()),
+      width,
+    );
+    label.textContent = `${km} km`;
+    const shape = `M0 15V19H${pixels.toFixed(1)}V15`;
+    halo.setAttribute('d', shape);
+    line.setAttribute('d', shape);
+    const attribution = container.querySelector('.attribution');
+    const below =
+      attribution === null ||
+      scaleFitsBelow(
+        width,
+        attribution.getBoundingClientRect().left -
+          container.getBoundingClientRect().left,
+      );
+    bar.classList.toggle('top', !below);
+  };
+  map.on('move', update);
+  map.on('resize', update);
+  map.once('load', update);
+  update();
+}
 
 /** Creates a map of Japan in a container, without points. */
 export function createMap(container: HTMLElement): MapLibreMap {
   setWorkerUrl(workerUrl);
-  return new MapLibreMap({
+  const map = new MapLibreMap({
     container,
     style: mapStyle(document.baseURI),
     bounds: JAPAN,
+    minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
-    attributionControl: {compact: false},
+    // addAttribution shows the base map's own attribution instead.
+    attributionControl: false,
     dragRotate: false,
     pitchWithRotate: false,
     touchPitch: false,
   });
+  keepNorthUp(map);
+  addScale(map);
+  return map;
 }
 
 /** Resolves when the style of a map has loaded, so its points can be set. */
@@ -98,27 +216,159 @@ export function onPointClick(
   });
 }
 
-/** Moves and zooms each map with the other. */
-export function syncMaps(first: MapLibreMap, second: MapLibreMap): void {
-  let moving = false;
-  const follow = (leader: MapLibreMap, follower: MapLibreMap) => {
-    leader.on('move', () => {
-      if (moving) {
-        return;
-      }
-      moving = true;
-      follower.jumpTo({center: leader.getCenter(), zoom: leader.getZoom()});
-      moving = false;
-    });
-  };
-  follow(first, second);
-  follow(second, first);
+/** The center and zoom that the maps of a group share. */
+export interface Camera {
+  center: LngLatLike;
+  zoom: number;
 }
 
-/** Marks the epicenter of a hypocenter, or removes the mark for null. */
+/** Maps that move together, of which some may be hidden. */
+export interface MapGroup {
+  /**
+   * Shows or hides a map in the group. A map that is shown again is resized
+   * and put in the last camera; a hidden map no longer follows the others.
+   * To swap the only visible map, show the new one before hiding the old.
+   */
+  showMap(map: MapLibreMap, visible: boolean): void;
+  /**
+   * Returns the last camera of a visible map, or null before any map moves or
+   * is hidden.
+   */
+  camera(): Camera | null;
+  /** Returns a visible map, or null when every map is hidden. */
+  visibleMap(): MapLibreMap | null;
+}
+
+/** Moves and zooms the visible maps together, whichever of them moves. */
+export function syncMaps(maps: readonly MapLibreMap[]): MapGroup {
+  const visible = new Set(maps);
+  let last: Camera | null = null;
+  let moving = false;
+  const cameraOf = (map: MapLibreMap): Camera => ({
+    center: map.getCenter(),
+    zoom: map.getZoom(),
+  });
+  // jumpTo fires move on the map it moves, which must not move the others.
+  const jump = (targets: Iterable<MapLibreMap>, camera: Camera) => {
+    moving = true;
+    try {
+      for (const target of targets) {
+        target.jumpTo(camera);
+      }
+    } finally {
+      moving = false;
+    }
+  };
+  for (const map of maps) {
+    map.on('move', () => {
+      if (moving || !visible.has(map)) {
+        return;
+      }
+      last = cameraOf(map);
+      jump(
+        [...visible].filter(other => other !== map),
+        last,
+      );
+    });
+  }
+  return {
+    showMap(map, show) {
+      if (!show) {
+        if (visible.delete(map)) {
+          last = cameraOf(map);
+        }
+        return;
+      }
+      map.resize();
+      visible.add(map);
+      if (last !== null) {
+        jump([map], last);
+      }
+    },
+    camera: () => last,
+    visibleMap: () => visible.values().next().value ?? null,
+  };
+}
+
+/** The buttons that zoom whichever map is visible. */
+export interface ZoomButtons {
+  zoomIn: HTMLElement;
+  zoomOut: HTMLElement;
+  reset: HTMLElement;
+}
+
+/**
+ * Makes the shared zoom buttons zoom the visible maps, and the reset button
+ * call onReset. The other maps follow through the group.
+ */
+export function addZoomButtons(
+  buttons: ZoomButtons,
+  group: MapGroup,
+  onReset: () => void,
+): void {
+  const zoomBy = (levels: number) => {
+    const map = group.visibleMap();
+    map?.zoomTo(map.getZoom() + levels);
+  };
+  buttons.zoomIn.addEventListener('click', () => {
+    zoomBy(ZOOM_STEP);
+  });
+  buttons.zoomOut.addEventListener('click', () => {
+    zoomBy(-ZOOM_STEP);
+  });
+  buttons.reset.addEventListener('click', () => {
+    onReset();
+  });
+}
+
+/**
+ * Shows the attribution of the base map in the lower right of a map, as a
+ * link to the full sources at the bottom of the page, and returns a function
+ * that redraws it in the current text.
+ */
+export function addAttribution(
+  map: MapLibreMap,
+  text: () => string,
+  sourcesHref: string,
+): () => void {
+  const link = document.createElement('a');
+  link.href = sourcesHref;
+  const container = document.createElement('div');
+  container.className = 'maplibregl-ctrl maplibregl-ctrl-attrib attribution';
+  container.append(link);
+  const draw = () => {
+    link.textContent = text();
+  };
+  draw();
+  map.addControl(
+    {
+      onAdd: () => container,
+      onRemove: () => {
+        container.remove();
+      },
+    },
+    'bottom-right',
+  );
+  return draw;
+}
+
+/** Shows a box on a map at once, with padding in pixels on each side. */
+export function fitView(
+  map: MapLibreMap,
+  bounds: Bounds,
+  padding: number,
+): void {
+  map.fitBounds(bounds, {padding, maxZoom: MAX_ZOOM, animate: false});
+}
+
+/**
+ * Marks the epicenter of a hypocenter, or removes the mark for null.
+ * @param title The tooltip of the mark.
+ */
 export function showEpicenter(
   map: MapLibreMap,
   hypocenter: Hypocenter | null,
+  title: string,
 ): void {
   epicenters.get(map)?.remove();
   epicenters.delete(map);
@@ -128,28 +378,9 @@ export function showEpicenter(
   const element = document.createElement('div');
   element.className = 'epicenter';
   element.textContent = MULTIPLICATION_SIGN;
-  element.title = 'Epicenter';
+  element.title = title;
   const marker = new Marker({element})
     .setLngLat([hypocenter.longitude, hypocenter.latitude])
     .addTo(map);
   epicenters.set(map, marker);
-}
-
-/** Shows all the given positions, as [longitude, latitude]. */
-export function fitPositions(
-  map: MapLibreMap,
-  positions: Array<[number, number]>,
-): void {
-  if (positions.length === 0) {
-    return;
-  }
-  const bounds = new LngLatBounds(positions[0], positions[0]);
-  for (const position of positions) {
-    bounds.extend(position);
-  }
-  map.fitBounds(bounds, {
-    padding: FIT_PADDING,
-    maxZoom: FIT_MAX_ZOOM,
-    animate: false,
-  });
 }

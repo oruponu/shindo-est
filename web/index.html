@@ -1,221 +1,365 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja" class="loading">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>shindo-est map</title>
+    <title data-i18n="documentTitle">shindo-est</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./src/style.css" />
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
-    <header class="banner">
-      <h1>shindo-est</h1>
-      <p>
-        For research and visualization only. Not official information, and not
-        an earthquake forecast.
-      </p>
-    </header>
-
-    <div class="layout">
-      <aside class="panel">
-        <section>
-          <h2>Mode</h2>
-          <div class="modes">
-            <label>
-              <input
-                data-ref="mode-past"
-                type="radio"
-                name="mode"
-                value="past"
-                checked
-              />
-              Past quake
-            </label>
-            <label>
-              <input
-                data-ref="mode-scenario"
-                type="radio"
-                name="mode"
-                value="scenario"
-              />
-              Scenario
-            </label>
-          </div>
-          <p class="hint scenario-only" data-ref="scenario-stations" hidden></p>
-        </section>
-
-        <section>
-          <h2>Files</h2>
-          <p class="hint">Choose the files below, or drop them on the page.</p>
-          <ul class="status" data-ref="data-status"></ul>
-          <ul class="status" data-ref="drop-status"></ul>
-          <div class="field">
-            <label for="model-file">Model (model.bin)</label>
-            <input
-              id="model-file"
-              data-ref="model-file"
-              type="file"
-              accept=".bin"
-            />
-            <ul class="status" data-ref="model-status"></ul>
-          </div>
-          <div class="field">
-            <label for="arv-file">ARV table (arv.csv)</label>
-            <input
-              id="arv-file"
-              data-ref="arv-file"
-              type="file"
-              accept=".csv"
-            />
-            <p class="hint" data-ref="arv-note" hidden>
-              Not needed: the model does not use ARV
-            </p>
-            <ul class="status" data-ref="arv-status"></ul>
-          </div>
-          <div class="field">
-            <label for="station-file">Station list (code_p.dat)</label>
-            <input
-              id="station-file"
-              data-ref="station-file"
-              type="file"
-              accept=".dat"
-            />
-            <p class="hint" data-ref="station-date" hidden></p>
-            <ul class="status" data-ref="station-status"></ul>
-          </div>
-          <div class="field">
-            <label for="quake-file">Quakes (JSON, one or more)</label>
-            <input
-              id="quake-file"
-              data-ref="quake-file"
-              type="file"
-              accept=".json"
-              multiple
-            />
-            <ul class="status" data-ref="quake-status"></ul>
-          </div>
-        </section>
-
-        <section class="past-only">
-          <h2>Quake</h2>
-          <ul class="quakes" data-ref="quake-list">
-            <li class="empty">No quake files read.</li>
-          </ul>
-        </section>
-
-        <section>
-          <h2>Hypocenter</h2>
-          <div class="hypocenter">
-            <label>
-              Latitude
-              <input data-ref="latitude" type="number" step="any" />
-            </label>
-            <label>
-              Longitude
-              <input data-ref="longitude" type="number" step="any" />
-            </label>
-            <label>
-              Depth (km)
-              <input data-ref="depth" type="number" step="any" />
-            </label>
-            <label>
-              Magnitude
-              <input data-ref="magnitude" type="number" step="any" />
-            </label>
-            <label>
-              Offset
-              <select data-ref="offset">
-                <option value="0">0</option>
-                <option value="0.2">0.2</option>
-              </select>
-            </label>
-          </div>
-        </section>
-
-        <section>
-          <h2>Prediction</h2>
-          <p data-ref="prediction-status">
-            Read the four files and choose a quake.
-          </p>
-          <p class="error" data-ref="prediction-error" hidden></p>
-          <div class="buttons">
-            <button data-ref="time-runs" type="button" disabled>
-              Time 20 runs
-            </button>
-            <button data-ref="download-csv" type="button" disabled>
-              Download CSV
-            </button>
-          </div>
-          <p data-ref="timing"></p>
-        </section>
-
-        <section class="past-only">
-          <h2>Comparison</h2>
-          <div class="summary" data-ref="summary">
-            <p>No comparison yet.</p>
-          </div>
-        </section>
-      </aside>
-
-      <main class="content">
-        <div class="maps">
-          <figure class="map-frame">
-            <figcaption>Predicted</figcaption>
-            <div class="map" data-ref="predicted-map"></div>
-          </figure>
-          <figure class="map-frame past-only">
-            <figcaption>Observed</figcaption>
-            <div class="map" data-ref="observed-map"></div>
-            <p class="notice" data-ref="edited-notice" hidden>
-              Hypocenter edited: not a comparison with the observation.
-            </p>
-          </figure>
+    <svg xmlns="http://www.w3.org/2000/svg" hidden aria-hidden="true">
+      <symbol id="i-sliders" viewBox="0 0 24 24">
+        <path d="M3 7h4m5 0h9M3 17h9m5 0h4" />
+        <circle cx="9.5" cy="7" r="2.5" />
+        <circle cx="14.5" cy="17" r="2.5" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M5 12h14M12 5v14" />
+      </symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24">
+        <path d="M5 12a7 7 0 1 0 2.05-4.95M7 3v4h4" />
+      </symbol>
+      <symbol id="i-center" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="7.5" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="M12 2v3M2 12h3M22 12h-3M12 19v3" />
+      </symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24">
+        <path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1zM14 5l5 5" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M6 18 18 6" />
+      </symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+    </svg>
+    <div id="page">
+      <header>
+        <div class="title">
+          <div class="logo">shindo-est</div>
+          <h1 data-i18n="pageTitle"></h1>
         </div>
-        <div class="legend" data-ref="legend"></div>
-        <footer class="sources">
-          <p>
-            Hypocenters, seismic intensities, and stations: Japan Meteorological
-            Agency (edited).
-            <span data-ref="arv-source"
-              >ARV: derived from the Cabinet Office's seismic intensity
-              increments.</span
+        <button data-ref="lang-toggle" id="language" class="plain" hidden>
+          <span data-i18n="languageSwitch"></span>
+        </button>
+        <button
+          data-ref="settings-toggle"
+          id="tools"
+          class="plain"
+          aria-haspopup="dialog"
+        >
+          <svg class="icon"><use href="#i-sliders" /></svg>
+          <span data-i18n="settingsOpen"></span>
+        </button>
+      </header>
+
+      <main>
+        <div class="topline">
+          <nav id="events" data-i18n-attr="aria-label:quakeNavLabel">
+            <button
+              data-ref="quake-prev"
+              id="previous"
+              data-i18n-attr="title:quakePrevious aria-label:quakePrevious"
             >
-            Base map: Japan Meteorological Agency,
-            <a
-              href="https://www.data.jma.go.jp/developer/gis.html"
-              target="_blank"
-              rel="noopener"
-              >GIS data of forecast areas</a
+              <svg class="icon"><use href="#i-down" /></svg>
+            </button>
+            <button
+              data-ref="quake-pick"
+              id="pick"
+              aria-haspopup="dialog"
+              data-i18n-attr="title:quakeChoose"
             >
-            (earthquake information: subdivided areas, 2024-05-20, and
-            prefectures, 2019-01-25), under the
-            <a
-              href="https://www.digital.go.jp/resources/open_data/public_data_license_v1.0"
-              target="_blank"
-              rel="noopener"
-              >Public Data License (Version 1.0)</a
-            >; simplified and edited by shindo-est, not by JMA. JMA states that
-            the data were prepared using the Digital Map 25000 (Spatial Data
-            Framework), the Digital Map (Basic Geospatial Information) and the
-            Digital Japan Basic Map (Map Information) of the Geospatial
-            Information Authority of Japan, with the approval of its
-            Director-General (approval numbers: Heisei 30 Joshi No. 401, Reiwa 2
-            Joshi No. 125, Reiwa 3 Joshi No. 90, Reiwa 3 Joshi No. 123, Reiwa 3
-            Joshi No. 648, Reiwa 4 Joshi No. 437, Reiwa 5 Joshi No. 71, Reiwa 6
-            Joshi No. 382, Reiwa 7 Joshi No. 395).
-          </p>
-          <p data-ref="quake-source" hidden></p>
-          <p>
-            <span data-ref="model-id" hidden></span>
-            <a href="https://github.com/oruponu/shindo-est">Repository</a>,
-            <a
-              href="https://github.com/oruponu/shindo-est/blob/main/docs/model-card.md"
-              >model card</a
-            >, and <a href="THIRD-PARTY-NOTICES.txt">third-party notices</a>.
-          </p>
-        </footer>
+              <span data-ref="quake-name" id="name"></span>
+              <svg class="icon"><use href="#i-down" /></svg>
+            </button>
+            <button
+              data-ref="quake-next"
+              id="next"
+              data-i18n-attr="title:quakeNext aria-label:quakeNext"
+            >
+              <svg class="icon"><use href="#i-down" /></svg>
+            </button>
+            <button data-ref="custom-source" id="custom" class="custom">
+              <svg class="icon"><use href="#i-center" /></svg>
+              <span data-i18n="customSource"></span>
+            </button>
+          </nav>
+          <div data-ref="source-info" id="source-info">
+            <span data-ref="quake-date"></span>
+            <span data-ref="quake-magnitude"></span>
+            <span data-ref="quake-depth"></span>
+            <span data-ref="quake-peak"></span>
+            <button
+              data-ref="edit-source"
+              id="edit"
+              data-i18n-attr="title:editSource aria-label:editSource"
+            >
+              <svg class="icon"><use href="#i-edit" /></svg>
+            </button>
+          </div>
+        </div>
+        <p data-ref="notice-panel" id="change" hidden></p>
+
+        <section id="paired" data-i18n-attr="aria-label:mapsLabel">
+          <div class="maps">
+            <div
+              data-ref="map-tabs"
+              class="caption"
+              role="group"
+              data-i18n-attr="aria-label:mapTabsLabel"
+            >
+              <button
+                class="key learned"
+                data-method="model"
+                aria-pressed="true"
+                data-i18n="methodModel"
+              ></button>
+              <button
+                class="key relation"
+                data-method="equation"
+                aria-pressed="false"
+                data-i18n="methodEquation"
+                hidden
+              ></button>
+              <button
+                class="key measured"
+                data-method="observed"
+                aria-pressed="false"
+                data-i18n="methodObserved"
+              ></button>
+            </div>
+            <div id="plots" role="group" data-i18n-attr="aria-label:plotsLabel">
+              <figure class="plot" data-method="model">
+                <div
+                  class="map"
+                  data-ref="map-model"
+                  data-i18n-attr="aria-label:mapModelLabel"
+                ></div>
+              </figure>
+              <figure class="plot" data-method="equation" hidden>
+                <div
+                  class="map"
+                  data-ref="map-equation"
+                  data-i18n-attr="aria-label:mapEquationLabel"
+                ></div>
+              </figure>
+              <figure class="plot" data-method="observed">
+                <div
+                  class="map"
+                  data-ref="map-observed"
+                  data-i18n-attr="aria-label:mapObservedLabel"
+                ></div>
+              </figure>
+              <div class="zoom">
+                <button
+                  data-ref="zoom-in"
+                  data-i18n-attr="title:zoomIn aria-label:zoomIn"
+                >
+                  <svg class="icon"><use href="#i-plus" /></svg>
+                </button>
+                <button
+                  data-ref="zoom-out"
+                  data-i18n-attr="title:zoomOut aria-label:zoomOut"
+                >
+                  <svg class="icon"><use href="#i-minus" /></svg>
+                </button>
+                <button
+                  data-ref="zoom-reset"
+                  data-i18n-attr="title:resetView aria-label:resetView"
+                >
+                  <svg class="icon"><use href="#i-reset" /></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="below">
+            <label id="include" hidden>
+              <input data-ref="show-equation" type="checkbox" checked />
+              <span data-i18n="showEquation"></span>
+            </label>
+            <div class="legend" role="group" data-i18n-attr="aria-label:legendLabel">
+              <b data-i18n="legendTitle"></b>
+              <div data-ref="legend" id="colors"></div>
+              <span class="cross">
+                <span>×</span>
+                <span data-i18n="epicenter"></span>
+              </span>
+            </div>
+            <div class="extent" role="group" data-i18n-attr="aria-label:extentLabel">
+              <button data-ref="view-near" aria-pressed="true">
+                <span data-i18n="viewNear"></span>
+              </button>
+              <button data-ref="view-all" aria-pressed="false">
+                <span data-i18n="viewAll"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div data-ref="progress" id="progress" role="status">
+          <span data-i18n="loading"></span>
+        </div>
+        <div data-ref="results" id="results" hidden>
+          <div id="summary-row" aria-live="polite">
+            <div data-ref="summary" id="summary"></div>
+            <button
+              data-ref="details-toggle"
+              id="more"
+              class="plain"
+              aria-expanded="false"
+              aria-controls="detail"
+            >
+              <span data-i18n="detailsMore"></span>
+              <svg class="icon"><use href="#i-down" /></svg>
+            </button>
+          </div>
+          <div data-ref="details" id="detail" hidden></div>
+          <p data-ref="training-note" id="training-note" hidden></p>
+          <div class="footnotes">
+            <p data-ref="arv-note" id="arv-note"></p>
+            <button
+              data-ref="methods-toggle"
+              id="how"
+              class="plain"
+              aria-haspopup="dialog"
+            >
+              <span data-i18n="methodsOpen"></span>
+            </button>
+          </div>
+        </div>
       </main>
+
+      <footer>
+        <div class="footer-row">
+          <div>
+            <p
+              class="disclaimer"
+              data-ref="footer-disclaimer"
+              data-i18n="disclaimer"
+            ></p>
+            <p data-i18n="attributionShort"></p>
+          </div>
+          <div class="links">
+            <a href="#sources" data-i18n="sourcesLink"></a>
+            <a
+              href="https://github.com/oruponu/shindo-est"
+              target="_blank"
+              rel="noopener"
+              >GitHub</a
+            >
+          </div>
+        </div>
+        <section data-ref="sources" id="sources">
+          <h2 data-i18n="sourcesTitle"></h2>
+          <dl>
+            <dt data-i18n="sourcesQuakesTerm"></dt>
+            <dd>
+              <p>
+                <span data-i18n="sourcesQuakesBefore"></span
+                ><a
+                  href="https://www.data.jma.go.jp/eqdb/data/shindo/"
+                  target="_blank"
+                  rel="noopener"
+                  data-i18n="sourcesQuakesLink"
+                ></a
+                ><span data-i18n="sourcesQuakesBetween"></span
+                ><a
+                  target="_blank"
+                  rel="noopener"
+                  data-i18n="sourcesStationsLink"
+                  data-i18n-attr="href:sourcesStationsHref"
+                ></a
+                ><span data-i18n="sourcesQuakesAfter"></span>
+              </p>
+              <ul data-ref="quake-sources"></ul>
+            </dd>
+            <dt data-i18n="sourcesBaseMapTerm"></dt>
+            <dd>
+              <p>
+                <span data-i18n="sourcesBaseMapBefore"></span
+                ><a
+                  href="https://www.data.jma.go.jp/developer/gis.html"
+                  target="_blank"
+                  rel="noopener"
+                  data-i18n="sourcesBaseMapLink"
+                ></a
+                ><span data-i18n="sourcesBaseMapData"></span
+                ><a
+                  href="https://www.digital.go.jp/resources/open_data/public_data_license_v1.0"
+                  target="_blank"
+                  rel="noopener"
+                  data-i18n="sourcesLicenseLink"
+                ></a
+                ><span data-i18n="sourcesBaseMapEdited"></span>
+              </p>
+              <p data-i18n="sourcesApproval"></p>
+            </dd>
+            <dt data-i18n="sourcesModelTerm"></dt>
+            <dd>
+              <a
+                href="https://github.com/oruponu/shindo-est/blob/main/docs/model-card.md"
+                target="_blank"
+                rel="noopener"
+                data-i18n="sourcesModelCard"
+              ></a>
+              <a href="THIRD-PARTY-NOTICES.txt" data-i18n="sourcesNotices"></a>
+            </dd>
+          </dl>
+        </section>
+      </footer>
     </div>
+
+    <p
+      data-ref="sticky-disclaimer"
+      id="sticky"
+      data-i18n="disclaimerShort"
+      hidden
+    ></p>
+
+    <dialog
+      data-ref="quake-chooser"
+      id="chooser"
+      aria-labelledby="chooser-title"
+    >
+      <div class="dialog-top">
+        <h2 id="chooser-title" data-i18n="chooserTitle"></h2>
+        <button class="exit" data-i18n-attr="aria-label:close">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div class="finder">
+        <input
+          data-ref="quake-filter"
+          id="filter"
+          type="search"
+          autocomplete="off"
+          data-i18n-attr="placeholder:chooserFilter aria-label:chooserFilter"
+        />
+        <span data-ref="quake-found" id="found" role="status"></span>
+      </div>
+      <div data-ref="quake-list" id="list"></div>
+    </dialog>
+
+    <dialog data-ref="methods" id="methods" aria-labelledby="methods-title">
+      <div class="dialog-top">
+        <h2 id="methods-title" data-i18n="methodsTitle"></h2>
+        <button class="exit" data-i18n-attr="aria-label:close">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div data-ref="methods-body" class="dialog-body"></div>
+    </dialog>
+
+    <dialog data-ref="settings" id="controls" aria-labelledby="settings-title">
+      <div class="dialog-top">
+        <h2 id="settings-title" data-i18n="settingsTitle"></h2>
+        <button class="exit" data-i18n-attr="aria-label:close">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div data-ref="settings-body" class="dialog-body"></div>
+    </dialog>
   </body>
 </html>

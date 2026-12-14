@@ -105,6 +105,14 @@ describe('parseQuake', () => {
     }).toThrow(/unmatched_stations/);
   });
 
+  it('rejects an origin time that is not an ISO 8601 time', () => {
+    for (const originTime of ['', '2026-13-01T00:00:00+09:00', '26 Jul 2026']) {
+      expect(() => {
+        parseQuake(fixtureWith({origin_time: originTime}));
+      }).toThrow(/origin_time/);
+    }
+  });
+
   it('rejects a name that is not text', () => {
     expect(() => {
       parseQuake(fixtureWith({epicenter_name: 3}));

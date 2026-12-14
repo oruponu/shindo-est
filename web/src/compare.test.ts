@@ -3,7 +3,12 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {summarize} from './compare';
+import {
+  MethodClasses,
+  compareMethods,
+  scenarioCount,
+  summarize,
+} from './compare';
 import {Quake} from './quake';
 import {SiteSet} from './sites';
 import {Station} from './stations';
@@ -140,5 +145,121 @@ describe('summarize', () => {
     const summary = summarize(quake({}, []), sites([]), ok(0), ok(0));
     expect(summary.unmatched).toBe(2);
     expect(summary.unknownClasses).toBe(1);
+  });
+});
+
+/** Returns the classes of a method, ok wherever the class is 0 or more. */
+function classes(values: number[]): MethodClasses {
+  const intensityClass = Int32Array.from(values);
+  const status = intensityClass.map(value =>
+    value >= 0 ? STATUS_OK : STATUS_INVALID_INPUT,
+  );
+  return {status, intensityClass};
+}
+
+describe('compareMethods', () => {
+  const numbers = ['7654301', '7654302', '7654303'];
+
+  it('compares only the stations the equation computed', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 4, '7654302': 3, '7654303': 2}, numbers),
+      sites(numbers),
+      classes([4, 2, 9]),
+      classes([3, 3, -1]),
+    );
+    expect(comparison.compared).toBe(2);
+    expect(comparison.model).toEqual({
+      sameClass: 0.5,
+      withinOne: 1,
+      maxClass: 4,
+    });
+    expect(comparison.equation).toEqual({
+      sameClass: 0.5,
+      withinOne: 1,
+      maxClass: 3,
+    });
+  });
+
+  it('compares the model and the observations without the equation', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 4, '7654302': 3, '7654303': 2}, numbers),
+      sites(numbers),
+      classes([4, 2, -1]),
+      null,
+    );
+    expect(comparison.compared).toBe(2);
+    expect(comparison.model.sameClass).toBe(0.5);
+    expect(comparison.equation).toBeNull();
+  });
+
+  it('counts observed 1 and predicted 0 as within one, not the same', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 1}, ['7654301']),
+      sites(['7654301']),
+      classes([0]),
+      classes([1]),
+    );
+    expect(comparison.model.sameClass).toBe(0);
+    expect(comparison.model.withinOne).toBe(1);
+    expect(comparison.equation?.sameClass).toBe(1);
+  });
+
+  it('does not compare stations that the database does not list', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 3}, numbers),
+      sites(numbers),
+      classes([3, 5, 5]),
+      classes([3, 5, 5]),
+    );
+    expect(comparison.compared).toBe(1);
+    expect(comparison.notListed).toBe(2);
+    expect(comparison.model.maxClass).toBe(3);
+  });
+
+  it('takes the observed maximum over all observations', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 3, '7654309': 6}, numbers),
+      sites(numbers),
+      classes([3, 0, 0]),
+      null,
+    );
+    expect(comparison.observedMax).toBe(6);
+    expect(comparison.observedWithoutPrediction).toBe(1);
+    expect(comparison.unmatched).toBe(2);
+    expect(comparison.unknownClasses).toBe(1);
+  });
+
+  it('zero compared gives null fractions', () => {
+    const comparison = compareMethods(
+      quake({}, []),
+      sites([]),
+      classes([]),
+      classes([]),
+    );
+    expect(comparison.compared).toBe(0);
+    expect(comparison.observedMax).toBeNull();
+    const empty = {sameClass: null, withinOne: null, maxClass: null};
+    expect(comparison.model).toEqual(empty);
+    expect(comparison.equation).toEqual(empty);
+  });
+});
+
+describe('scenarioCount', () => {
+  it('counts the predicted, felt and strong stations and the maximum', () => {
+    expect(scenarioCount(classes([0, 1, 5, 6, 9, -1]))).toEqual({
+      predicted: 5,
+      felt: 4,
+      strong: 2,
+      maxClass: 9,
+    });
+  });
+
+  it('has no maximum without a computed station', () => {
+    expect(scenarioCount(classes([-1]))).toEqual({
+      predicted: 0,
+      felt: 0,
+      strong: 0,
+      maxClass: null,
+    });
   });
 });
