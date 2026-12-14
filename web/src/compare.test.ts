@@ -245,8 +245,9 @@ describe('compareMethods', () => {
 });
 
 describe('scenarioCount', () => {
-  it('counts felt and strong stations and the maximum', () => {
+  it('counts the predicted, felt and strong stations and the maximum', () => {
     expect(scenarioCount(classes([0, 1, 5, 6, 9, -1]))).toEqual({
+      predicted: 5,
       felt: 4,
       strong: 2,
       maxClass: 9,
@@ -255,6 +256,7 @@ describe('scenarioCount', () => {
 
   it('has no maximum without a computed station', () => {
     expect(scenarioCount(classes([-1]))).toEqual({
+      predicted: 0,
       felt: 0,
       strong: 0,
       maxClass: null,

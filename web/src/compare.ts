@@ -136,6 +136,8 @@ export interface Comparison {
 
 /** Counts of one method's classes, shown when there is nothing to compare. */
 export interface ScenarioCount {
+  /** Stations with a predicted class. */
+  predicted: number;
   /** Stations predicted at intensity 1 or more (class 1 or more). */
   felt: number;
   /** Stations predicted at intensity 5+ or more (class 6 or more). */
@@ -238,13 +240,19 @@ export function compareMethods(
   };
 }
 
-/** Counts the felt and strong stations of one method's predicted classes. */
+/** Counts the predicted, felt and strong stations of one method's classes. */
 export function scenarioCount(classes: MethodClasses): ScenarioCount {
-  const count: ScenarioCount = {felt: 0, strong: 0, maxClass: null};
+  const count: ScenarioCount = {
+    predicted: 0,
+    felt: 0,
+    strong: 0,
+    maxClass: null,
+  };
   classes.intensityClass.forEach((intensityClass, index) => {
     if (classes.status[index] !== STATUS_OK || intensityClass < 0) {
       return;
     }
+    count.predicted += 1;
     count.felt += intensityClass >= FELT_CLASS ? 1 : 0;
     count.strong += intensityClass >= STRONG_CLASS ? 1 : 0;
     count.maxClass = Math.max(count.maxClass ?? intensityClass, intensityClass);
