@@ -3,22 +3,90 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {INITIAL_QUAKE_ID, PageState, PageView, initialQuake} from './page';
+import {EquationResult} from './equation';
+import {STATUS_OK} from './intensity';
+import {ja} from './locales/ja';
+import {
+  INITIAL_QUAKE_ID,
+  PageState,
+  PageView,
+  Prediction,
+  equationNote,
+  initialQuake,
+  pageResults,
+} from './page';
 import {Quake} from './quake';
 
-/** Returns a quake with an ID. */
-function quake(id: string): Quake {
+/** Returns a quake with an ID, a depth, and observed classes. */
+function quake(
+  id: string,
+  depth = 10,
+  observed: Record<string, number> = {},
+): Quake {
   return {
     id,
     originTime: '2026-01-01T12:00:00.0+09:00',
     epicenterName: id,
-    hypocenter: {latitude: 35, longitude: 140, depth: 10, magnitude: 6},
+    hypocenter: {latitude: 35, longitude: 140, depth, magnitude: 6},
     source: 'Test',
-    operating: [],
-    observations: new Map(),
+    operating: Object.keys(observed),
+    observations: new Map(Object.entries(observed)),
     unmatchedStations: 0,
     unknownClasses: 0,
   };
+}
+
+/**
+ * Returns a prediction at three stations, 7654301 to 7654303: the model's
+ * classes, and the equation's classes and range flags, or no equation.
+ */
+function prediction(
+  model: number[],
+  equation: {classes: number[]; withinRange: number[]} | null,
+): Prediction {
+  const numbers = ['7654301', '7654302', '7654303'];
+  const result: EquationResult | null =
+    equation === null
+      ? null
+      : {
+          intensityClass: Int32Array.from(equation.classes),
+          instrumental: Float64Array.from(equation.classes),
+          withinRange: Uint8Array.from(equation.withinRange),
+        };
+  return {
+    sites: {
+      stations: numbers.map(number => ({
+        number,
+        name: number,
+        latitude: 35,
+        longitude: 140,
+        inOperation: true,
+      })),
+      latitude: new Float64Array(3).fill(35),
+      longitude: new Float64Array(3).fill(140),
+      arv: new Float64Array(3).fill(1),
+      withoutArv: 0,
+      withoutPosition: 0,
+    },
+    model: {
+      status: new Int32Array(3).fill(STATUS_OK),
+      intensityClass: Int32Array.from(model),
+    },
+    equation: result,
+  };
+}
+
+/** Returns a state that records each view it draws. */
+function recordingState(first: Quake, drawn: PageView[]): PageState {
+  return new PageState(
+    first,
+    'ja',
+    Promise.resolve(),
+    view => {
+      drawn.push(view);
+    },
+    unexpected,
+  );
 }
 
 describe('initialQuake', () => {
@@ -80,6 +148,7 @@ describe('PageState', () => {
       shownMap: 'model',
       station: null,
       language: 'ja',
+      showEquation: true,
     });
   });
 
@@ -136,5 +205,73 @@ describe('PageState', () => {
     await state.render();
     expect(errors).toEqual([new Error('no maps')]);
     expect(state.currentView().quake.id).toBe('a');
+  });
+});
+
+describe('pageResults', () => {
+  it('leaves out the equation for a quake deeper than 150 km', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.select(quake('deep', 363, {'7654301': 1}));
+    const results = pageResults(drawn[0], prediction([1, 0, 0], null));
+    expect(results.panels.maps).toEqual(['model', 'observed']);
+    expect(results.panels.equationToggle).toBe('disabled');
+    expect(equationNote(results.panels, ja)).toBe(ja.equationSkippedDeep);
+    expect(results.comparison.equation).toBeNull();
+    expect(results.counts.equation).toBeNull();
+    expect(results.equationRange).toBeNull();
+  });
+
+  it('shows three maps and no note for a shallow quake', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.render();
+    const results = pageResults(
+      drawn[0],
+      prediction([1, 1, 1], {classes: [1, 1, 1], withinRange: [1, 1, 1]}),
+    );
+    expect(results.panels.maps).toEqual(['model', 'equation', 'observed']);
+    expect(results.panels.equationToggle).toBe('on');
+    expect(equationNote(results.panels, ja)).toBeNull();
+  });
+
+  it('keeps the stations and the model score when the equation is hidden', async () => {
+    const drawn: PageView[] = [];
+    const observed = {'7654301': 2, '7654302': 1, '7654303': 3};
+    const state = recordingState(quake('a', /* depth= */ 40, observed), drawn);
+    const equation = {classes: [2, -1, 3], withinRange: [1, 0, 0]};
+    await state.render();
+    await state.setShowEquation(false);
+    const [shown, hidden] = drawn.map(view =>
+      pageResults(view, prediction([2, 0, 1], equation)),
+    );
+    expect(hidden.panels.maps).toEqual(['model', 'observed']);
+    expect(hidden.panels.rows).toEqual(['model']);
+    expect(hidden.panels.equationToggle).toBe('off');
+    expect(shown.panels.rows).toEqual(['model', 'equation']);
+    expect(hidden.comparison.compared).toBe(2);
+    expect(shown.comparison.compared).toBe(2);
+    expect(hidden.comparison.model).toEqual(shown.comparison.model);
+    expect(hidden.comparison.model.sameClass).toBe(0.5);
+  });
+
+  it('counts the compared stations within the range of the equation', async () => {
+    const drawn: PageView[] = [];
+    const observed = {'7654301': 2, '7654302': 1};
+    const state = recordingState(quake('a', /* depth= */ 40, observed), drawn);
+    await state.render();
+    const results = pageResults(
+      drawn[0],
+      prediction([2, 1, 1], {classes: [2, 1, 1], withinRange: [1, 0, 1]}),
+    );
+    expect(results.equationRange).toEqual({stations: 2, withinRange: 1});
+  });
+
+  it('keeps the equation check across selections', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.setShowEquation(false);
+    await state.select(quake('b'));
+    expect(drawn.at(-1)?.showEquation).toBe(false);
   });
 });

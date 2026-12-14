@@ -68,6 +68,9 @@ export const ja: Messages = {
   summaryStrong: '震度5強以上',
   summaryStations: count => `${count}地点`,
   arvFixedModel: '学習モデルは全地点で地盤増幅度（ARV）を1.0に固定しています。',
+  arvFixedBoth: '両手法とも全地点で地盤増幅度（ARV）を1.0に固定しています。',
+  equationSkippedDeep:
+    '震源の深さが150 kmを超えるため、距離減衰式では予測しません。',
   detailsMore: '詳しく見る',
   methodsOpen: '計算方法',
 
@@ -110,5 +113,28 @@ export const ja: Messages = {
   chooserDuring: '公開モデルの学習期間中（2004〜2024年）',
   chooserNone: '該当する地震はありません。震央地名や発生年を変更してください。',
   methodsTitle: '計算方法と比較の条件',
+  methodsModel:
+    '公開モデルは2004〜2024年の地震の記録を使用して学習しています。学習期間中に発生した地震では、学習した記録が結果に影響している可能性があります。',
+  methodsEquationBefore: '',
+  methodsEquationSource: '司・翠川（1999）',
+  methodsEquationBetween:
+    'の地殻内地震の係数でS波速度600 m/sの基盤の最大速度を算出し、地盤増幅度と0.9を掛けて地表の最大速度とします。これを',
+  methodsIntensitySource: '翠川ほか（1999）',
+  methodsEquationAfter:
+    'の式で計測震度に換算します。観測点ごとの補正や深発地震の補正はしません。',
+  methodsArv:
+    '公開モデルは全地点の地盤増幅度（ARV）を1.0として学習しています。比較の条件を統一するため、距離減衰式でも全地点で1.0を使用します。',
+  methodsRangeCount: (stations, withinRange) =>
+    `今回の${stations}地点のうち、距離減衰式を導出したデータの範囲内にあるのは${withinRange}地点です。範囲外の計算結果も含めて表示しています。`,
+  methodsRangeSkipped:
+    'この地震は深さが150 kmを超えるため、距離減衰式は計算しません。',
+  methodsRangeTitle: '式の導出に使用されたデータの範囲',
+  methodsRange:
+    'モーメントマグニチュード（Mw）5.8〜8.3、深さ6〜120 kmです。震源距離の上限は、Mw 7.0以上で300 km、6.6以上で200 km、6.3以上で150 km、それ未満で100 kmとしています。範囲外の値は外挿です。深さが150 kmを超える地震は、距離減衰式では予測しません。',
+  methodsDistance:
+    '気象庁マグニチュードから0.171を引いてMwを算出します。断層までの距離には、震源距離からMwで推定した断層長の半分を引いた値と3 kmのうち大きい方を使用します。',
+  methodsComparisonTitle: '震度階級の一致',
+  methodsComparison:
+    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。「差が1階級以内」には同じ階級も含みます。予測が無感で観測が震度1なら、差は1階級です。観測記録のない地点は集計に含めません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
 };

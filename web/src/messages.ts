@@ -97,6 +97,10 @@ export interface Messages {
   summaryStations: (count: string) => string;
   /** The note that the model takes an ARV of 1.0 at every station. */
   arvFixedModel: string;
+  /** The note that both methods take an ARV of 1.0 at every station. */
+  arvFixedBoth: string;
+  /** Why the equation is not shown for a quake deeper than its limit. */
+  equationSkippedDeep: string;
   detailsMore: string;
   methodsOpen: string;
 
@@ -147,6 +151,32 @@ export interface Messages {
   chooserDuring: string;
   chooserNone: string;
   methodsTitle: string;
+  /** The training data of the served model. */
+  methodsModel: string;
+  /** The paragraph on the equation, split around links to its two sources. */
+  methodsEquationBefore: string;
+  methodsEquationSource: string;
+  methodsEquationBetween: string;
+  methodsIntensitySource: string;
+  methodsEquationAfter: string;
+  /** Why both methods take an ARV of 1.0. */
+  methodsArv: string;
+  /**
+   * How many of the stations the equation is scored or counted on are within
+   * the data it was fitted to, given both counts.
+   */
+  methodsRangeCount: (stations: string, withinRange: string) => string;
+  /** The range line for a quake deeper than the equation's limit. */
+  methodsRangeSkipped: string;
+  /** The title of the range of the data the equation was fitted to. */
+  methodsRangeTitle: string;
+  /** That range, and that the equation is extrapolated outside it. */
+  methodsRange: string;
+  /** How the moment magnitude and the fault distance are taken. */
+  methodsDistance: string;
+  methodsComparisonTitle: string;
+  /** Which stations the comparison counts, and how classes are compared. */
+  methodsComparison: string;
   settingsTitle: string;
 }
 

@@ -4,7 +4,7 @@
 /**
  * @fileoverview Keeps the disclaimer in view: while the one in the footer is
  * scrolled out of view, as it mostly is on a phone, a short version is pinned
- * to the bottom of the window.
+ * to the bottom of the window, with as much space kept below the page.
  */
 
 /** Calls back with whether an element is in view, whenever that changes. */
@@ -49,4 +49,34 @@ export function watchDisclaimer(
   observe(visible => {
     sticky.hidden = visible;
   });
+}
+
+/** Calls back with the height of an element, whenever it changes. */
+export type HeightObserver = (callback: (height: number) => void) => void;
+
+/** Returns an observer of the border box height of an element. */
+function resizeObserver(target: Element): HeightObserver {
+  return callback => {
+    new ResizeObserver(entries => {
+      for (const entry of entries) {
+        callback(entry.borderBoxSize[0]?.blockSize ?? 0);
+      }
+    }).observe(target);
+  };
+}
+
+/**
+ * Keeps space below the page as tall as the pinned line, so that the line
+ * covers none of the page's end. A hidden line is 0 pixels tall.
+ * @param sticky The short version pinned to the bottom of the window.
+ * @param setSpace Sets the space below the page, in pixels.
+ * @param observe Reports the line's height. The default watches it with a
+ *     ResizeObserver.
+ */
+export function reserveSpace(
+  sticky: Element,
+  setSpace: (space: number) => void,
+  observe: HeightObserver = resizeObserver(sticky),
+): void {
+  observe(setSpace);
 }

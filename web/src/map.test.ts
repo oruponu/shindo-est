@@ -5,8 +5,10 @@ import {Map as MapLibreMap} from 'maplibre-gl';
 import {describe, expect, it} from 'vitest';
 
 import {
+  Reveal,
   keepNorthUp,
   kmPerPixel,
+  revealMaps,
   scaleBar,
   scaleFitsBelow,
   syncMaps,
@@ -26,6 +28,8 @@ class FakeMap {
   zoom = 4;
   readonly jumps: Camera[] = [];
   resizes = 0;
+  /** Runs on each resize, to see the page as the map would measure it. */
+  onResize = () => {};
   private readonly moveHandlers: Array<() => void> = [];
 
   on(event: string, handler: () => void): this {
@@ -51,6 +55,7 @@ class FakeMap {
 
   resize(): this {
     this.resizes++;
+    this.onResize();
     return this;
   }
 
@@ -110,6 +115,53 @@ describe('syncMaps', () => {
     second.place([141, 39], 5);
     expect(first.jumps).toEqual([]);
     expect(third.jumps).toEqual([]);
+  });
+});
+
+describe('revealMaps', () => {
+  it('hides and shows every element before resizing a map', () => {
+    const fakes = threeMaps();
+    const group = syncMaps(fakes.map(fake => fake.asMap()));
+    const hidden = [false, false, false];
+    const seen: boolean[][] = [];
+    for (const fake of fakes) {
+      fake.onResize = () => {
+        seen.push([...hidden]);
+      };
+    }
+    const visible = [true, false, true];
+    revealMaps(
+      group,
+      fakes.map((fake, index) => ({
+        map: fake.asMap(),
+        visible: visible[index],
+        hide: (hide: boolean) => {
+          hidden[index] = hide;
+        },
+      })),
+    );
+    expect(seen).toEqual([
+      [false, true, false],
+      [false, true, false],
+    ]);
+    expect(group.visibleMap()).toBe(fakes[0].asMap());
+  });
+
+  it('keeps the camera when the only visible map changes', () => {
+    const fakes = threeMaps();
+    const group = syncMaps(fakes.map(fake => fake.asMap()));
+    const entries = (shown: number): Reveal[] =>
+      fakes.map((fake, index) => ({
+        map: fake.asMap(),
+        visible: index === shown,
+        hide: () => {},
+      }));
+    revealMaps(group, entries(0));
+    fakes[0].place([139.7, 35.6], 8);
+    revealMaps(group, entries(1));
+    expect(fakes[1].center).toEqual([139.7, 35.6]);
+    expect(fakes[1].zoom).toBe(8);
+    expect(group.visibleMap()).toBe(fakes[1].asMap());
   });
 });
 

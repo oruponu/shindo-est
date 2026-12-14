@@ -111,6 +111,8 @@ a {
 #page {
   margin: auto;
   width: min(calc(100% - clamp(48px, 9vw, 176px)), 1256px);
+  /* Below the page, the pinned disclaimer's height, which main.ts keeps. */
+  padding: 0 0 var(--sticky-space, 0);
 }
 
 header,
@@ -1350,7 +1352,7 @@ header {
   --views: 3;
 }
 
-.maps:has(.plot[data-method='equation'][hidden]) {
+.maps:has(.key[data-method='equation'][hidden]) {
   --views: 2;
 }
 
@@ -1511,6 +1513,7 @@ header {
 
 .explain,
 #timing,
+#equation-note,
 #training-note,
 #arv-note,
 .footnotes {
@@ -1523,6 +1526,7 @@ header {
   margin: 10px 0 0;
 }
 
+#equation-note,
 #training-note {
   color: #884800;
   margin-top: 10px;
@@ -1954,6 +1958,7 @@ footer {
     display: block;
   }
 
+  #equation-note,
   #training-note {
     margin: 2px 0 6px;
   }
