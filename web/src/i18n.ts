@@ -77,6 +77,28 @@ export function formatOriginTime(iso: string, language: Language): string {
   return `${text} JST`;
 }
 
+/**
+ * Returns an origin time, as ISO 8601 text, as YYYY/MM/DD HH:MM in JST, which
+ * reads the same in every language and fits the quake list.
+ */
+export function formatShortTime(iso: string): string {
+  const parts = new Intl.DateTimeFormat(LOCALES.en, {
+    timeZone: TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find(candidate => candidate.type === type)?.value ?? '';
+  return (
+    `${part('year')}/${part('month')}/${part('day')} ` +
+    `${part('hour')}:${part('minute')}`
+  );
+}
+
 /** Returns the text message of a key, failing for a key that is not one. */
 function textOf(messages: Messages, key: string): string {
   // The key may be any string: the typeof check below rejects anything that

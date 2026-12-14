@@ -9,6 +9,7 @@ import {
   currentLanguage,
   formatCount,
   formatOriginTime,
+  formatShortTime,
   formatPercent,
 } from './i18n';
 import {LABELS} from './intensity';
@@ -77,6 +78,10 @@ describe('formatters', () => {
   it('writes the origin time in JST in Japanese, year first', () => {
     const text = formatOriginTime('2026-07-28T07:27:15.2Z', 'ja');
     expect(text).toMatch(/^2026\D+7\D+28\D+16:27$/);
+  });
+
+  it('writes the short origin time in JST with digits only', () => {
+    expect(formatShortTime('2026-07-28T07:27:15.2Z')).toBe('2026/07/28 16:27');
   });
 });
 
