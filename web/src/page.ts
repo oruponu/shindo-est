@@ -38,17 +38,22 @@ export interface PageView {
 /** Keeps what the page shows and redraws it when that changes. */
 export class PageState {
   private view: PageView;
+  /** The state last drawn in full, or null before the first draw. */
+  private drawn: PageView | null = null;
   private generation = 0;
 
   /**
    * @param mapsReady Resolves when the maps can be drawn on.
    * @param draw Draws the whole page from the state.
+   * @param fail Shows why a draw failed. The state then goes back to the last
+   *     state drawn, which the page still shows.
    */
   constructor(
     quake: Quake,
     language: Language,
     private readonly mapsReady: Promise<void>,
     private readonly draw: (view: Readonly<PageView>) => void,
+    private readonly fail: (error: unknown) => void,
   ) {
     this.view = {
       quake,
@@ -84,14 +89,24 @@ export class PageState {
 
   /**
    * Draws the page from the state once the maps have loaded. When the state
-   * changes again before then, only the last state is drawn.
+   * changes again before then, only the last state is drawn. A draw that
+   * fails is passed to fail, so the returned promise does not reject.
    */
   async render(): Promise<void> {
     this.generation += 1;
     const generation = this.generation;
     await this.mapsReady;
-    if (generation === this.generation) {
+    if (generation !== this.generation) {
+      return;
+    }
+    try {
       this.draw(this.view);
+      this.drawn = this.view;
+    } catch (error) {
+      if (this.drawn !== null) {
+        this.view = this.drawn;
+      }
+      this.fail(error);
     }
   }
 }

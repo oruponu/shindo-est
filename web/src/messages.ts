@@ -74,6 +74,8 @@ export interface Messages {
   loading: string;
   /** The line shown when the data could not be loaded, given the reason. */
   loadFailed: (reason: string) => string;
+  /** The line shown when a quake could not be drawn, given the reason. */
+  drawFailed: (reason: string) => string;
   /** The line shown when the page is served without data. */
   noData: string;
   /** The label of the table that compares the predictions with the record. */

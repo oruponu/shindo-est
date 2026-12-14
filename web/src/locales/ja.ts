@@ -53,6 +53,7 @@ export const ja: Messages = {
 
   loading: 'モデルと観測データを読み込んでいます…',
   loadFailed: reason => `データを読み込めませんでした（${reason}）。`,
+  drawFailed: reason => `この地震を表示できませんでした（${reason}）。`,
   noData: '公開データがありません。',
   summaryComparisonLabel: '予測と観測の震度階級の比較',
   summaryCountLabel: '条件を指定した予測',

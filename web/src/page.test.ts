@@ -33,6 +33,11 @@ describe('initialQuake', () => {
   });
 });
 
+/** Fails a test on a draw that was expected to succeed. */
+function unexpected(error: unknown): never {
+  throw error;
+}
+
 describe('PageState', () => {
   it('selecting before maps load draws the last choice', async () => {
     let mapsLoaded = () => {};
@@ -40,9 +45,15 @@ describe('PageState', () => {
       mapsLoaded = resolve;
     });
     const drawn: PageView[] = [];
-    const state = new PageState(quake('a'), 'ja', mapsReady, view => {
-      drawn.push(view);
-    });
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      mapsReady,
+      view => {
+        drawn.push(view);
+      },
+      unexpected,
+    );
     const first = state.select(quake('b'));
     const second = state.select(quake('c'));
     mapsLoaded();
@@ -52,9 +63,15 @@ describe('PageState', () => {
 
   it('starts a new selection as a past quake with no station', async () => {
     const drawn: PageView[] = [];
-    const state = new PageState(quake('a'), 'ja', Promise.resolve(), view => {
-      drawn.push(view);
-    });
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      Promise.resolve(),
+      view => {
+        drawn.push(view);
+      },
+      unexpected,
+    );
     await state.selectStation('1000000');
     await state.select(quake('b'));
     expect(drawn.at(-1)).toEqual({
@@ -68,11 +85,56 @@ describe('PageState', () => {
 
   it('keeps the shown map across selections', async () => {
     const drawn: PageView[] = [];
-    const state = new PageState(quake('a'), 'ja', Promise.resolve(), view => {
-      drawn.push(view);
-    });
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      Promise.resolve(),
+      view => {
+        drawn.push(view);
+      },
+      unexpected,
+    );
     await state.showMap('observed');
     await state.select(quake('b'));
     expect(drawn.at(-1)?.shownMap).toBe('observed');
+  });
+
+  it('goes back to the last quake drawn when a draw fails', async () => {
+    const errors: unknown[] = [];
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      Promise.resolve(),
+      view => {
+        if (view.quake.id === 'b') {
+          throw new Error('no prediction');
+        }
+      },
+      error => {
+        errors.push(error);
+      },
+    );
+    await state.render();
+    await state.select(quake('b'));
+    expect(errors).toEqual([new Error('no prediction')]);
+    expect(state.currentView().quake.id).toBe('a');
+  });
+
+  it('reports a failed first draw', async () => {
+    const errors: unknown[] = [];
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      Promise.resolve(),
+      () => {
+        throw new Error('no maps');
+      },
+      error => {
+        errors.push(error);
+      },
+    );
+    await state.render();
+    expect(errors).toEqual([new Error('no maps')]);
+    expect(state.currentView().quake.id).toBe('a');
   });
 });

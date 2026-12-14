@@ -261,6 +261,9 @@ class Page {
       view => {
         this.draw(view);
       },
+      error => {
+        showFailure(this.messages.drawFailed(errorMessage(error)));
+      },
     );
     this.watch();
     this.showSources();
@@ -438,13 +441,27 @@ class Page {
     return prediction;
   }
 
-  /** Draws the whole page from its state. */
+  /**
+   * Draws the whole page from its state. What can fail is worked out before
+   * the page changes, so a failed draw leaves the last one in place.
+   */
   private draw(view: Readonly<PageView>): void {
     const {quake} = view;
     const messages = this.messages;
     // TODO: Pass the equation toggle once the page can show the equation.
-    const panels = panelsFor(view.mode, quake.hypocenter.depth, false);
+    const panels = panelsFor(
+      view.mode,
+      quake.hypocenter.depth,
+      /* showEquation= */ false,
+    );
     const prediction = this.predictionFor(quake);
+    const comparison = compareMethods(
+      quake,
+      prediction.sites,
+      prediction.classes,
+      /* equation= */ null,
+    );
+    const counts = {model: scenarioCount(prediction.classes), equation: null};
     showPoints(this.maps.model, predictedPoints(prediction));
     showPoints(
       this.maps.observed,
@@ -457,8 +474,8 @@ class Page {
     renderSummary(
       element('summary', HTMLElement),
       panels,
-      compareMethods(quake, prediction.sites, prediction.classes, null),
-      {model: scenarioCount(prediction.classes), equation: null},
+      comparison,
+      counts,
       messages,
       view.language,
     );
