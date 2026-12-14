@@ -1,6 +1,9 @@
 shindo-est
 Copyright (c) 2026 oruponu
 The code is licensed under the MIT License (see LICENSE).
+The demo page in web/ bundles third-party code and the Noto Sans and Noto
+Sans JP fonts (SIL Open Font License 1.1); their notices are in
+web/public/THIRD-PARTY-NOTICES.txt.
 
 This repository also contains data from the following sources.
 
