@@ -3,3 +3,9 @@
 
 /data/model.bin
   Content-Type: application/octet-stream
+
+/map/*
+  Cache-Control: public, max-age=3600
+
+/map/*.geojson
+  Content-Type: application/geo+json
