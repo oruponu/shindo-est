@@ -4,7 +4,13 @@
 import {Map as MapLibreMap} from 'maplibre-gl';
 import {describe, expect, it} from 'vitest';
 
-import {keepNorthUp, syncMaps} from './map';
+import {
+  keepNorthUp,
+  kmPerPixel,
+  scaleBar,
+  scaleFitsBelow,
+  syncMaps,
+} from './map';
 
 interface Camera {
   center: [number, number];
@@ -120,5 +126,44 @@ describe('keepNorthUp', () => {
       keyboard: handler('keys'),
     });
     expect(turnedOff.sort()).toEqual(['keys', 'touch']);
+  });
+});
+
+describe('kmPerPixel', () => {
+  it('spans the equator in 512 pixels at zoom 0', () => {
+    expect(kmPerPixel(0, 0)).toBeCloseTo(40075.016686 / 512, 6);
+  });
+
+  it('halves with each zoom level and with the cosine of 60 degrees', () => {
+    expect(kmPerPixel(60, 1)).toBeCloseTo(40075.016686 / 512 / 4, 6);
+  });
+});
+
+describe('scaleBar', () => {
+  it('takes the longest round length within 85 pixels', () => {
+    expect(scaleBar(2, 600)).toEqual({km: 100, pixels: 50});
+  });
+
+  it('keeps within a fifth of a narrow map', () => {
+    expect(scaleBar(1, 300)).toEqual({km: 50, pixels: 50});
+    expect(scaleBar(1, 200)).toEqual({km: 20, pixels: 20});
+  });
+
+  it('writes small lengths without rounding errors', () => {
+    expect(scaleBar(0.001, 600)).toEqual({km: 0.05, pixels: 50});
+  });
+});
+
+describe('scaleFitsBelow', () => {
+  it('fits when the longest bar ends short of the attribution', () => {
+    // 15 + min(85, 0.2 * 600) + 6 = 106.
+    expect(scaleFitsBelow(600, 106)).toBe(true);
+    expect(scaleFitsBelow(600, 105)).toBe(false);
+  });
+
+  it('allows for the shorter bar of a narrow map', () => {
+    // 15 + 0.2 * 345 + 6 = 90.
+    expect(scaleFitsBelow(345, 90)).toBe(true);
+    expect(scaleFitsBelow(345, 89)).toBe(false);
   });
 });

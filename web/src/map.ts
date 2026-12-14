@@ -48,6 +48,109 @@ export function keepNorthUp(map: {
   map.keyboard.disableRotation();
 }
 
+/** The length of the equator in kilometers, which MapLibre's zoom 0 spans. */
+const EQUATOR_KM = 40075.016686;
+/** The width of the world in pixels at zoom 0. */
+const WORLD_PIXELS = 512;
+/** The longest scale bar in pixels, and its longest share of the map. */
+const SCALE_MAX = 85;
+const SCALE_SHARE = 0.2;
+/** The distance in pixels of the scale bar from the map's left edge. */
+const SCALE_INSET = 15;
+/** The space in pixels kept between the scale bar and the attribution. */
+const SCALE_GAP = 6;
+
+/** Returns the kilometers per pixel at a latitude and zoom. */
+export function kmPerPixel(latitude: number, zoom: number): number {
+  return (
+    (EQUATOR_KM * Math.cos((latitude * Math.PI) / 180)) /
+    (WORLD_PIXELS * 2 ** zoom)
+  );
+}
+
+/** Returns the longest bar a map of a width may show, in pixels. */
+function longestBar(mapWidth: number): number {
+  return Math.min(SCALE_MAX, mapWidth * SCALE_SHARE);
+}
+
+/**
+ * Returns the length of a scale bar: the longest of 1, 2, or 5 times a power
+ * of ten kilometers that is shorter than the longest bar.
+ */
+export function scaleBar(
+  kmPerPixel: number,
+  mapWidth: number,
+): {km: number; pixels: number} {
+  let km = 0.01;
+  for (let power = -2; power <= 4; power++) {
+    for (const digit of [1, 2, 5]) {
+      const candidate = digit * 10 ** power;
+      if (candidate / kmPerPixel < longestBar(mapWidth)) {
+        km = candidate;
+      }
+    }
+  }
+  return {km, pixels: km / kmPerPixel};
+}
+
+/**
+ * Returns whether the scale bar fits in the lower left of a map, where it
+ * shares the bottom with the attribution. The longest bar the map may show
+ * decides, so the bar does not jump between corners as the map zooms.
+ * @param attributionLeft The distance of the attribution from the map's left
+ *     edge, in pixels.
+ */
+export function scaleFitsBelow(
+  mapWidth: number,
+  attributionLeft: number,
+): boolean {
+  return SCALE_INSET + longestBar(mapWidth) + SCALE_GAP <= attributionLeft;
+}
+
+/**
+ * Shows a scale bar: a length over a bracket. It is in the lower left of a
+ * map, or in the upper left when the attribution leaves no room below.
+ */
+export function addScale(map: MapLibreMap): void {
+  const svg = 'http://www.w3.org/2000/svg';
+  const bar = document.createElementNS(svg, 'svg');
+  bar.classList.add('scale-bar');
+  bar.setAttribute('aria-hidden', 'true');
+  const label = document.createElementNS(svg, 'text');
+  label.setAttribute('x', '0');
+  label.setAttribute('y', '8');
+  const halo = document.createElementNS(svg, 'path');
+  halo.classList.add('halo');
+  const line = document.createElementNS(svg, 'path');
+  bar.append(label, halo, line);
+  const container = map.getContainer();
+  container.append(bar);
+  const update = () => {
+    const width = container.clientWidth;
+    const {km, pixels} = scaleBar(
+      kmPerPixel(map.getCenter().lat, map.getZoom()),
+      width,
+    );
+    label.textContent = `${km} km`;
+    const shape = `M0 15V19H${pixels.toFixed(1)}V15`;
+    halo.setAttribute('d', shape);
+    line.setAttribute('d', shape);
+    const attribution = container.querySelector('.attribution');
+    const below =
+      attribution === null ||
+      scaleFitsBelow(
+        width,
+        attribution.getBoundingClientRect().left -
+          container.getBoundingClientRect().left,
+      );
+    bar.classList.toggle('top', !below);
+  };
+  map.on('move', update);
+  map.on('resize', update);
+  map.once('load', update);
+  update();
+}
+
 /** Creates a map of Japan in a container, without points. */
 export function createMap(container: HTMLElement): MapLibreMap {
   setWorkerUrl(workerUrl);
@@ -63,6 +166,7 @@ export function createMap(container: HTMLElement): MapLibreMap {
     touchPitch: false,
   });
   keepNorthUp(map);
+  addScale(map);
   return map;
 }
 

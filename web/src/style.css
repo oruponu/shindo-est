@@ -322,6 +322,46 @@ nav .custom {
   box-shadow: 0 2px 4px #1934490b;
 }
 
+/* bottom: 10px puts the bracket, 3px above the box's bottom, 13px above the
+   map's bottom, matching the 13px of .top. */
+.scale-bar {
+  position: absolute;
+  left: 15px;
+  bottom: 10px;
+  z-index: 2;
+  width: 1px;
+  height: 22px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.scale-bar.top {
+  top: 13px;
+  bottom: auto;
+}
+
+.scale-bar text {
+  font: 600 11px var(--font-family);
+  dominant-baseline: middle;
+  fill: #425d70;
+  stroke: rgb(255 255 255 / 96%);
+  stroke-width: 3.2px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.scale-bar path {
+  fill: none;
+  stroke: #496579;
+  stroke-width: 1.4px;
+  stroke-linejoin: round;
+}
+
+.scale-bar .halo {
+  stroke: rgb(255 255 255 / 96%);
+  stroke-width: 3.2px;
+}
+
 .zoom button {
   height: 34px;
   width: 35px;
