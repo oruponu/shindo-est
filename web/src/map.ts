@@ -20,6 +20,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
 import {MAX_ZOOM, POINTS, mapStyle} from './basemap';
 import {Hypocenter} from './quake';
+import {Bounds, JAPAN} from './view';
 
 /** The properties of each point that showPoints draws. */
 export interface PointProperties {
@@ -29,13 +30,11 @@ export interface PointProperties {
   class: number;
 }
 
-const JAPAN: [[number, number], [number, number]] = [
-  [122, 24],
-  [154, 46],
-];
 const FIT_PADDING = 40;
 const FIT_MAX_ZOOM = 9;
 const MULTIPLICATION_SIGN = String.fromCharCode(0xd7);
+// Each click zooms by 1.55 times, which is log2(1.55) levels.
+const ZOOM_STEP = Math.log2(1.55);
 
 const epicenters = new WeakMap<MapLibreMap, Marker>();
 
@@ -60,7 +59,8 @@ export function createMap(container: HTMLElement): MapLibreMap {
     style: mapStyle(document.baseURI),
     bounds: JAPAN,
     maxZoom: MAX_ZOOM,
-    attributionControl: {compact: false},
+    // addAttribution shows the base map's own attribution instead.
+    attributionControl: false,
     dragRotate: false,
     pitchWithRotate: false,
     touchPitch: false,
@@ -133,6 +133,8 @@ export interface MapGroup {
    * is hidden.
    */
   camera(): Camera | null;
+  /** Returns a visible map, or null when every map is hidden. */
+  visibleMap(): MapLibreMap | null;
 }
 
 /** Moves and zooms the visible maps together, whichever of them moves. */
@@ -182,7 +184,79 @@ export function syncMaps(maps: readonly MapLibreMap[]): MapGroup {
       }
     },
     camera: () => last,
+    visibleMap: () => visible.values().next().value ?? null,
   };
+}
+
+/** The buttons that zoom whichever map is visible. */
+export interface ZoomButtons {
+  zoomIn: HTMLElement;
+  zoomOut: HTMLElement;
+  reset: HTMLElement;
+}
+
+/**
+ * Makes the shared zoom buttons zoom the visible maps, and the reset button
+ * call onReset. The other maps follow through the group.
+ */
+export function addZoomButtons(
+  buttons: ZoomButtons,
+  group: MapGroup,
+  onReset: () => void,
+): void {
+  const zoomBy = (levels: number) => {
+    const map = group.visibleMap();
+    map?.zoomTo(map.getZoom() + levels);
+  };
+  buttons.zoomIn.addEventListener('click', () => {
+    zoomBy(ZOOM_STEP);
+  });
+  buttons.zoomOut.addEventListener('click', () => {
+    zoomBy(-ZOOM_STEP);
+  });
+  buttons.reset.addEventListener('click', () => {
+    onReset();
+  });
+}
+
+/**
+ * Shows the attribution of the base map in the lower right of a map, as a
+ * link to the full sources at the bottom of the page, and returns a function
+ * that redraws it in the current text.
+ */
+export function addAttribution(
+  map: MapLibreMap,
+  text: () => string,
+  sourcesHref: string,
+): () => void {
+  const link = document.createElement('a');
+  link.href = sourcesHref;
+  const container = document.createElement('div');
+  container.className = 'maplibregl-ctrl maplibregl-ctrl-attrib attribution';
+  container.append(link);
+  const draw = () => {
+    link.textContent = text();
+  };
+  draw();
+  map.addControl(
+    {
+      onAdd: () => container,
+      onRemove: () => {
+        container.remove();
+      },
+    },
+    'bottom-right',
+  );
+  return draw;
+}
+
+/** Shows a box on a map at once, with padding in pixels on each side. */
+export function fitView(
+  map: MapLibreMap,
+  bounds: Bounds,
+  padding: number,
+): void {
+  map.fitBounds(bounds, {padding, maxZoom: MAX_ZOOM, animate: false});
 }
 
 /** Marks the epicenter of a hypocenter, or removes the mark for null. */

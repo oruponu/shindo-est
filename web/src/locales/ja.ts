@@ -36,6 +36,7 @@ export const ja: Messages = {
   zoomIn: '拡大',
   zoomOut: '縮小',
   resetView: '初期の範囲に戻す',
+  baseMapAttribution: '地図データ：気象庁GISデータ（加工）',
 
   showEquation: '距離減衰式を表示',
   legendLabel: '震度の凡例',

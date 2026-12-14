@@ -47,6 +47,11 @@ export interface Messages {
   zoomIn: string;
   zoomOut: string;
   resetView: string;
+  /**
+   * The attribution in the corner of each map; it links to the sources at the
+   * bottom of the page.
+   */
+  baseMapAttribution: string;
 
   // Below the maps.
   showEquation: string;

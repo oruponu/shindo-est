@@ -13,7 +13,14 @@ import {watchDisclaimer} from './disclaimer';
 import {CLASS_LABELS, applyMessages, currentLanguage} from './i18n';
 import {COLORS} from './intensity';
 import {ja} from './locales/ja';
-import {createMap, syncMaps} from './map';
+import {
+  addAttribution,
+  addZoomButtons,
+  createMap,
+  fitView,
+  syncMaps,
+} from './map';
+import {JAPAN} from './view';
 
 const LOWEST_DRAWN_CLASS = 1;
 
@@ -47,9 +54,28 @@ function main(): void {
     element('sticky-disclaimer', HTMLElement),
   );
   showLegend(element('legend', HTMLElement));
-  const modelMap = createMap(element('map-model', HTMLElement));
-  const observedMap = createMap(element('map-observed', HTMLElement));
-  syncMaps([modelMap, observedMap]);
+  const maps = [
+    createMap(element('map-model', HTMLElement)),
+    createMap(element('map-observed', HTMLElement)),
+  ];
+  const group = syncMaps(maps);
+  for (const map of maps) {
+    addAttribution(map, () => ja.baseMapAttribution, '#sources');
+  }
+  addZoomButtons(
+    {
+      zoomIn: element('zoom-in', HTMLButtonElement),
+      zoomOut: element('zoom-out', HTMLButtonElement),
+      reset: element('zoom-reset', HTMLButtonElement),
+    },
+    group,
+    () => {
+      const map = group.visibleMap();
+      if (map !== null) {
+        fitView(map, JAPAN, 0);
+      }
+    },
+  );
 }
 
 main();

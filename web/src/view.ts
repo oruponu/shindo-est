@@ -11,6 +11,12 @@ import {Hypocenter} from './quake';
 /** A box of [[west, south], [east, north]], in degrees. */
 export type Bounds = [[number, number], [number, number]];
 
+/** The box of Japan that the maps show before a quake is picked. */
+export const JAPAN: Bounds = [
+  [122, 24],
+  [154, 46],
+];
+
 const RADIANS = Math.PI / 180;
 
 // The near views that the prototype fixed for these three quakes.
