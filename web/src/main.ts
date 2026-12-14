@@ -80,12 +80,7 @@ const OFFSET = 0;
  * The controls that later stages of the page wire, hidden until then so that
  * none of them does nothing when pressed.
  */
-const UNWIRED = [
-  'custom-source',
-  'edit-source',
-  'settings-toggle',
-  'details-toggle',
-];
+const UNWIRED = ['custom-source', 'settings-toggle', 'details-toggle'];
 
 /** Returns the element of a type that the page marks with a data-ref. */
 function element<T extends HTMLElement>(ref: string, type: new () => T): T {

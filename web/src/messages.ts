@@ -31,7 +31,6 @@ export interface Messages {
   quakeChoose: string;
   quakeNext: string;
   customSource: string;
-  editSource: string;
   /** The label before the depth of the chosen quake. */
   quakeDepth: string;
   /** The label before the highest observed class of the chosen quake. */

@@ -227,24 +227,10 @@ nav .custom {
   font-size: 15px;
 }
 
-#edit {
-  width: 32px;
-  height: 34px;
-  margin-left: -10px;
-  border-radius: 8px;
-  color: var(--blue);
-}
-
-#edit:hover,
 .exit:hover,
 .zoom button:hover,
 #dismiss:hover {
   background: var(--wash);
-}
-
-#edit svg {
-  width: 17px;
-  height: 17px;
 }
 
 #change {
@@ -961,10 +947,6 @@ pre {
     font-size: 13px;
   }
 
-  #edit {
-    margin-left: auto;
-  }
-
   #plots {
     grid-template-columns: 100%;
   }
@@ -1108,10 +1090,6 @@ pre {
     font-size: 12px;
     gap: 6px;
   }
-
-  #edit {
-    width: 24px;
-  }
 }
 
 @media (max-width: 350px) {
@@ -1129,7 +1107,6 @@ pre {
   .zoom,
   .extent,
   #more,
-  #edit,
   .links,
   .exit,
   #sticky {

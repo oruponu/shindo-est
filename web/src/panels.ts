@@ -12,11 +12,8 @@ export const EQUATION_DEPTH_LIMIT = 150;
 /** A source of classes that the page can show on a map. */
 export type Method = 'model' | 'equation' | 'observed';
 
-/**
- * A past quake as recorded, a past quake whose hypocenter was edited, or a
- * hypocenter entered by hand.
- */
-export type Mode = 'past' | 'edited' | 'scenario';
+/** A past quake as recorded, or a hypocenter entered by hand. */
+export type Mode = 'past' | 'scenario';
 
 /** What the page shows. */
 export interface Panels {

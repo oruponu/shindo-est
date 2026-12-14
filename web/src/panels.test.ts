@@ -45,26 +45,6 @@ describe('panelsFor', () => {
     });
   });
 
-  it('counts instead of comparing for an edited quake', () => {
-    expect(panelsFor('edited', 40, true)).toEqual({
-      maps: ['model', 'equation', 'observed'],
-      tabs: true,
-      rows: ['model', 'equation'],
-      scoring: 'count',
-      equationToggle: 'on',
-    });
-  });
-
-  it('disables the equation for an edited quake deeper than 150 km', () => {
-    expect(panelsFor('edited', 200, true)).toEqual({
-      maps: ['model', 'observed'],
-      tabs: true,
-      rows: ['model'],
-      scoring: 'count',
-      equationToggle: 'disabled',
-    });
-  });
-
   it('shows predictions only for a scenario down to 150 km', () => {
     expect(panelsFor('scenario', 30, true)).toEqual({
       maps: ['model', 'equation'],

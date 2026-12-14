@@ -22,7 +22,6 @@ export const ja: Messages = {
   quakeChoose: '地震を選択',
   quakeNext: '次の地震',
   customSource: '震源を指定',
-  editSource: '震源とマグニチュードを変更',
   quakeDepth: '深さ',
   quakeObservedMax: '最大震度',
   quakeNoRecord: '記録なし',
