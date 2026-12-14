@@ -19,9 +19,10 @@ where applicable, its version, copyright notices and the names of its license
 texts. The license texts are in section 5, under the names in brackets.
 
 This file covers only the code in the page. It does not cover the data files
-under data/ (the model, the station list and the quake files) or the map tiles
-that the page loads from GSI. When the page is hosted, scripts/fetch-release.js
-fetches the data files from a GitHub Release and the build includes them.
+under data/ (the model, the station list and the quake files) or the base map
+data under map/, whose source and license terms are in map/NOTICE.txt. When the
+page is hosted, scripts/fetch-release.js fetches the data files from a GitHub
+release, and the build includes them.
 
 This file is encoded in UTF-8 because it reproduces license texts and copyright
 notices verbatim. It is maintained manually, without a generator: when the npm
