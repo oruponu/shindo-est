@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "wasm": "node scripts/build-wasm.js",
     "fetch-release": "node scripts/fetch-release.js",
+    "map": "node scripts/build-map.js",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
@@ -23,6 +24,7 @@
     "@types/node": "^26.6.11",
     "globals": "^17.15.0",
     "gts": "^7.0.0",
+    "mapshaper": "0.8.23",
     "typescript": "~6.0.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",

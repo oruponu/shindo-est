@@ -258,7 +258,7 @@ body:not(.scenario-mode) .scenario-only {
 }
 
 .legend i {
-  border: 0.75px solid rgba(32, 32, 32, 0.7);
+  border: 0.78px solid rgba(32, 44, 53, 0.76);
   border-radius: 50%;
   height: 12px;
   width: 12px;

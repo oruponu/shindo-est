@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * @fileoverview The maps of the page: a base map of GSI Tiles, a layer of
- * stations colored by class, and the epicenter.
+ * @fileoverview The maps of the page: a base map drawn from JMA GIS data, a
+ * layer of stations colored by class, and the epicenter.
  */
 
 import {
@@ -11,14 +11,13 @@ import {
   LngLatBounds,
   Map as MapLibreMap,
   Marker,
-  StyleSpecification,
   setWorkerUrl,
 } from 'maplibre-gl';
 // MapLibre looks for its worker next to its own module, which bundling
 // moves; Vite copies the worker and gives its URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
-import {COLORS} from './intensity';
+import {MAX_ZOOM, POINTS, mapStyle} from './basemap';
 import {Hypocenter} from './quake';
 
 /** The properties of each point that showPoints draws. */
@@ -28,59 +27,6 @@ export interface PointProperties {
   /** The class number, 1 to 9, which picks the color. */
   class: number;
 }
-
-const BASE_MAP = 'pale';
-const POINTS = 'points';
-const GSI_TILES =
-  '<a href="https://maps.gsi.go.jp/development/ichiran.html" ' +
-  'target="_blank" rel="noopener">GSI Tiles</a>';
-
-const STYLE: StyleSpecification = {
-  version: 8,
-  sources: {
-    [BASE_MAP]: {
-      type: 'raster',
-      tiles: ['https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png'],
-      tileSize: 256,
-      minzoom: 2,
-      maxzoom: 18,
-      attribution: GSI_TILES,
-    },
-    [POINTS]: {
-      type: 'geojson',
-      data: {type: 'FeatureCollection', features: []},
-    },
-  },
-  layers: [
-    {id: BASE_MAP, type: 'raster', source: BASE_MAP},
-    {
-      id: POINTS,
-      type: 'circle',
-      source: POINTS,
-      layout: {'circle-sort-key': ['get', 'class']},
-      paint: {
-        'circle-color': [
-          'to-color',
-          ['at', ['get', 'class'], ['literal', [...COLORS]]],
-        ],
-        'circle-radius': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          4,
-          2.5,
-          8,
-          5,
-          12,
-          9,
-        ],
-        // The light classes need an edge to stand out from the pale map.
-        'circle-stroke-color': 'rgba(32, 32, 32, 0.7)',
-        'circle-stroke-width': 0.75,
-      },
-    },
-  ],
-};
 
 const JAPAN: [[number, number], [number, number]] = [
   [122, 24],
@@ -97,8 +43,9 @@ export function createMap(container: HTMLElement): MapLibreMap {
   setWorkerUrl(workerUrl);
   return new MapLibreMap({
     container,
-    style: STYLE,
+    style: mapStyle(document.baseURI),
     bounds: JAPAN,
+    maxZoom: MAX_ZOOM,
     attributionControl: {compact: false},
     dragRotate: false,
     pitchWithRotate: false,

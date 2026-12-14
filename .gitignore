@@ -7,3 +7,5 @@ web/node_modules/
 web/dist/
 web/public/data/
 web/src/wasm/
+web/map-source/
+web/.build-map-*/

@@ -29,19 +29,21 @@ export const LABELS: readonly string[] = [
 ];
 
 /**
- * The color of each class number, 0 to 9. Classes 1 to 9 grow darker in
- * steps of OKLab lightness above 0.06, from yellow through red to dark
- * purple; class 0, which the maps do not draw, is gray.
+ * The color of each class number, 0 to 9. Classes 1 and 2 are blue and green;
+ * from class 3 onward, the colors run from yellow through red to dark indigo
+ * and grow darker at each step, so that people with color vision deficiencies
+ * can still tell the order by lightness. Class 0, which the maps do not draw,
+ * is a pale blue-gray.
  */
 export const COLORS: readonly string[] = [
-  '#d9d9d9',
-  '#fde68a',
-  '#fcc65a',
-  '#f9a03f',
-  '#f2762e',
-  '#e04c2b',
-  '#c0292b',
-  '#92172c',
-  '#651233',
-  '#3b0b38',
+  '#f2f7fc',
+  '#a2d0ff',
+  '#52db9b',
+  '#e8cf23',
+  '#fc911d',
+  '#fb5b40',
+  '#e43968',
+  '#c4237a',
+  '#7e2b90',
+  '#322474',
 ];
