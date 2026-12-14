@@ -6,6 +6,7 @@
  * points that the maps draw.
  */
 
+import {EQUATION_DEPTH_LIMIT} from './panels';
 import {Hypocenter} from './quake';
 
 /** A box of [[west, south], [east, north]], in degrees. */
@@ -19,7 +20,7 @@ export const JAPAN: Bounds = [
 
 const RADIANS = Math.PI / 180;
 
-// The near views that the prototype fixed for these three quakes.
+/** The near views that the prototype fixed for these three quakes. */
 const FIXED_NEAR_VIEWS: ReadonlyMap<string, Bounds> = new Map([
   [
     '20260728162715',
@@ -60,11 +61,33 @@ function mercatorY(latitude: number): number {
   return Math.asinh(Math.tan(latitude * RADIANS)) / RADIANS;
 }
 
+/** Returns the latitude of a Mercator y, the inverse of mercatorY. */
 function latitudeOf(y: number): number {
   return Math.atan(Math.sinh(y * RADIANS)) / RADIANS;
 }
 
-/** Returns the box around the epicenter that the maps open on. */
+/** Above this magnitude, the felt area reaches far beyond the near view. */
+const ALL_VIEW_MAGNITUDE = 8;
+/** The quakes that the prototype opened on all the points. */
+const ALL_VIEW_QUAKES: ReadonlySet<string> = new Set(['20251208231510']);
+
+/**
+ * Returns whether the maps open on all the points of a quake rather than near
+ * its epicenter: for a quake deeper than the equation is computed for, above
+ * M 8, or one the prototype opened that way.
+ */
+export function opensOnAll(
+  hypocenter: Hypocenter,
+  quakeId: string | null,
+): boolean {
+  return (
+    hypocenter.depth > EQUATION_DEPTH_LIMIT ||
+    hypocenter.magnitude > ALL_VIEW_MAGNITUDE ||
+    (quakeId !== null && ALL_VIEW_QUAKES.has(quakeId))
+  );
+}
+
+/** Returns the box around the epicenter. */
 export function nearView(
   hypocenter: Hypocenter,
   quakeId: string | null,

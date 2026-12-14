@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 
 import {Hypocenter} from './quake';
-import {allView, nearView} from './view';
+import {allView, nearView, opensOnAll} from './view';
 
 const RADIANS = Math.PI / 180;
 
@@ -88,5 +88,20 @@ describe('allView', () => {
       [140, 35],
       [140, 35],
     ]);
+  });
+});
+
+describe('opensOnAll', () => {
+  it('opens near the epicenter of a shallow quake up to M 8', () => {
+    expect(opensOnAll(hypocenter(8, 150), '20260728162715')).toBe(false);
+  });
+
+  it('opens on all the points of a deep or great quake', () => {
+    expect(opensOnAll(hypocenter(6, 151), null)).toBe(true);
+    expect(opensOnAll(hypocenter(8.1, 10), null)).toBe(true);
+  });
+
+  it('opens on all the points of the quake the prototype did', () => {
+    expect(opensOnAll(hypocenter(7, 50), '20251208231510')).toBe(true);
   });
 });
