@@ -11,6 +11,7 @@ import {Messages} from '../messages';
 /** The Japanese messages of the page. */
 export const ja: Messages = {
   pageTitle: '震度の予測と観測',
+  scenarioTitle: '震源を指定して予測',
   documentTitle: '震度の予測と観測 | shindo-est',
   classLabels: ['無感', '1', '2', '3', '4', '5弱', '5強', '6弱', '6強', '7'],
 
@@ -126,7 +127,7 @@ export const ja: Messages = {
   methodsRangeCount: (stations, withinRange) =>
     `今回の${stations}地点のうち、距離減衰式を導出したデータの範囲内にあるのは${withinRange}地点です。範囲外の計算結果も含めて表示しています。`,
   methodsRangeSkipped:
-    'この地震は深さが150 kmを超えるため、距離減衰式は計算しません。',
+    '震源の深さが150 kmを超えるため、距離減衰式は計算しません。',
   methodsRangeTitle: '式の導出に使用されたデータの範囲',
   methodsRange:
     'モーメントマグニチュード（Mw）5.8〜8.3、深さ6〜120 kmです。震源距離の上限は、Mw 7.0以上で300 km、6.6以上で200 km、6.3以上で150 km、それ未満で100 kmとしています。範囲外の値は外挿です。深さが150 kmを超える地震は、距離減衰式では予測しません。',
@@ -134,6 +135,20 @@ export const ja: Messages = {
     '気象庁マグニチュードから0.171を引いてMwを算出します。断層までの距離には、震源距離からMwで推定した断層長の半分を引いた値と3 kmのうち大きい方を使用します。',
   methodsComparisonTitle: '震度階級の一致',
   methodsComparison:
-    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。「差が1階級以内」には同じ階級も含みます。予測が無感で観測が震度1なら、差は1階級です。観測記録のない地点は集計に含めません。地図には震度1以上の地点を表示します。',
+    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。「差が1階級以内」には同じ階級も含みます。予測が無感で観測が震度1なら、差は1階級です。観測記録のない地点は集計に含めません。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
+  sourceHelpScenario: stationListDate =>
+    `指定した震源で予測します。対象は${stationListDate}時点で運用中の観測点です。深さが150 km以下なら、距離減衰式でも予測します。`,
+  sourceLatitude: '緯度（度）',
+  sourceLongitude: '経度（度）',
+  sourceDepth: '深さ（km）',
+  sourceMagnitude: 'マグニチュード（Mj）',
+  sourceInvalid: {
+    latitude: '緯度には-90〜90の値を入力してください。',
+    longitude: '経度には-180〜180の値を入力してください。',
+    depth: '深さには0〜700の値を入力してください。',
+    magnitude: 'マグニチュードには0より大きく10未満の値を入力してください。',
+  },
+  sourceCancel: 'キャンセル',
+  sourceSubmit: '予測する',
 };

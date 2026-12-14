@@ -7,6 +7,8 @@
  * repository that holds Japanese.
  */
 
+import {SourceField} from './source';
+
 /**
  * The text of the page in one language. The keys of plain text are the names
  * that data-i18n and data-i18n-attr use in index.html. A sentence with a link
@@ -15,6 +17,8 @@
 export interface Messages {
   /** The title of the page, in the header. */
   pageTitle: string;
+  /** The title of the page and of the form for a hypocenter entered by hand. */
+  scenarioTitle: string;
   /** The title of the document, in the browser tab. */
   documentTitle: string;
   /** The label of each intensity class, 0 (below 1) to 9 (7). */
@@ -31,7 +35,9 @@ export interface Messages {
   quakeChoose: string;
   quakeNext: string;
   customSource: string;
-  /** The label before the depth of the chosen quake. */
+  /**
+   * The label before the depth of the chosen quake or the entered hypocenter.
+   */
   quakeDepth: string;
   /** The label before the highest observed class of the chosen quake. */
   quakeObservedMax: string;
@@ -177,6 +183,18 @@ export interface Messages {
   /** Which stations the comparison counts, and how classes are compared. */
   methodsComparison: string;
   settingsTitle: string;
+  /**
+   * What the scenario predicts, given the date of the station list as written.
+   */
+  sourceHelpScenario: (stationListDate: string) => string;
+  sourceLatitude: string;
+  sourceLongitude: string;
+  sourceDepth: string;
+  sourceMagnitude: string;
+  /** What each field takes, shown when its value is not valid. */
+  sourceInvalid: Readonly<Record<SourceField, string>>;
+  sourceCancel: string;
+  sourceSubmit: string;
 }
 
 /** The keys of the messages that are plain text. */

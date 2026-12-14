@@ -1329,8 +1329,13 @@ header {
   --views: 3;
 }
 
-.maps:has(.key[data-method='equation'][hidden]) {
+/* One column for each map whose tab is shown. */
+.maps:has(.key[hidden]) {
   --views: 2;
+}
+
+.maps:has(.key[hidden] ~ .key[hidden]) {
+  --views: 1;
 }
 
 #plots,
@@ -1453,6 +1458,8 @@ header {
 
 .comparison tbody td {
   font-size: 16px;
+  /* A count stays on one line with its unit. */
+  white-space: nowrap;
 }
 
 .comparison thead th,

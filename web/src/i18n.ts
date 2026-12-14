@@ -77,6 +77,16 @@ export function formatOriginTime(iso: string, language: Language): string {
   return `${text} JST`;
 }
 
+/** Returns a date in JST, as YYYY-MM-DD, written as a date. */
+export function formatListDate(date: string, language: Language): string {
+  return new Intl.DateTimeFormat(LOCALES[language], {
+    timeZone: TIME_ZONE,
+    year: 'numeric',
+    month: language === 'ja' ? 'long' : 'short',
+    day: 'numeric',
+  }).format(new Date(`${date}T00:00:00+09:00`));
+}
+
 /**
  * Returns an origin time, as ISO 8601 text, as YYYY/MM/DD HH:MM in JST, which
  * reads the same in every language and fits the quake list.

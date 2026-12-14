@@ -36,7 +36,7 @@
       <header>
         <div class="title">
           <div class="logo">shindo-est</div>
-          <h1 data-i18n="pageTitle"></h1>
+          <h1 data-ref="page-title" data-i18n="pageTitle"></h1>
         </div>
         <button data-ref="lang-toggle" id="language" class="plain" hidden>
           <span data-i18n="languageSwitch"></span>
@@ -78,7 +78,13 @@
             >
               <svg class="icon"><use href="#i-down" /></svg>
             </button>
-            <button data-ref="custom-source" id="custom" class="custom">
+            <button
+              data-ref="custom-source"
+              id="custom"
+              class="custom"
+              aria-haspopup="dialog"
+              aria-pressed="false"
+            >
               <svg class="icon"><use href="#i-center" /></svg>
               <span data-i18n="customSource"></span>
             </button>
@@ -377,6 +383,74 @@
           <p data-i18n="methodsComparison"></p>
         </section>
       </div>
+    </dialog>
+
+    <dialog data-ref="source-form" aria-labelledby="source-title">
+      <div class="dialog-top">
+        <h2 id="source-title" data-i18n="scenarioTitle"></h2>
+        <button type="button" class="exit" data-i18n-attr="aria-label:close">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <form data-ref="source-fields" class="dialog-body" novalidate>
+        <p data-ref="source-help"></p>
+        <div class="fieldgrid">
+          <label>
+            <span data-i18n="sourceLatitude"></span>
+            <input
+              name="latitude"
+              type="number"
+              inputmode="decimal"
+              min="-90"
+              max="90"
+              step="any"
+            />
+          </label>
+          <label>
+            <span data-i18n="sourceLongitude"></span>
+            <input
+              name="longitude"
+              type="number"
+              inputmode="decimal"
+              min="-180"
+              max="180"
+              step="any"
+            />
+          </label>
+          <label>
+            <span data-i18n="sourceDepth"></span>
+            <input
+              name="depth"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              max="700"
+              step="any"
+            />
+          </label>
+          <label>
+            <span data-i18n="sourceMagnitude"></span>
+            <input
+              name="magnitude"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              max="10"
+              step="any"
+            />
+          </label>
+        </div>
+        <p data-ref="source-error" class="error" role="alert"></p>
+        <div class="formbottom">
+          <button type="button" class="exit" data-i18n="sourceCancel"></button>
+          <button
+            type="submit"
+            data-ref="source-submit"
+            class="primary"
+            data-i18n="sourceSubmit"
+          ></button>
+        </div>
+      </form>
     </dialog>
 
     <dialog data-ref="settings" id="controls" aria-labelledby="settings-title">

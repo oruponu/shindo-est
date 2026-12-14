@@ -12,6 +12,7 @@ import './fonts';
 import {Map as MapLibreMap} from 'maplibre-gl';
 
 import {MethodClasses} from './compare';
+import {debounce} from './debounce';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
 import {errorMessage} from './files';
@@ -27,6 +28,7 @@ import {
   applyMessages,
   currentLanguage,
   formatCount,
+  formatListDate,
   formatOriginTime,
   formatShortTime,
 } from './i18n';
@@ -59,7 +61,8 @@ import {
 import {Method, Panels, equationComputed, panelsFor} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
 import {Hypocenter, Quake, parseQuake} from './quake';
-import {SiteSet, quakeSites, uniformArv} from './sites';
+import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
+import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
 import {Station, parseStationList} from './stations';
 import {renderSummary} from './summary';
 import {Bounds, allView, nearView, opensOnAll} from './view';
@@ -76,11 +79,13 @@ const PADDING: Record<Extent, number> = {near: 7, all: 29};
 const PHONE_QUERY = '(max-width: 820px)';
 /** The magnitude offset the model predicts with. */
 const OFFSET = 0;
+/** How long typing in the form pauses before it is checked. */
+const TYPING_PAUSE_MS = 200;
 /**
  * The controls that later stages of the page wire, hidden until then so that
  * none of them does nothing when pressed.
  */
-const UNWIRED = ['custom-source', 'settings-toggle', 'details-toggle'];
+const UNWIRED = ['settings-toggle', 'details-toggle'];
 
 /** Returns the element of a type that the page marks with a data-ref. */
 function element<T extends HTMLElement>(ref: string, type: new () => T): T {
@@ -120,10 +125,67 @@ function showLegend(legend: HTMLElement, labels: readonly string[]): void {
   legend.replaceChildren(...items);
 }
 
+/** The elements of the form for a hypocenter. */
+interface SourceForm {
+  dialog: HTMLDialogElement;
+  form: HTMLFormElement;
+  inputs: Record<SourceField, HTMLInputElement>;
+  error: HTMLElement;
+  submit: HTMLButtonElement;
+}
+
+/** Returns the elements of the form for a hypocenter. */
+function sourceForm(): SourceForm {
+  const form = element('source-fields', HTMLFormElement);
+  const input = (field: SourceField) => {
+    const found = form.elements.namedItem(field);
+    if (!(found instanceof HTMLInputElement)) {
+      throw new Error(`the form has no input named ${field}`);
+    }
+    return found;
+  };
+  return {
+    dialog: element('source-form', HTMLDialogElement),
+    form,
+    inputs: {
+      latitude: input('latitude'),
+      longitude: input('longitude'),
+      depth: input('depth'),
+      magnitude: input('magnitude'),
+    },
+    error: element('source-error', HTMLElement),
+    submit: element('source-submit', HTMLButtonElement),
+  };
+}
+
+/**
+ * Reads the fields of the form, shows why the first field that is not valid
+ * is not, and lets only a valid form be sent.
+ */
+function checkSourceForm(source: SourceForm, messages: Messages): SourceEntry {
+  const {inputs} = source;
+  const entry = readSource({
+    latitude: inputs.latitude.value,
+    longitude: inputs.longitude.value,
+    depth: inputs.depth.value,
+    magnitude: inputs.magnitude.value,
+  });
+  const invalid = 'invalid' in entry ? entry.invalid : null;
+  for (const field of SOURCE_FIELDS) {
+    inputs[field].setAttribute('aria-invalid', String(field === invalid));
+  }
+  source.error.textContent =
+    invalid === null ? '' : messages.sourceInvalid[invalid];
+  source.submit.disabled = invalid !== null;
+  return entry;
+}
+
 /** The data served with the page, read and ready to predict with. */
 interface Data {
   model: Model;
   stations: Station[];
+  /** The date of the station list, as YYYY-MM-DD. */
+  stationListDate: string;
   quakes: Quake[];
 }
 
@@ -145,7 +207,7 @@ async function loadData(index: DataIndex): Promise<Data> {
     model.free();
     throw new Error('the model takes an ARV table, which the data lacks');
   }
-  return {model, stations, quakes};
+  return {model, stations, stationListDate: index.stationListDate, quakes};
 }
 
 /** Predicts the classes at the sites for a hypocenter. */
@@ -226,9 +288,17 @@ function observedPoints(
   return {type: 'FeatureCollection', features};
 }
 
-/** Returns a magnitude as the page writes it, with one decimal place. */
+/**
+ * Returns a magnitude as the page writes it: with one decimal place, or as
+ * many as were typed, up to five.
+ */
 function magnitudeText(magnitude: number): string {
-  return `M${magnitude.toFixed(1)}`;
+  const digits = magnitude.toLocaleString('en', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 5,
+    useGrouping: false,
+  });
+  return `M${digits}`;
 }
 
 /** Returns the label of a quake's highest observed class. */
@@ -245,10 +315,17 @@ class Page {
   private readonly language = currentLanguage();
   private readonly phone = matchMedia(PHONE_QUERY);
   private readonly stationsByNumber: ReadonlyMap<string, Station>;
+  /** The predictions of each past quake as recorded, by ID. */
   private readonly predictions = new Map<string, Prediction>();
+  /** The prediction for the last hypocenter entered by hand. */
+  private entered: {hypocenter: Hypocenter; prediction: Prediction} | null =
+    null;
+  /** The stations a scenario predicts at, chosen the first time. */
+  private scenarioSiteSet: SiteSet | null = null;
   private readonly state: PageState;
   private extent: Extent = 'near';
-  private drawnQuake: Quake | null = null;
+  /** The view whose quake, mode, and hypocenter were drawn last. */
+  private drawnSource: Readonly<PageView> | null = null;
   /** Whether the equation's map was shown in the last draw. */
   private drawnEquation = false;
 
@@ -295,7 +372,7 @@ class Page {
     }
   }
 
-  /** Wires the buttons, the chooser, and the width of the window. */
+  /** Wires the buttons, the dialogs, and the maps' controls. */
   private watch(): void {
     const step = (direction: -1 | 1) => {
       const next = neighbor(
@@ -313,10 +390,6 @@ class Page {
     element('quake-next', HTMLButtonElement).addEventListener('click', () => {
       step(1);
     });
-    const showEquation = element('show-equation', HTMLInputElement);
-    showEquation.addEventListener('change', () => {
-      void this.state.setShowEquation(showEquation.checked);
-    });
     const methods = element('methods', HTMLDialogElement);
     element('methods-toggle', HTMLButtonElement).addEventListener(
       'click',
@@ -328,12 +401,25 @@ class Page {
       methods.close();
     });
     this.watchChooser();
+    this.watchSourceForm();
+    this.watchMaps();
+  }
+
+  /**
+   * Wires the controls of the maps: the tabs, the equation's check box, the
+   * extent buttons, and the width of the window.
+   */
+  private watchMaps(): void {
     for (const button of mapTabs()) {
       button.addEventListener('click', () => {
         // Each tab's data-method in index.html names a method.
         void this.state.showMap(button.dataset.method as Method);
       });
     }
+    const showEquation = element('show-equation', HTMLInputElement);
+    showEquation.addEventListener('change', () => {
+      void this.state.setShowEquation(showEquation.checked);
+    });
     for (const extent of ['near', 'all'] as const) {
       element(`view-${extent}`, HTMLButtonElement).addEventListener(
         'click',
@@ -374,6 +460,54 @@ class Page {
     });
     chooser.querySelector('.exit')?.addEventListener('click', () => {
       chooser.close();
+    });
+  }
+
+  /**
+   * Wires the form that enters a hypocenter by hand. It opens on the
+   * hypocenter shown, the fields are checked once typing pauses, and the page
+   * predicts only when the form is sent.
+   */
+  private watchSourceForm(): void {
+    const source = sourceForm();
+    const check = () => checkSourceForm(source, this.messages);
+    const checkAfterTyping = debounce(check, TYPING_PAUSE_MS);
+    element('source-help', HTMLElement).textContent =
+      this.messages.sourceHelpScenario(
+        formatListDate(this.data.stationListDate, this.language),
+      );
+    element('custom-source', HTMLButtonElement).addEventListener(
+      'click',
+      () => {
+        const {hypocenter} = this.state.currentView();
+        for (const field of SOURCE_FIELDS) {
+          source.inputs[field].value = String(hypocenter[field]);
+        }
+        check();
+        source.dialog.showModal();
+      },
+    );
+    source.form.addEventListener('input', () => {
+      checkAfterTyping();
+    });
+    source.form.addEventListener('submit', event => {
+      event.preventDefault();
+      checkAfterTyping.cancel();
+      const entry = check();
+      if ('invalid' in entry) {
+        source.inputs[entry.invalid].focus();
+        return;
+      }
+      source.dialog.close();
+      void this.state.enterScenario(entry.hypocenter);
+    });
+    for (const exit of source.dialog.querySelectorAll('.exit')) {
+      exit.addEventListener('click', () => {
+        source.dialog.close();
+      });
+    }
+    source.dialog.addEventListener('close', () => {
+      checkAfterTyping.cancel();
     });
   }
 
@@ -445,28 +579,55 @@ class Page {
   }
 
   /**
-   * Returns the predictions of both methods for a quake, predicting them the
-   * first time. The equation is computed only down to its depth limit.
+   * Returns the predictions of both methods for the hypocenter of a view:
+   * at the stations operating at the chosen quake, or for a scenario at the
+   * stations of the station list in operation. A quake as recorded keeps its
+   * predictions; a scenario keeps only the last ones.
    */
-  private predictionFor(quake: Quake): Prediction {
-    let prediction = this.predictions.get(quake.id);
-    if (prediction === undefined) {
-      const {hypocenter} = quake;
-      const sites = quakeSites(
-        this.data.stations,
-        uniformArv(this.data.stations),
-        quake,
-      );
-      prediction = {
-        sites,
-        model: predict(this.data.model, hypocenter, sites),
-        equation: equationComputed(hypocenter.depth)
-          ? attenuation(hypocenter, sites)
-          : null,
-      };
-      this.predictions.set(quake.id, prediction);
+  private predictionFor(view: Readonly<PageView>): Prediction {
+    const {quake, hypocenter} = view;
+    if (view.mode === 'past') {
+      let prediction = this.predictions.get(quake.id);
+      if (prediction === undefined) {
+        const sites = quakeSites(
+          this.data.stations,
+          uniformArv(this.data.stations),
+          quake,
+        );
+        prediction = this.predictAt(hypocenter, sites);
+        this.predictions.set(quake.id, prediction);
+      }
+      return prediction;
     }
+    if (this.entered?.hypocenter === hypocenter) {
+      return this.entered.prediction;
+    }
+    const prediction = this.predictAt(hypocenter, this.scenarioSites());
+    this.entered = {hypocenter, prediction};
     return prediction;
+  }
+
+  /** Returns the stations a scenario predicts at, choosing them once. */
+  private scenarioSites(): SiteSet {
+    this.scenarioSiteSet ??= scenarioSites(
+      this.data.stations,
+      uniformArv(this.data.stations),
+    );
+    return this.scenarioSiteSet;
+  }
+
+  /**
+   * Predicts both methods for a hypocenter at sites. The equation is computed
+   * only down to its depth limit.
+   */
+  private predictAt(hypocenter: Hypocenter, sites: SiteSet): Prediction {
+    return {
+      sites,
+      model: predict(this.data.model, hypocenter, sites),
+      equation: equationComputed(hypocenter.depth)
+        ? attenuation(hypocenter, sites)
+        : null,
+    };
   }
 
   /**
@@ -474,9 +635,9 @@ class Page {
    * the page changes, so a failed draw leaves the last one in place.
    */
   private draw(view: Readonly<PageView>): void {
-    const {quake} = view;
+    const {hypocenter} = view;
     const messages = this.messages;
-    const prediction = this.predictionFor(quake);
+    const prediction = this.predictionFor(view);
     const results = pageResults(view, prediction);
     const {panels} = results;
     showPoints(
@@ -484,12 +645,9 @@ class Page {
       predictedPoints(prediction.sites, prediction.model),
     );
     showPoints(this.maps.equation, equationPoints(prediction));
-    showPoints(
-      this.maps.observed,
-      observedPoints(quake, this.stationsByNumber),
-    );
+    showPoints(this.maps.observed, this.observedPointsOf(view));
     for (const map of Object.values(this.maps)) {
-      showEpicenter(map, quake.hypocenter, messages.epicenter);
+      showEpicenter(map, hypocenter, messages.epicenter);
     }
     this.showMaps(panels, view.shownMap);
     renderSummary(
@@ -501,19 +659,38 @@ class Page {
       view.language,
     );
     this.showEquation(results);
-    this.showQuake(quake);
-    const equationShown = panels.maps.includes('equation');
-    if (quake !== this.drawnQuake) {
-      this.extent = opensOnAll(quake.hypocenter, quake.id) ? 'all' : 'near';
+    this.showQuake(view);
+    this.updateExtent(view, panels.maps.includes('equation'));
+    element('progress', HTMLElement).hidden = true;
+    element('results', HTMLElement).hidden = false;
+  }
+
+  /**
+   * Chooses the extent for a new quake, mode, or hypocenter and fits the maps
+   * to it, or fits them again when the points they take in change.
+   */
+  private updateExtent(view: Readonly<PageView>, equationShown: boolean): void {
+    const {quake, hypocenter} = view;
+    const drawn = this.drawnSource;
+    if (
+      drawn === null ||
+      drawn.quake !== quake ||
+      drawn.mode !== view.mode ||
+      drawn.hypocenter !== hypocenter
+    ) {
+      // A scenario opens on all points, as it may reach far from the near
+      // view of the quake it started from.
+      this.extent =
+        view.mode !== 'past' || opensOnAll(hypocenter, quake.id)
+          ? 'all'
+          : 'near';
       this.fitExtent();
     } else if (equationShown !== this.drawnEquation && this.extent === 'all') {
       // The view of all points takes in the equation's points while shown.
       this.fitExtent();
     }
-    this.drawnQuake = quake;
+    this.drawnSource = view;
     this.drawnEquation = equationShown;
-    element('progress', HTMLElement).hidden = true;
-    element('results', HTMLElement).hidden = false;
   }
 
   /**
@@ -576,15 +753,27 @@ class Page {
           );
   }
 
-  /** Shows the quake's details and notes, and enables the step buttons. */
-  private showQuake(quake: Quake): void {
+  /**
+   * Shows the title and the quake or the scenario with its hypocenter, peak,
+   * and training note, and disables the step buttons at either end.
+   */
+  private showQuake(view: Readonly<PageView>): void {
     const messages = this.messages;
-    const {hypocenter} = quake;
-    element('quake-name', HTMLElement).textContent = quake.epicenterName;
-    element('quake-date', HTMLElement).textContent = formatOriginTime(
-      quake.originTime,
-      this.language,
+    const {quake, mode, hypocenter} = view;
+    const scenario = mode === 'scenario';
+    element('page-title', HTMLElement).textContent = scenario
+      ? messages.scenarioTitle
+      : messages.pageTitle;
+    element('quake-name', HTMLElement).textContent = scenario
+      ? messages.quakeChoose
+      : quake.epicenterName;
+    element('custom-source', HTMLButtonElement).setAttribute(
+      'aria-pressed',
+      String(scenario),
     );
+    element('quake-date', HTMLElement).textContent = scenario
+      ? `${hypocenter.latitude}°, ${hypocenter.longitude}°`
+      : formatOriginTime(quake.originTime, this.language);
     element('quake-magnitude', HTMLElement).replaceChildren(
       create('b', magnitudeText(hypocenter.magnitude)),
     );
@@ -593,34 +782,40 @@ class Page {
       create('b', String(hypocenter.depth)),
       ' km',
     );
-    element('quake-peak', HTMLElement).textContent = peakText(quake, messages);
+    const peak = element('quake-peak', HTMLElement);
+    peak.hidden = scenario;
+    peak.textContent = scenario ? '' : peakText(quake, messages);
     const quakes = this.data.quakes;
     element('quake-prev', HTMLButtonElement).disabled =
       neighbor(quakes, quake, -1) === null;
     element('quake-next', HTMLButtonElement).disabled =
       neighbor(quakes, quake, 1) === null;
     const note = element('training-note', HTMLElement);
-    note.hidden = !duringTraining(quake);
+    note.hidden = scenario || !duringTraining(quake);
     note.textContent = note.hidden ? '' : messages.trainingNotice;
   }
 
-  /** Returns the box of the chosen extent around the current quake. */
+  /** Returns the view's observed classes, or none for a scenario. */
+  private observedPointsOf(view: Readonly<PageView>): Points {
+    return view.mode === 'scenario'
+      ? {type: 'FeatureCollection', features: []}
+      : observedPoints(view.quake, this.stationsByNumber);
+  }
+
+  /** Returns the box of the chosen extent around the current hypocenter. */
   private extentBounds(): Bounds {
     const view = this.state.currentView();
-    const {quake} = view;
+    const {hypocenter} = view;
     if (this.extent === 'near') {
-      return nearView(quake.hypocenter, quake.id);
+      // The fixed near views belong to the quakes as recorded.
+      return nearView(hypocenter, view.mode === 'past' ? view.quake.id : null);
     }
-    const prediction = this.predictionFor(quake);
+    const prediction = this.predictionFor(view);
     const features = [
       ...predictedPoints(prediction.sites, prediction.model).features,
-      ...observedPoints(quake, this.stationsByNumber).features,
+      ...this.observedPointsOf(view).features,
     ];
-    const {maps} = panelsFor(
-      view.mode,
-      quake.hypocenter.depth,
-      view.showEquation,
-    );
+    const {maps} = panelsFor(view.mode, hypocenter.depth, view.showEquation);
     if (maps.includes('equation')) {
       features.push(...equationPoints(prediction).features);
     }
@@ -629,7 +824,7 @@ class Page {
         const [longitude, latitude] = feature.geometry.coordinates;
         return [longitude, latitude];
       }),
-      [quake.hypocenter.longitude, quake.hypocenter.latitude],
+      [hypocenter.longitude, hypocenter.latitude],
     );
   }
 }

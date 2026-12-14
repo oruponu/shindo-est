@@ -8,6 +8,7 @@ import {
   applyMessages,
   currentLanguage,
   formatCount,
+  formatListDate,
   formatOriginTime,
   formatShortTime,
   formatPercent,
@@ -78,6 +79,11 @@ describe('formatters', () => {
   it('writes the origin time in JST in Japanese, year first', () => {
     const text = formatOriginTime('2026-07-28T07:27:15.2Z', 'ja');
     expect(text).toMatch(/^2026\D+7\D+28\D+16:27$/);
+  });
+
+  it('writes the date of the station list as a date in each language', () => {
+    expect(formatListDate('2026-10-06', 'ja')).toMatch(/^2026\D+10\D+6\D+$/);
+    expect(formatListDate('2026-10-06', 'en')).toBe('Oct 6, 2026');
   });
 
   it('writes the short origin time in JST with digits only', () => {
