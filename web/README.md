@@ -87,18 +87,18 @@ When the page opens, it reads `data/index.json`, which names the files in
 ```
 
 The page loads the model, the station list, and the quake files as if they
-had been chosen in the fields. It loads the quakes in the order listed, so the
-first one is displayed. A model or station list chosen or dropped afterwards
-replaces the loaded one. A quake file is added to the list, replacing only a
-quake with the same ID, and the displayed quake changes only when it is
-replaced. `stationListDate` is the date of the station list: in `Scenario`
-mode, the stations in operation now are those in operation on that date, and
-the page shows the date. Without `data/index.json`, the page waits for files
-to be chosen. `npm run build` copies whatever `public/data/` holds, so to
-build a page without the release files, remove `public/data/` first. To serve
-different data, publish a release containing the files and an `index.json`,
-and change the tag and the SHA-256 hashes in `release.json` to those of that
-release.
+had been chosen in the fields. It opens on the quake `20260728162715` if it is
+in the list, and otherwise on the first quake listed. A model or station list
+chosen or dropped afterwards replaces the loaded one. A quake file is added to
+the list, replacing only a quake with the same ID, and the displayed quake
+changes only when it is replaced. `stationListDate` is the date of the station
+list: in `Scenario` mode, the stations in operation now are those in operation
+on that date, and the page shows the date. Without `data/index.json`, the page
+waits for files to be chosen. `npm run build` copies whatever `public/data/`
+holds, so to build a page without the release files, remove `public/data/`
+first. To serve different data, publish a release containing the files and an
+`index.json`, and change the tag and the SHA-256 hashes in `release.json` to
+those of that release.
 
 A quake file gives the epicenter name in Japanese in `epicenter_name` and may
 give it in English in `epicenter_name_en`. The English names in the release
