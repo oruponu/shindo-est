@@ -48,6 +48,13 @@ Base map data (web/public/map/)
   Reiwa 4 Joshi No. 437, Reiwa 5 Joshi No. 71, Reiwa 6 Joshi No. 382,
   Reiwa 7 Joshi No. 395)"
 
+Station coordinates (web/fixtures/equation/expected.csv)
+  The coordinates of 88 seismic intensity stations are used as test inputs.
+  Source: Japan Meteorological Agency website
+  (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html), edited:
+  the stations were selected from the station list (code_p.dat) and their
+  coordinates were converted to decimal degrees.
+
 The model card (docs/model-card.md) reports statistics and evaluation
 results derived from the following data sources. The source data are not
 included in this repository.
