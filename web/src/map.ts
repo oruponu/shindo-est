@@ -8,7 +8,6 @@
 
 import {
   GeoJSONSource,
-  LngLatBounds,
   LngLatLike,
   Map as MapLibreMap,
   Marker,
@@ -30,10 +29,8 @@ export interface PointProperties {
   class: number;
 }
 
-const FIT_PADDING = 40;
-const FIT_MAX_ZOOM = 9;
 const MULTIPLICATION_SIGN = String.fromCharCode(0xd7);
-// Each click zooms by 1.55 times, which is log2(1.55) levels.
+/** Zoom levels per zoom button click, a scale of 1.55 times. */
 const ZOOM_STEP = Math.log2(1.55);
 
 const epicenters = new WeakMap<MapLibreMap, Marker>();
@@ -259,10 +256,14 @@ export function fitView(
   map.fitBounds(bounds, {padding, maxZoom: MAX_ZOOM, animate: false});
 }
 
-/** Marks the epicenter of a hypocenter, or removes the mark for null. */
+/**
+ * Marks the epicenter of a hypocenter, or removes the mark for null.
+ * @param title The tooltip of the mark.
+ */
 export function showEpicenter(
   map: MapLibreMap,
   hypocenter: Hypocenter | null,
+  title: string,
 ): void {
   epicenters.get(map)?.remove();
   epicenters.delete(map);
@@ -272,28 +273,9 @@ export function showEpicenter(
   const element = document.createElement('div');
   element.className = 'epicenter';
   element.textContent = MULTIPLICATION_SIGN;
-  element.title = 'Epicenter';
+  element.title = title;
   const marker = new Marker({element})
     .setLngLat([hypocenter.longitude, hypocenter.latitude])
     .addTo(map);
   epicenters.set(map, marker);
-}
-
-/** Shows all the given positions, as [longitude, latitude]. */
-export function fitPositions(
-  map: MapLibreMap,
-  positions: Array<[number, number]>,
-): void {
-  if (positions.length === 0) {
-    return;
-  }
-  const bounds = new LngLatBounds(positions[0], positions[0]);
-  for (const position of positions) {
-    bounds.extend(position);
-  }
-  map.fitBounds(bounds, {
-    padding: FIT_PADDING,
-    maxZoom: FIT_MAX_ZOOM,
-    animate: false,
-  });
 }

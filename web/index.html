@@ -87,6 +87,10 @@
             </button>
           </nav>
           <div data-ref="source-info" id="source-info">
+            <span data-ref="quake-date"></span>
+            <span data-ref="quake-magnitude"></span>
+            <span data-ref="quake-depth"></span>
+            <span data-ref="quake-peak"></span>
             <button
               data-ref="edit-source"
               id="edit"
@@ -212,6 +216,7 @@
             </button>
           </div>
           <div data-ref="details" id="detail" hidden></div>
+          <p data-ref="training-note" id="training-note" hidden></p>
           <div class="footnotes">
             <p data-ref="arv-note" id="arv-note"></p>
             <button
@@ -251,14 +256,24 @@
           <dl>
             <dt data-i18n="sourcesQuakesTerm"></dt>
             <dd>
-              <span data-i18n="sourcesQuakesBefore"></span
-              ><a
-                href="https://www.data.jma.go.jp/eqdb/data/shindo/"
-                target="_blank"
-                rel="noopener"
-                data-i18n="sourcesQuakesLink"
-              ></a
-              ><span data-i18n="sourcesQuakesAfter"></span>
+              <p>
+                <span data-i18n="sourcesQuakesBefore"></span
+                ><a
+                  href="https://www.data.jma.go.jp/eqdb/data/shindo/"
+                  target="_blank"
+                  rel="noopener"
+                  data-i18n="sourcesQuakesLink"
+                ></a
+                ><span data-i18n="sourcesQuakesBetween"></span
+                ><a
+                  target="_blank"
+                  rel="noopener"
+                  data-i18n="sourcesStationsLink"
+                  data-i18n-attr="href:sourcesStationsHref"
+                ></a
+                ><span data-i18n="sourcesQuakesAfter"></span>
+              </p>
+              <ul data-ref="quake-sources"></ul>
             </dd>
             <dt data-i18n="sourcesBaseMapTerm"></dt>
             <dd>
@@ -322,6 +337,7 @@
           autocomplete="off"
           data-i18n-attr="placeholder:chooserFilter aria-label:chooserFilter"
         />
+        <span data-ref="quake-found" id="found" role="status"></span>
       </div>
       <div data-ref="quake-list" id="list"></div>
     </dialog>
