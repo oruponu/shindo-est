@@ -111,6 +111,8 @@ a {
 #page {
   margin: auto;
   width: min(calc(100% - clamp(48px, 9vw, 176px)), 1256px);
+  /* Below the page, the pinned disclaimer's height, which main.ts keeps. */
+  padding: 0 0 var(--sticky-space, 0);
 }
 
 header,

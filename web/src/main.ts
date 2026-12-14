@@ -12,7 +12,7 @@ import './fonts';
 import {Map as MapLibreMap} from 'maplibre-gl';
 
 import {MethodClasses} from './compare';
-import {watchDisclaimer} from './disclaimer';
+import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
 import {errorMessage} from './files';
 import {
@@ -652,10 +652,11 @@ async function main(): Promise<void> {
   for (const ref of UNWIRED) {
     element(ref, HTMLElement).hidden = true;
   }
-  watchDisclaimer(
-    element('footer-disclaimer', HTMLElement),
-    element('sticky-disclaimer', HTMLElement),
-  );
+  const sticky = element('sticky-disclaimer', HTMLElement);
+  watchDisclaimer(element('footer-disclaimer', HTMLElement), sticky);
+  reserveSpace(sticky, space => {
+    document.documentElement.style.setProperty('--sticky-space', `${space}px`);
+  });
   showLegend(element('legend', HTMLElement), CLASS_LABELS[currentLanguage()]);
   const equationCheck = element('show-equation', HTMLInputElement).closest(
     'label',
