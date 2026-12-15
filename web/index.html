@@ -50,6 +50,7 @@
           id="tools"
           class="plain"
           aria-haspopup="dialog"
+          hidden
         >
           <svg class="icon"><use href="#i-sliders" /></svg>
           <span data-i18n="settingsOpen"></span>
@@ -542,7 +543,25 @@
           <svg class="icon"><use href="#i-close" /></svg>
         </button>
       </div>
-      <div data-ref="settings-body" class="dialog-body"></div>
+      <div class="dialog-body">
+        <section>
+          <h3 id="offset-title" data-i18n="settingsOffsetTitle"></h3>
+          <div class="choices" role="radiogroup" aria-labelledby="offset-title">
+            <label>
+              <input type="radio" name="offset" value="0" checked />0
+            </label>
+            <label>
+              <input type="radio" name="offset" value="0.2" />+0.2
+            </label>
+          </div>
+          <p data-i18n="settingsOffsetHelp"></p>
+        </section>
+        <section>
+          <h3 data-i18n="settingsDataTitle"></h3>
+          <p data-ref="settings-model"></p>
+          <p data-ref="settings-stations"></p>
+        </section>
+      </div>
     </dialog>
   </body>
 </html>

@@ -178,6 +178,12 @@ export const en: Messages = {
   methodsComparison:
     'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. “Within one class” includes the same class. A prediction below intensity 1 and an observed intensity 1 differ by one class. Stations without an observation are not counted. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
   settingsTitle: 'Data and settings',
+  settingsOffsetTitle: 'Prediction offset',
+  settingsOffsetHelp:
+    'The offset applies to the model only and starts at 0. At +0.2, the model adds 0.2 to the instrumental intensity its regressor estimates and raises the probability of being felt.',
+  settingsDataTitle: 'Data in use',
+  settingsModel: modelId => `Model: ${modelId}`,
+  settingsStations: stationListDate => `Station list: as of ${stationListDate}`,
   sourceHelpScenario: stationListDate =>
     `Predicts for the entered hypocenter at the stations in operation as of ${stationListDate}. For a depth of 150 km or less, the attenuation relation predicts as well.`,
   sourceLatitude: 'Latitude (°)',

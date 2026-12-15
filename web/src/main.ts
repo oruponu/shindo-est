@@ -103,15 +103,8 @@ const STATION_ROOM = 1 / 6;
 const CARD_ROOM = 16;
 /** The widths at which the page shows one map at a time. */
 const PHONE_QUERY = '(max-width: 820px)';
-/** The magnitude offset the model predicts with. */
-const OFFSET = 0;
 /** How long typing in the form pauses before it is checked. */
 const TYPING_PAUSE_MS = 200;
-/**
- * The controls that later stages of the page wire, hidden until then so that
- * none of them does nothing when pressed.
- */
-const UNWIRED = ['settings-toggle'];
 
 /** Returns the element of a type that the page marks with a data-ref. */
 function element<T extends HTMLElement>(ref: string, type: new () => T): T {
@@ -255,6 +248,7 @@ function predict(
   model: Model,
   hypocenter: Hypocenter,
   sites: SiteSet,
+  offset: number,
 ): MethodClasses {
   const prediction = model.predict(
     hypocenter.latitude,
@@ -264,7 +258,7 @@ function predict(
     sites.latitude,
     sites.longitude,
     sites.arv,
-    OFFSET,
+    offset,
   );
   try {
     return {
@@ -430,10 +424,12 @@ class Page {
     null;
   /** The stations a scenario predicts at, chosen the first time. */
   private scenarioSiteSet: SiteSet | null = null;
+  /** The offset of the predictions kept above. */
+  private keptOffset = 0;
   private readonly state: PageState;
   private readonly source = sourceForm();
   private extent: Extent = 'near';
-  /** The view whose quake, mode, and hypocenter were drawn last. */
+  /** The view whose quake, mode, hypocenter, and offset were drawn last. */
   private drawnSource: Readonly<PageView> | null = null;
   /** Whether the equation's map was shown in the last draw. */
   private drawnEquation = false;
@@ -500,6 +496,12 @@ class Page {
   /** Writes the text that the state does not decide in the language. */
   private showText(): void {
     this.showSources();
+    element('settings-model', HTMLElement).textContent =
+      this.messages.settingsModel(this.data.model.modelId);
+    element('settings-stations', HTMLElement).textContent =
+      this.messages.settingsStations(
+        formatListDate(this.data.stationListDate, this.language),
+      );
     element('source-help', HTMLElement).textContent =
       this.messages.sourceHelpScenario(
         formatListDate(this.data.stationListDate, this.language),
@@ -553,10 +555,36 @@ class Page {
     methods.querySelector('.exit')?.addEventListener('click', () => {
       methods.close();
     });
+    this.watchSettings();
     this.watchChooser();
     this.watchSourceForm();
     this.watchMaps();
     this.watchStations();
+  }
+
+  /** Wires the settings dialog and its choice of the offset. */
+  private watchSettings(): void {
+    const dialog = element('settings', HTMLDialogElement);
+    const toggle = element('settings-toggle', HTMLButtonElement);
+    toggle.addEventListener('click', () => {
+      dialog.showModal();
+    });
+    // The button stays hidden until there is data to show and set.
+    toggle.hidden = false;
+    dialog.querySelector('.exit')?.addEventListener('click', () => {
+      dialog.close();
+    });
+    for (const input of dialog.querySelectorAll<HTMLInputElement>(
+      'input[name="offset"]',
+    )) {
+      input.addEventListener('change', () => {
+        const offset = Number(input.value);
+        if (!Number.isFinite(offset)) {
+          throw new Error(`the offset ${input.value} is not a number`);
+        }
+        void this.state.setOffset(offset);
+      });
+    }
   }
 
   /**
@@ -949,10 +977,16 @@ class Page {
    * Returns the predictions of both methods for the hypocenter of a view:
    * at the stations operating at the chosen quake, or for a scenario at the
    * stations of the station list in operation. A quake as recorded keeps its
-   * predictions; a scenario keeps only the last ones.
+   * predictions; a scenario keeps only the last ones. A new offset drops them
+   * all.
    */
   private predictionFor(view: Readonly<PageView>): Prediction {
     const {quake, hypocenter} = view;
+    if (view.offset !== this.keptOffset) {
+      this.predictions.clear();
+      this.entered = null;
+      this.keptOffset = view.offset;
+    }
     if (view.mode === 'past') {
       let prediction = this.predictions.get(quake.id);
       if (prediction === undefined) {
@@ -961,7 +995,7 @@ class Page {
           uniformArv(this.data.stations),
           quake,
         );
-        prediction = this.predictAt(hypocenter, sites);
+        prediction = this.predictAt(hypocenter, sites, view.offset);
         this.predictions.set(quake.id, prediction);
       }
       return prediction;
@@ -969,7 +1003,11 @@ class Page {
     if (this.entered?.hypocenter === hypocenter) {
       return this.entered.prediction;
     }
-    const prediction = this.predictAt(hypocenter, this.scenarioSites());
+    const prediction = this.predictAt(
+      hypocenter,
+      this.scenarioSites(),
+      view.offset,
+    );
     this.entered = {hypocenter, prediction};
     return prediction;
   }
@@ -987,10 +1025,14 @@ class Page {
    * Predicts both methods for a hypocenter at sites. The equation is computed
    * only down to its depth limit.
    */
-  private predictAt(hypocenter: Hypocenter, sites: SiteSet): Prediction {
+  private predictAt(
+    hypocenter: Hypocenter,
+    sites: SiteSet,
+    offset: number,
+  ): Prediction {
     return {
       sites,
-      model: predict(this.data.model, hypocenter, sites),
+      model: predict(this.data.model, hypocenter, sites, offset),
       equation: equationComputed(hypocenter.depth)
         ? attenuation(hypocenter, sites)
         : null,
@@ -1025,9 +1067,11 @@ class Page {
       this.chosenPart = null;
     } else if (
       this.chosenPart !== null &&
-      !panels.rows.includes(this.chosenPart.choice.method)
+      (!panels.rows.includes(this.chosenPart.choice.method) ||
+        view.offset !== this.drawnSource?.offset)
     ) {
-      // Hiding the equation takes away the counts it had.
+      // Hiding the equation takes away the counts it had, and a new offset
+      // changes the model's.
       this.chosenPart = null;
     }
     this.showChosenPart();
@@ -1466,9 +1510,6 @@ function showStaticText(i18n: I18n): void {
 function showFrame(): void {
   showStaticText(i18n);
   document.documentElement.classList.remove('loading');
-  for (const ref of UNWIRED) {
-    element(ref, HTMLElement).hidden = true;
-  }
   const sticky = element('sticky-disclaimer', HTMLElement);
   watchDisclaimer(element('footer-disclaimer', HTMLElement), sticky);
   reserveSpace(sticky, space => {

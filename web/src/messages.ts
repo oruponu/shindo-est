@@ -242,6 +242,14 @@ export interface Messages {
   /** Which stations the comparison counts, and how classes are compared. */
   methodsComparison: string;
   settingsTitle: string;
+  settingsOffsetTitle: string;
+  /** That the offset applies to the model only, and what it does. */
+  settingsOffsetHelp: string;
+  settingsDataTitle: string;
+  /** The model in use, given its ID. */
+  settingsModel: (modelId: string) => string;
+  /** The station list in use, given its date as written. */
+  settingsStations: (stationListDate: string) => string;
   /**
    * What the scenario predicts, given the date of the station list as written.
    */

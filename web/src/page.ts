@@ -50,6 +50,8 @@ export interface PageView {
   language: Language;
   /** Whether the equation's map and row are shown where it was computed. */
   showEquation: boolean;
+  /** The magnitude offset the model predicts with; the equation takes none. */
+  offset: number;
 }
 
 /** Keeps what the page shows and redraws it when that changes. */
@@ -80,6 +82,7 @@ export class PageState {
       station: null,
       language,
       showEquation: true,
+      offset: 0,
     };
   }
 
@@ -124,6 +127,12 @@ export class PageState {
    */
   setLanguage(language: Language): Promise<void> {
     this.view = {...this.view, language};
+    return this.render();
+  }
+
+  /** Sets the magnitude offset the model predicts with. */
+  setOffset(offset: number): Promise<void> {
+    this.view = {...this.view, offset};
     return this.render();
   }
 

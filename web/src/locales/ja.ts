@@ -173,6 +173,12 @@ export const ja: Messages = {
   methodsComparison:
     '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。「差が1階級以内」には同じ階級も含みます。予測が無感で観測が震度1なら、差は1階級です。観測記録のない地点は集計に含めません。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
+  settingsOffsetTitle: '予測のオフセット',
+  settingsOffsetHelp:
+    'オフセットは学習モデルのみに適用します。初期値は0です。+0.2にすると、学習モデルは回帰で推定した計測震度に0.2を加え、有感になる確率も引き上げます。',
+  settingsDataTitle: '使用中のデータ',
+  settingsModel: modelId => `モデル：${modelId}`,
+  settingsStations: stationListDate => `観測点一覧：${stationListDate}時点`,
   sourceHelpScenario: stationListDate =>
     `指定した震源で予測します。対象は${stationListDate}時点で運用中の観測点です。深さが150 km以下なら、距離減衰式でも予測します。`,
   sourceLatitude: '緯度（度）',
