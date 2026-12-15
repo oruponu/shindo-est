@@ -3,7 +3,7 @@
 
 /**
  * @fileoverview Groups the quakes by the source of their data, for the dialog
- * of the full sources.
+ * of the full sources, and links each quake to its page in the source.
  */
 
 import {Quake} from './quake';
@@ -20,6 +20,9 @@ const DATABASE_SOURCE = new RegExp(
     `\\(${DATABASE_URL.replaceAll('.', '\\.')}\\), ` +
     'retrieved (\\d{4}-\\d{2}-\\d{2})$',
 );
+
+/** The ID of a quake in the database: its origin time to the second. */
+const DATABASE_ID = /^\d{14}$/;
 
 /** Quakes whose data share a source. */
 export interface SourceGroup {
@@ -58,4 +61,15 @@ export function groupBySource(quakes: readonly Quake[]): SourceGroup[] {
     group.quakes.push(quake);
   }
   return [...groups.values()];
+}
+
+/**
+ * Returns the page of a quake in the database, which opens on the ID after
+ * the hash, or null for a quake from another source or without a database ID.
+ */
+export function quakeLink(quake: Quake): string | null {
+  if (retrievalDate(quake.source) === null || !DATABASE_ID.test(quake.id)) {
+    return null;
+  }
+  return `${DATABASE_URL}#${quake.id}`;
 }

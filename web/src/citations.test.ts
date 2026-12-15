@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {groupBySource} from './citations';
+import {groupBySource, quakeLink} from './citations';
 import {Quake} from './quake';
 
 /** Returns the source that the replay writes, retrieved on a date. */
@@ -60,5 +60,21 @@ describe('groupBySource', () => {
       quake('20261025110922', `${databaseSource('2026-12-14')}, edited`),
     ]);
     expect(groups.map(group => group.retrieved)).toEqual([null, null, null]);
+  });
+});
+
+describe('quakeLink', () => {
+  it('links a database quake to its page', () => {
+    expect(
+      quakeLink(quake('20260728162715', databaseSource('2026-12-04'))),
+    ).toBe('https://www.data.jma.go.jp/eqdb/data/shindo/#20260728162715');
+  });
+
+  it('does not link other sources or IDs', () => {
+    expect(quakeLink(quake('20260728162715', 'Test'))).toBeNull();
+    expect(quakeLink(quake('abc', databaseSource('2026-12-04')))).toBeNull();
+    expect(
+      quakeLink(quake('2026072816271', databaseSource('2026-12-04'))),
+    ).toBeNull();
   });
 });

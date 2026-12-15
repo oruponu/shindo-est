@@ -13,7 +13,7 @@ import {Map as MapLibreMap} from 'maplibre-gl';
 
 import {watchAbout} from './about';
 import {parseArvTable} from './arv';
-import {groupBySource} from './citations';
+import {groupBySource, quakeLink} from './citations';
 
 import {
   BREAKDOWN_PARTS,
@@ -1286,6 +1286,7 @@ class Page {
   /**
    * Lists the quakes in the dialog of the full sources, under the date their
    * data were retrieved, or under their source when it is in another form.
+   * Each quake from the database links to its page there.
    */
   private showSources(): void {
     const quakes = groupQuakes(this.data.quakes);
@@ -1308,10 +1309,22 @@ class Page {
     );
   }
 
-  /** Returns a quake in the list of sources. */
+  /** Returns a quake in the list of sources, linked to its page if any. */
   private sourceQuake(quake: Quake): HTMLElement {
     const time = formatOriginTime(quake.originTime, this.language);
-    return create('li', `${time} ${epicenterName(quake, this.language)}`);
+    const text = `${time} ${epicenterName(quake, this.language)}`;
+    const href = quakeLink(quake);
+    const item = create('li');
+    if (href === null) {
+      item.textContent = text;
+      return item;
+    }
+    const link = create('a', text);
+    link.setAttribute('href', href);
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener');
+    item.append(link);
+    return item;
   }
 
   /**
