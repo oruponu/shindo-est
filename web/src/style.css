@@ -2156,6 +2156,36 @@ footer {
   text-align: right;
 }
 
+/* The breakdown of the comparison, above the table of stations. */
+.breakdown {
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 18px;
+}
+
+.breakdown th,
+.breakdown td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.breakdown thead th {
+  font-weight: 700;
+  border-top: 1px solid var(--line);
+}
+
+.breakdown thead th:not(:first-child),
+.breakdown td {
+  width: 7.5em;
+}
+
+.breakdown tbody th {
+  font-weight: 500;
+  text-align: left;
+}
+
 /* The chosen station: its card on the maps and its ring. */
 #station-card {
   position: absolute;
@@ -2285,8 +2315,19 @@ footer {
 }
 
 @media (max-width: 820px) {
+  .breakdown,
   .stations table {
     font-size: 13.5px;
+  }
+
+  .breakdown th,
+  .breakdown td {
+    padding: 5px 6px;
+  }
+
+  .breakdown thead th:not(:first-child),
+  .breakdown td {
+    width: auto;
   }
 
   .stations th,

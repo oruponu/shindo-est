@@ -169,15 +169,37 @@ describe('compareMethods', () => {
       classes([3, 3, -1]),
     );
     expect(comparison.compared).toBe(2);
-    expect(comparison.model).toEqual({
+    expect(comparison.model).toMatchObject({
       sameClass: 0.5,
       withinOne: 1,
       maxClass: 4,
     });
-    expect(comparison.equation).toEqual({
+    expect(comparison.equation).toMatchObject({
       sameClass: 0.5,
       withinOne: 1,
       maxClass: 3,
+    });
+  });
+
+  it('counts the breakdown of each method on the same stations', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 4, '7654302': 3, '7654303': 2}, numbers),
+      sites([...numbers, '7654304', '7654305']),
+      classes([4, 0, 2, 3, 0]),
+      classes([3, 3, -1, 1, 1]),
+    );
+    expect(comparison.compared).toBe(2);
+    expect(comparison.model).toMatchObject({
+      sameCount: 1,
+      withinOneCount: 1,
+      belowOne: 1,
+      unrecordedFelt: 1,
+    });
+    expect(comparison.equation).toMatchObject({
+      sameCount: 1,
+      withinOneCount: 2,
+      belowOne: 0,
+      unrecordedFelt: 2,
     });
   });
 
@@ -239,7 +261,15 @@ describe('compareMethods', () => {
     );
     expect(comparison.compared).toBe(0);
     expect(comparison.observedMax).toBeNull();
-    const empty = {sameClass: null, withinOne: null, maxClass: null};
+    const empty = {
+      sameClass: null,
+      withinOne: null,
+      maxClass: null,
+      sameCount: 0,
+      withinOneCount: 0,
+      belowOne: 0,
+      unrecordedFelt: 0,
+    };
     expect(comparison.model).toEqual(empty);
     expect(comparison.equation).toEqual(empty);
   });

@@ -114,8 +114,20 @@ export interface Messages {
   arvFixedBoth: string;
   /** Why the equation is not shown for a quake deeper than its limit. */
   equationSkippedDeep: string;
-  /** The button that opens the table of stations. */
+  /** The button that opens the breakdown and the stations of a past quake. */
+  detailsBreakdown: string;
+  /** The button that opens the stations of an entered hypocenter. */
   detailsStations: string;
+  /** The label of the table that breaks down the comparison. */
+  breakdownLabel: string;
+  breakdownSame: string;
+  breakdownWithinOne: string;
+  /** Compared stations that recorded 1 or more but were predicted below 1. */
+  breakdownBelowOne: string;
+  /** Stations without a record that were predicted at 1 or more. */
+  breakdownUnrecorded: string;
+  breakdownFelt: string;
+  breakdownStrong: string;
   /** The label of the table of stations at intensity 1 or more. */
   stationsLabel: string;
   /** The heading of the column of station names. */

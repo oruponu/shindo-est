@@ -3,12 +3,12 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {Comparison, ScenarioCount} from './compare';
+import {Comparison, MethodScore, ScenarioCount} from './compare';
 import {Language} from './i18n';
 import {ja} from './locales/ja';
 import {Messages} from './messages';
 import {Panels, panelsFor} from './panels';
-import {renderSummary} from './summary';
+import {renderBreakdown, renderSummary} from './summary';
 
 type Counts = Record<'model' | 'equation', ScenarioCount | null>;
 
@@ -83,7 +83,15 @@ describe('renderSummary', () => {
     const comparison: Comparison = {
       compared: 4,
       observedMax: 7,
-      model: {sameClass: 0.5, withinOne: 0.75, maxClass: 6},
+      model: {
+        sameClass: 0.5,
+        withinOne: 0.75,
+        maxClass: 6,
+        sameCount: 2,
+        withinOneCount: 3,
+        belowOne: 0,
+        unrecordedFelt: 0,
+      },
       equation: null,
       notListed: 0,
       observedWithoutPrediction: 0,
@@ -107,7 +115,15 @@ describe('renderSummary', () => {
     const comparison: Comparison = {
       compared: 0,
       observedMax: null,
-      model: {sameClass: null, withinOne: null, maxClass: null},
+      model: {
+        sameClass: null,
+        withinOne: null,
+        maxClass: null,
+        sameCount: 0,
+        withinOneCount: 0,
+        belowOne: 0,
+        unrecordedFelt: 0,
+      },
       equation: null,
       notListed: 0,
       observedWithoutPrediction: 3,
@@ -156,5 +172,98 @@ describe('renderSummary', () => {
         ja.classLabels[6],
       ],
     ]);
+  });
+});
+
+describe('renderBreakdown', () => {
+  /** Renders a breakdown into a fake container and returns its rows. */
+  function breakdownRows(
+    panels: Panels,
+    comparison: Comparison | null,
+    counts: Counts,
+  ): string[][] {
+    const container = new FakeDocument().createElement('div');
+    // renderBreakdown uses only the members that FakeElement has.
+    renderBreakdown(
+      container as unknown as HTMLElement,
+      panels,
+      comparison,
+      counts,
+      ja,
+      'ja',
+    );
+    return container
+      .all('tr')
+      .map(row => row.children.map(cell => cell.textContent));
+  }
+
+  /** Returns a score with the counts of the breakdown. */
+  function score(
+    counts: Pick<
+      MethodScore,
+      'sameCount' | 'withinOneCount' | 'belowOne' | 'unrecordedFelt'
+    >,
+  ): MethodScore {
+    return {sameClass: 0.5, withinOne: 0.75, maxClass: 6, ...counts};
+  }
+
+  function count(felt: number, strong: number): ScenarioCount {
+    return {predicted: 3000, felt, strong, maxClass: 7};
+  }
+
+  const comparison: Comparison = {
+    compared: 2000,
+    observedMax: 7,
+    model: score({
+      sameCount: 1281,
+      withinOneCount: 1916,
+      belowOne: 167,
+      unrecordedFelt: 304,
+    }),
+    equation: score({
+      sameCount: 867,
+      withinOneCount: 1858,
+      belowOne: 281,
+      unrecordedFelt: 464,
+    }),
+    notListed: 0,
+    observedWithoutPrediction: 0,
+    unmatched: 0,
+    unknownClasses: 0,
+  };
+
+  it('counts each row for each shown method', () => {
+    expect(
+      breakdownRows(panelsFor('past', 10, true), comparison, {
+        model: count(2087, 55),
+        equation: count(2133, 77),
+      }),
+    ).toEqual([
+      ['', ja.methodModel, ja.methodEquation],
+      [ja.breakdownSame, '1,281', '867'],
+      [ja.breakdownWithinOne, '1,916', '1,858'],
+      [ja.breakdownBelowOne, '167', '281'],
+      [ja.breakdownUnrecorded, '304', '464'],
+      [ja.breakdownFelt, '2,087', '2,133'],
+      [ja.breakdownStrong, '55', '77'],
+    ]);
+  });
+
+  it('leaves out the equation when it is hidden', () => {
+    const shown = breakdownRows(panelsFor('past', 10, false), comparison, {
+      model: count(2087, 55),
+      equation: count(2133, 77),
+    });
+    expect(shown[0]).toEqual(['', ja.methodModel]);
+    expect(shown[1]).toEqual([ja.breakdownSame, '1,281']);
+  });
+
+  it('shows nothing without a comparison', () => {
+    expect(
+      breakdownRows(panelsFor('scenario', 10, true), null, {
+        model: count(2087, 55),
+        equation: count(2133, 77),
+      }),
+    ).toEqual([]);
   });
 });

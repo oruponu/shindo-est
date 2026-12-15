@@ -110,11 +110,23 @@ export interface MethodScore {
   withinOne: number | null;
   /** The highest class predicted at a compared station. */
   maxClass: number | null;
+  /** Compared stations in the observed class. */
+  sameCount: number;
+  /** Compared stations within one class of the observed, the same included. */
+  withinOneCount: number;
+  /**
+   * Compared stations predicted below intensity 1. Each recorded intensity 1
+   * or more, as the database lists no other.
+   */
+  belowOne: number;
+  /** Stations without a record that the method predicted at 1 or more. */
+  unrecordedFelt: number;
 }
 
 /**
  * How the model, and the equation when it ran, compare with the observed
- * classes on the same stations. Each score is null without a compared station.
+ * classes on the same stations. The fractions and maxClass of each score are
+ * null without a compared station.
  */
 export interface Comparison {
   /** Stations with an observed class and a class from every method given. */
@@ -167,24 +179,43 @@ function classesByStation(
 }
 
 /** Scores predicted classes against observed ones, pair by pair. */
-function score(pairs: ReadonlyArray<[number, number]>): MethodScore {
-  if (pairs.length === 0) {
-    return {sameClass: null, withinOne: null, maxClass: null};
-  }
+function score(
+  pairs: ReadonlyArray<[number, number]>,
+  unrecordedFelt: number,
+): MethodScore {
   let same = 0;
   let within = 0;
+  let belowOne = 0;
   let maxClass = 0;
   for (const [predicted, observed] of pairs) {
     const difference = Math.abs(predicted - observed);
     same += difference === 0 ? 1 : 0;
     within += difference <= 1 ? 1 : 0;
+    belowOne += predicted < FELT_CLASS ? 1 : 0;
     maxClass = Math.max(maxClass, predicted);
   }
+  const empty = pairs.length === 0;
   return {
-    sameClass: same / pairs.length,
-    withinOne: within / pairs.length,
-    maxClass,
+    sameClass: empty ? null : same / pairs.length,
+    withinOne: empty ? null : within / pairs.length,
+    maxClass: empty ? null : maxClass,
+    sameCount: same,
+    withinOneCount: within,
+    belowOne,
+    unrecordedFelt,
   };
+}
+
+/** Counts the stations without a record that have a class of 1 or more. */
+function unrecordedFelt(
+  classes: ReadonlyMap<string, number>,
+  observations: ReadonlyMap<string, number>,
+): number {
+  let count = 0;
+  for (const [number, intensityClass] of classes) {
+    count += intensityClass >= FELT_CLASS && !observations.has(number) ? 1 : 0;
+  }
+  return count;
 }
 
 /**
@@ -231,8 +262,14 @@ export function compareMethods(
   return {
     compared: modelPairs.length,
     observedMax,
-    model: score(modelPairs),
-    equation: equationClasses === null ? null : score(equationPairs),
+    model: score(modelPairs, unrecordedFelt(modelClasses, quake.observations)),
+    equation:
+      equationClasses === null
+        ? null
+        : score(
+            equationPairs,
+            unrecordedFelt(equationClasses, quake.observations),
+          ),
     notListed,
     observedWithoutPrediction,
     unmatched: quake.unmatchedStations,

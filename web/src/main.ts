@@ -68,7 +68,7 @@ import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
 import {Station, parseStationList} from './stations';
-import {renderSummary} from './summary';
+import {renderBreakdown, renderSummary} from './summary';
 import {Bounds, allView, nearView, opensOnAll} from './view';
 import init, {Model} from './wasm/shindo_est';
 
@@ -820,6 +820,18 @@ class Page {
       messages,
       view.language,
     );
+    renderBreakdown(
+      element('breakdown', HTMLElement),
+      panels,
+      results.comparison,
+      results.counts,
+      messages,
+      view.language,
+    );
+    element('details-label', HTMLElement).textContent =
+      panels.scoring === 'comparison'
+        ? messages.detailsBreakdown
+        : messages.detailsStations;
     this.showEquation(results);
     this.showQuake(view);
     this.updateExtent(view, panels.maps.includes('equation'));
