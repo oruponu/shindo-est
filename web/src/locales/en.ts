@@ -75,6 +75,8 @@ export const en: Messages = {
     'The hypocenter is deeper than 150 km, so the attenuation relation gives no prediction.',
   detailsBreakdown: 'Breakdown and stations',
   detailsStations: 'Station list',
+  breakdownTab: 'Breakdown',
+  breakdownTitle: 'Breakdown of the comparison',
   breakdownCompared: count =>
     `Compared with the record (${count === '1' ? '1 station' : `${count} stations`})`,
   breakdownSame: 'Same class',
@@ -85,9 +87,13 @@ export const en: Messages = {
   breakdownFelt: 'Intensity 1 or more',
   breakdownUnrecorded: 'Of these, without a record',
   breakdownStrong: 'Intensity 5+ or more',
-  stationsLabel: 'Stations at intensity 1 or more',
   stationsName: 'Station',
-  stationsHelp: 'Choose a row to mark the station on each map.',
+  stationsHelp:
+    'Stations where a prediction or the record is 1 or more. Choose a row to mark the station on each map.',
+  stationsLegend:
+    'A dash means no record in the observed column and not computed in a method column. 0 is a prediction below 1.',
+  stationsLegendScenario:
+    'A dash means not computed. 0 is a prediction below 1.',
   stationsNone: 'No station is at intensity 1 or more.',
   methodsOpen: 'Methods',
 

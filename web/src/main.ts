@@ -531,7 +531,7 @@ class Page {
 
   /**
    * Wires the choice of a station: its points on the maps, the button that
-   * closes its card, and the toggle that opens the table of stations.
+   * closes its card, and the controls that open the details.
    */
   private watchStations(): void {
     for (const map of Object.values(this.maps)) {
@@ -545,24 +545,84 @@ class Page {
         void this.state.selectStation(null);
       },
     );
-    const toggle = element('details-toggle', HTMLButtonElement);
-    toggle.addEventListener('click', () => {
-      const open = toggle.getAttribute('aria-expanded') !== 'true';
-      toggle.setAttribute('aria-expanded', String(open));
-      element('details', HTMLElement).hidden = !open;
-      if (open) {
-        const view = this.state.currentView();
-        this.showStationTable(
+    const details = element('details', HTMLElement);
+    element('details-toggle', HTMLButtonElement).addEventListener(
+      'click',
+      () => {
+        this.showDetails(details.hidden !== false, null);
+      },
+    );
+    for (const tab of element(
+      'detail-tabs',
+      HTMLElement,
+    ).querySelectorAll<HTMLButtonElement>('button[data-part]')) {
+      tab.addEventListener('click', () => {
+        const part = tab.dataset.part ?? 'breakdown';
+        const shown = !details.hidden && details.dataset.part === part;
+        this.showDetails(!shown, part);
+      });
+    }
+  }
+
+  /**
+   * Opens or closes the details. A computer shows both parts; a phone shows
+   * only the chosen one.
+   * @param part The part a phone shows, or null to keep the last one.
+   */
+  private showDetails(open: boolean, part: string | null): void {
+    const details = element('details', HTMLElement);
+    details.hidden = !open;
+    if (part !== null) {
+      details.dataset.part = part;
+    }
+    this.markDetailControls();
+    if (open) {
+      const view = this.state.currentView();
+      this.showStationTable(
+        view,
+        stationClasses(
           view,
-          stationClasses(
-            view,
-            this.predictionFor(view),
-            panelsFor(view.mode, view.hypocenter.depth, view.showEquation),
-            this.messages,
-          ),
-        );
-      }
-    });
+          this.predictionFor(view),
+          panelsFor(view.mode, view.hypocenter.depth, view.showEquation),
+          this.messages,
+        ),
+      );
+    }
+  }
+
+  /**
+   * Shows the breakdown and its tab only for a past quake as recorded, and
+   * names the button after the parts it opens.
+   */
+  private showDetailParts(hasBreakdown: boolean, messages: Messages): void {
+    element('details-label', HTMLElement).textContent = hasBreakdown
+      ? messages.detailsBreakdown
+      : messages.detailsStations;
+    element('breakdown-part', HTMLElement).hidden = !hasBreakdown;
+    element('breakdown-tab', HTMLButtonElement).hidden = !hasBreakdown;
+    const details = element('details', HTMLElement);
+    if (!hasBreakdown && details.dataset.part === 'breakdown') {
+      details.dataset.part = 'stations';
+    }
+    this.markDetailControls();
+  }
+
+  /** Marks the button and the tabs that open the details as open or not. */
+  private markDetailControls(): void {
+    const details = element('details', HTMLElement);
+    element('details-toggle', HTMLButtonElement).setAttribute(
+      'aria-expanded',
+      String(!details.hidden),
+    );
+    for (const tab of element(
+      'detail-tabs',
+      HTMLElement,
+    ).querySelectorAll<HTMLButtonElement>('button[data-part]')) {
+      tab.setAttribute(
+        'aria-expanded',
+        String(!details.hidden && tab.dataset.part === details.dataset.part),
+      );
+    }
   }
 
   /**
@@ -828,10 +888,10 @@ class Page {
       messages,
       view.language,
     );
-    element('details-label', HTMLElement).textContent =
-      panels.scoring === 'comparison'
-        ? messages.detailsBreakdown
-        : messages.detailsStations;
+    this.showDetailParts(
+      panels.scoring === 'comparison' && results.comparison !== null,
+      messages,
+    );
     this.showEquation(results);
     this.showQuake(view);
     this.updateExtent(view, panels.maps.includes('equation'));
@@ -1022,7 +1082,7 @@ class Page {
         focused instanceof HTMLElement && list.contains(focused)
           ? (focused.dataset.number ?? null)
           : null;
-      list.replaceChildren(...this.stationTable(classes));
+      list.replaceChildren(...this.stationTable(classes, view.language));
       this.tabled = classes;
       if (focusedNumber !== null) {
         list
@@ -1039,8 +1099,14 @@ class Page {
     }
   }
 
-  /** Returns the help line and the table of stations, or a line saying none. */
-  private stationTable(classes: StationClasses): HTMLElement[] {
+  /**
+   * Returns the help line, the table of stations and its legend, or a line
+   * saying none, and puts the number of stations beside the heading.
+   */
+  private stationTable(
+    classes: StationClasses,
+    language: Language,
+  ): HTMLElement[] {
     const {messages} = classes;
     const rows = stationRows(
       classes.sites,
@@ -1048,11 +1114,15 @@ class Page {
       classes.equation,
       classes.observations,
     );
+    element('stations-count', HTMLElement).textContent =
+      rows.length === 0
+        ? ''
+        : messages.summaryStations(formatCount(rows.length, language));
     if (rows.length === 0) {
       return [create('p', messages.stationsNone, 'stations-note')];
     }
     const table = document.createElement('table');
-    table.setAttribute('aria-label', messages.stationsLabel);
+    table.setAttribute('aria-label', messages.detailsStations);
     const head = document.createElement('tr');
     head.append(create('th', messages.stationsName));
     for (const column of classes.columns) {
@@ -1063,7 +1133,17 @@ class Page {
     body.append(...rows.map(row => this.stationTableRow(row, classes)));
     const scroll = create('div', '', 'stations');
     scroll.append(table);
-    return [create('p', messages.stationsHelp, 'stations-note'), scroll];
+    return [
+      create('p', messages.stationsHelp, 'stations-note'),
+      scroll,
+      create(
+        'p',
+        classes.observations === null
+          ? messages.stationsLegendScenario
+          : messages.stationsLegend,
+        'stations-note stations-legend',
+      ),
+    ];
   }
 
   /** Returns a table row whose name chooses the station or clears it. */

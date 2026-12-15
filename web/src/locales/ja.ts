@@ -73,7 +73,9 @@ export const ja: Messages = {
   equationSkippedDeep:
     '震源の深さが150 kmを超えるため、距離減衰式では予測しません。',
   detailsBreakdown: '内訳と観測点',
-  detailsStations: '観測点の一覧',
+  detailsStations: '観測点一覧',
+  breakdownTab: '内訳',
+  breakdownTitle: '比較の内訳',
   breakdownCompared: count => `観測との比較（${count}地点）`,
   breakdownSame: '同じ階級',
   breakdownWithinOne: '差が1階級以内',
@@ -83,9 +85,13 @@ export const ja: Messages = {
   breakdownFelt: '震度1以上',
   breakdownUnrecorded: 'うち観測記録なし',
   breakdownStrong: '震度5強以上',
-  stationsLabel: '予測か観測が震度1以上の観測点',
   stationsName: '観測点',
-  stationsHelp: '行を選択すると、各地図のその観測点に印を付けます。',
+  stationsHelp:
+    '予測か観測が震度1以上の地点です。行を選択すると、各地図のその観測点に印を付けます。',
+  stationsLegend:
+    '「—」は、観測では記録なし、予測では計算の対象外を意味します。「無感」は震度1未満の予測です。',
+  stationsLegendScenario:
+    '「—」は計算の対象外を意味します。「無感」は震度1未満の予測です。',
   stationsNone: '震度1以上の観測点はありません。',
   methodsOpen: '計算方法',
 

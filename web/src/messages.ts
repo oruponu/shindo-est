@@ -114,10 +114,19 @@ export interface Messages {
   arvFixedBoth: string;
   /** Why the equation is not shown for a quake deeper than its limit. */
   equationSkippedDeep: string;
-  /** The button that opens the breakdown and the stations of a past quake. */
+  /**
+   * The button that opens the breakdown and the stations of a past quake, and
+   * the label of the tabs on a phone.
+   */
   detailsBreakdown: string;
-  /** The button that opens the stations of an entered hypocenter. */
+  /**
+   * The stations: the button that opens them for an entered hypocenter, their
+   * tab on a phone, their heading, and the label of their table.
+   */
   detailsStations: string;
+  /** The tab of the breakdown on a phone. */
+  breakdownTab: string;
+  breakdownTitle: string;
   /** The heading of the stations compared with the record. */
   breakdownCompared: (count: string) => string;
   breakdownSame: string;
@@ -131,12 +140,14 @@ export interface Messages {
   /** Of the stations predicted at 1 or more, those without a record. */
   breakdownUnrecorded: string;
   breakdownStrong: string;
-  /** The label of the table of stations at intensity 1 or more. */
-  stationsLabel: string;
   /** The heading of the column of station names. */
   stationsName: string;
-  /** How to mark a station of the table on the maps. */
+  /** Which stations the table lists, and how to mark one on the maps. */
   stationsHelp: string;
+  /** What a dash and class 0 mean in the table of a past quake. */
+  stationsLegend: string;
+  /** What a dash and class 0 mean in the table of an entered hypocenter. */
+  stationsLegendScenario: string;
   /** The line shown when no station is at intensity 1 or more. */
   stationsNone: string;
   methodsOpen: string;

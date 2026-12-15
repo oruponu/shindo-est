@@ -2156,6 +2156,49 @@ footer {
   text-align: right;
 }
 
+/*
+ * The details: the breakdown and the stations side by side on a wide
+ * screen, one above the other on a narrower one, and one at a time behind
+ * the tabs on a phone.
+ */
+#detail-tabs {
+  display: none;
+}
+
+#detail h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.part-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.part-title span {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+#breakdown-part {
+  margin-bottom: 22px;
+}
+
+@media (min-width: 1100px) {
+  #detail:not([hidden]):has(#breakdown-part:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 48px;
+    align-items: start;
+  }
+
+  #breakdown-part {
+    margin-bottom: 0;
+  }
+}
+
 /* The breakdown of the comparison, a table for each group. */
 .breakdown {
   width: 100%;
@@ -2167,10 +2210,6 @@ footer {
 
 .breakdown + .breakdown {
   margin-top: 14px;
-}
-
-.breakdown:last-child {
-  margin-bottom: 18px;
 }
 
 .breakdown th,
@@ -2293,16 +2332,16 @@ footer {
   margin-bottom: 6px;
 }
 
-/* As wide as its columns, so that each name sits next to its classes. */
+/* As wide as its part, so that its right edge lines up with the page. */
 .stations {
-  width: fit-content;
-  max-width: 100%;
+  width: 100%;
   max-height: 360px;
   overflow: auto;
   border-top: 1px solid var(--line);
 }
 
 .stations table {
+  width: 100%;
   border-collapse: collapse;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
@@ -2320,8 +2359,8 @@ footer {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: white;
-  font-weight: 700;
+  background: #edf4f8;
+  font-weight: 600;
   line-height: 1.3;
   white-space: normal;
 }
@@ -2353,7 +2392,67 @@ footer {
   background: var(--wash);
 }
 
+.stations-legend {
+  margin: 8px 0 0;
+}
+
 @media (max-width: 820px) {
+  #more {
+    display: none;
+  }
+
+  #detail-tabs {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    margin: 8px 0 12px;
+  }
+
+  #detail-tabs .plain {
+    justify-content: center;
+    gap: 4px;
+    min-height: 42px;
+    color: var(--muted);
+    font-size: 14px;
+    border-bottom: 2px solid var(--line);
+  }
+
+  #detail-tabs .plain[aria-expanded='true'] {
+    color: var(--blue);
+    border-color: currentcolor;
+  }
+
+  #detail-tabs .icon {
+    height: 16px;
+    width: 16px;
+  }
+
+  #detail-tabs [aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
+
+  #detail[data-part='breakdown'] #stations-part,
+  #detail[data-part='stations'] #breakdown-part {
+    display: none;
+  }
+
+  #detail {
+    margin-top: 0;
+  }
+
+  /* The tab names the part, so only the count stays. */
+  #detail h2 {
+    display: none;
+  }
+
+  .part-title {
+    margin-bottom: 4px;
+  }
+
+  #breakdown-part {
+    margin-bottom: 0;
+  }
+
   .breakdown,
   .stations table {
     font-size: 13.5px;
@@ -2379,8 +2478,14 @@ footer {
     width: 6.5em;
   }
 
+  .stations th:not(:first-child),
+  .stations td {
+    width: auto;
+  }
+
   /* A Japanese method name stays on one line; an English one may wrap. */
-  .breakdown thead th:not(:first-child):lang(ja) {
+  .breakdown thead th:not(:first-child):lang(ja),
+  .stations thead th:not(:first-child):lang(ja) {
     white-space: nowrap;
   }
 
@@ -2390,6 +2495,6 @@ footer {
   }
 
   .stations th:first-child {
-    min-width: 7em;
+    min-width: 6em;
   }
 }
