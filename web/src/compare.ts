@@ -277,6 +277,70 @@ export function compareMethods(
   };
 }
 
+/** The counts of the breakdown, each of which can choose its stations. */
+export const BREAKDOWN_PARTS = [
+  'same',
+  'withinOne',
+  'belowOne',
+  'felt',
+  'unrecorded',
+  'strong',
+] as const;
+
+/** One of the counts of the breakdown. */
+export type BreakdownPart = (typeof BREAKDOWN_PARTS)[number];
+
+/** A count of the breakdown that one method has. */
+export interface BreakdownChoice {
+  method: 'model' | 'equation';
+  part: BreakdownPart;
+}
+
+/**
+ * Returns the numbers of the stations that a count of the breakdown counts
+ * for one method: the compared ones as compareMethods takes them, and the
+ * predicted ones as scenarioCount and unrecordedFelt do.
+ * @param equation The equation's classes whenever they were computed, as for
+ *     compareMethods, since they decide the compared stations.
+ */
+export function breakdownStations(
+  quake: Quake,
+  sites: SiteSet,
+  model: MethodClasses,
+  equation: MethodClasses | null,
+  method: 'model' | 'equation',
+  part: BreakdownPart,
+): Set<string> {
+  const modelClasses = classesByStation(sites, model);
+  const equationClasses =
+    equation === null ? null : classesByStation(sites, equation);
+  const chosen = new Set<string>();
+  const classes = method === 'model' ? modelClasses : equationClasses;
+  if (classes === null) {
+    return chosen;
+  }
+  for (const [number, intensityClass] of classes) {
+    const observed = quake.observations.get(number);
+    const compared =
+      observed !== undefined &&
+      modelClasses.has(number) &&
+      (equationClasses?.has(number) ?? true);
+    const difference = compared ? Math.abs(intensityClass - observed) : null;
+    const inPart: Record<BreakdownPart, boolean> = {
+      same: difference === 0,
+      withinOne: difference !== null && difference <= 1,
+      belowOne: compared && intensityClass < FELT_CLASS,
+      felt: intensityClass >= FELT_CLASS,
+      unrecorded: intensityClass >= FELT_CLASS && observed === undefined,
+      strong: intensityClass >= STRONG_CLASS,
+    };
+    if (inPart[part]) {
+      chosen.add(number);
+    }
+  }
+  return chosen;
+}
+
 /** Counts the predicted, felt and strong stations of one method's classes. */
 export function scenarioCount(classes: MethodClasses): ScenarioCount {
   const count: ScenarioCount = {
