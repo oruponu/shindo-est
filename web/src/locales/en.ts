@@ -149,9 +149,9 @@ export const en: Messages = {
   methodsOpen: 'Methods',
 
   disclaimer:
-    'This model is for verifying the method and is not intended as information for disaster prevention (its outputs are estimates based on past observations, not information from the Japan Meteorological Agency).\nUnder Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency, so the outputs may not be provided to others as forecasts.',
+    'This model is for verifying the method and is not intended as information for disaster prevention.\nThe predicted intensities are estimates based on past observations, not information from the Japan Meteorological Agency.\nUnder Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency. Without one, the predicted intensities may not be provided to others repeatedly or continuously as forecasts.',
   disclaimerShort:
-    'A demo for verifying the method, not information from the Japan Meteorological Agency. It is not intended as information for disaster prevention.',
+    'A demo for verifying the method, not intended as information for disaster prevention. The predicted intensities are not information from the Japan Meteorological Agency.',
   attributionShort:
     'The hypocenters, intensities, stations, and map are edited from data of the Japan Meteorological Agency.',
   aboutOpen: 'About this page',
@@ -196,7 +196,7 @@ export const en: Messages = {
   aboutEstimate:
     'The predicted intensities are estimates based on past observations, not information from the Japan Meteorological Agency. They are not intended as information for disaster prevention.',
   aboutForecast:
-    'Under Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency, so the outputs may not be provided to others as forecasts.',
+    'Under Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency. Without one, the predicted intensities may not be provided to others repeatedly or continuously as forecasts.',
   aboutConfirm: 'I understand',
   methodsTitle: 'Methods and comparison criteria',
   methodsModel:

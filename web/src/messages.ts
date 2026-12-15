@@ -254,7 +254,7 @@ export interface Messages {
   aboutEstimate: string;
   /**
    * That the outputs may not be given to others as forecasts: the same as the
-   * second sentence of the disclaimer.
+   * last line of the disclaimer.
    */
   aboutForecast: string;
   /** The button that closes the dialog about the page. */
