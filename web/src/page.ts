@@ -118,6 +118,15 @@ export class PageState {
     return this.render();
   }
 
+  /**
+   * Shows the page in a language. The rest of the state stays, so the maps
+   * keep their view.
+   */
+  setLanguage(language: Language): Promise<void> {
+    this.view = {...this.view, language};
+    return this.render();
+  }
+
   /** Chooses a station, or none for null. */
   selectStation(station: string | null): Promise<void> {
     this.view = {...this.view, station};

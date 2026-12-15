@@ -279,6 +279,40 @@ describe('pageResults', () => {
   });
 });
 
+describe('changing the language', () => {
+  it('rerender keeps the selection', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.select(quake('b', /* depth= */ 40));
+    await state.selectStation('7654301');
+    await state.showMap('equation');
+    const before = drawn.at(-1);
+    await state.setLanguage('en');
+    const after = drawn.at(-1);
+    expect(after?.language).toBe('en');
+    expect(after).toEqual({...before, language: 'en'});
+    // The page fits the maps again only for another quake, mode, or
+    // hypocenter, so the same objects keep the camera where it is.
+    expect(after?.quake).toBe(before?.quake);
+    expect(after?.hypocenter).toBe(before?.hypocenter);
+  });
+
+  it('keeps an entered hypocenter', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.enterScenario({
+      latitude: 35,
+      longitude: 139.5,
+      depth: 30,
+      magnitude: 7,
+    });
+    const before = drawn.at(-1);
+    await state.setLanguage('en');
+    expect(drawn.at(-1)?.mode).toBe('scenario');
+    expect(drawn.at(-1)?.hypocenter).toBe(before?.hypocenter);
+  });
+});
+
 describe('entering a hypocenter', () => {
   const observed = {'7654301': 2, '7654302': 1, '7654303': 3};
   /** The hypocenter of the scenario in the prototype. */

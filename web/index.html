@@ -38,8 +38,12 @@
           <div class="logo">shindo-est</div>
           <h1 data-ref="page-title" data-i18n="pageTitle"></h1>
         </div>
-        <button data-ref="lang-toggle" id="language" class="plain" hidden>
-          <span data-i18n="languageSwitch"></span>
+        <button
+          data-ref="lang-toggle"
+          class="plain"
+          data-i18n-attr="aria-label:languageSwitchLabel"
+        >
+          <span data-ref="lang-name"></span>
         </button>
         <button
           data-ref="settings-toggle"
