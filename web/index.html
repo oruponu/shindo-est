@@ -31,6 +31,9 @@
         <path d="M6 6l12 12M6 18 18 6" />
       </symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+      </symbol>
     </svg>
     <div id="page">
       <header>
@@ -50,6 +53,7 @@
           id="tools"
           class="plain"
           aria-haspopup="dialog"
+          hidden
         >
           <svg class="icon"><use href="#i-sliders" /></svg>
           <span data-i18n="settingsOpen"></span>
@@ -542,7 +546,65 @@
           <svg class="icon"><use href="#i-close" /></svg>
         </button>
       </div>
-      <div data-ref="settings-body" class="dialog-body"></div>
+      <div class="dialog-body">
+        <section>
+          <h3 id="offset-title" data-i18n="settingsOffsetTitle"></h3>
+          <div class="choices" role="radiogroup" aria-labelledby="offset-title">
+            <label>
+              <input type="radio" name="offset" value="0" checked />0
+            </label>
+            <label>
+              <input type="radio" name="offset" value="0.2" />+0.2
+            </label>
+          </div>
+          <p data-i18n="settingsOffsetHelp"></p>
+        </section>
+        <section>
+          <h3 data-i18n="settingsDataTitle"></h3>
+          <p data-ref="settings-model"></p>
+          <p data-ref="settings-arv"></p>
+          <p data-ref="settings-stations"></p>
+          <details data-ref="local-data">
+            <summary data-i18n="settingsLocalTitle"></summary>
+            <p data-i18n="settingsLocalHelp"></p>
+            <label class="browse">
+              <span data-i18n="settingsChooseFiles"></span>
+              <input
+                data-ref="data-files"
+                type="file"
+                multiple
+                accept=".bin,.csv,.dat,.json"
+              />
+            </label>
+            <div data-ref="file-status" role="status"></div>
+            <p data-ref="settings-waiting" hidden></p>
+            <button
+              data-ref="restore-data"
+              class="plain restart"
+              type="button"
+              data-i18n="settingsRestore"
+              hidden
+            ></button>
+          </details>
+        </section>
+        <section>
+          <h3 data-i18n="settingsResultsTitle"></h3>
+          <p data-ref="settings-sites"></p>
+          <p data-ref="settings-without-arv" hidden></p>
+          <div class="actions">
+            <button data-ref="save-csv" type="button">
+              <svg class="icon"><use href="#i-save" /></svg>
+              <span data-i18n="settingsSaveCsv"></span>
+            </button>
+            <button
+              data-ref="time-runs"
+              type="button"
+              data-i18n="settingsTimeRuns"
+            ></button>
+          </div>
+          <p data-ref="timing" role="status"></p>
+        </section>
+      </div>
     </dialog>
   </body>
 </html>

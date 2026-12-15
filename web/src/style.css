@@ -103,7 +103,7 @@ a {
 
 .plain:hover,
 .links button:hover,
-#restart:hover {
+.restart:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -709,7 +709,7 @@ pre {
   outline: 3px solid var(--blue);
 }
 
-#restart {
+.restart {
   font-weight: 500;
 }
 

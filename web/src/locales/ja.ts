@@ -70,6 +70,9 @@ export const ja: Messages = {
   summaryStations: count => `${count}地点`,
   arvFixedModel: '学習モデルは全地点で地盤増幅度（ARV）を1.0に固定しています。',
   arvFixedBoth: '両手法とも全地点で地盤増幅度（ARV）を1.0に固定しています。',
+  arvTableModel:
+    '学習モデルは、読み込んだ表の地盤増幅度（ARV）を使用しています。',
+  arvTableBoth: '両手法とも、読み込んだ表の地盤増幅度（ARV）を使用しています。',
   equationSkippedDeep:
     '震源の深さが150 kmを超えるため、距離減衰式では予測しません。',
   detailsBreakdown: '内訳と観測点',
@@ -173,8 +176,42 @@ export const ja: Messages = {
   methodsComparison:
     '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。「差が1階級以内」には同じ階級も含みます。予測が無感で観測が震度1なら、差は1階級です。観測記録のない地点は集計に含めません。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
+  settingsOffsetTitle: '予測のオフセット',
+  settingsOffsetHelp:
+    'オフセットは学習モデルのみに適用します。初期値は0です。+0.2にすると、学習モデルは回帰で推定した計測震度に0.2を加え、有感になる確率も引き上げます。',
+  settingsDataTitle: '使用中のデータ',
+  settingsModel: modelId => `モデル：${modelId}`,
+  settingsStations: stationListDate => `観測点一覧：${stationListDate}時点`,
+  settingsStationsFile: count =>
+    `観測点一覧：読み込んだファイル（${count}地点）`,
+  settingsArvUniform: 'ARV：全地点で1.0',
+  settingsArvTable: count => `ARV：読み込んだ表（${count}地点）`,
+  settingsWaiting: modelId =>
+    `${modelId}はARVを使用するモデルです。ARV表を読み込むと、このモデルで予測します。`,
+  settingsLocalTitle: '手元のデータを使用',
+  settingsLocalHelp:
+    'モデル（.bin）、ARV表（.csv）、観測点一覧（.dat）、地震（.json）を選択するか、このページにドロップしてください。ファイルはブラウザ内だけで処理します。',
+  settingsChooseFiles: 'ファイルを選択',
+  settingsRestore: '公開データに戻す',
+  fileReading: '読み込んでいます…',
+  fileRead: name => `${name}：読み込みました`,
+  fileFailed: (name, reason) => `${name}：読み込めませんでした（${reason}）`,
+  fileUnknown: name =>
+    `${name}：モデル、ARV表、観測点一覧、地震のいずれのファイルでもありません`,
+  settingsResultsTitle: '計算結果',
+  settingsSites: count => `学習モデルで${count}地点を予測しました。`,
+  settingsWithoutArv: count =>
+    `ARV表にない${count}地点は、両手法とも予測から除外しました。`,
+  settingsSaveCsv: '学習モデルの予測をCSVで保存',
+  settingsTimeRuns: '20回の計算時間を計測',
+  settingsTiming: '計測しています…',
+  settingsTimed: (milliseconds, count) =>
+    `20回の計算時間の中央値：${milliseconds}ミリ秒（${count}地点）`,
+  settingsTimingFailed: reason => `計測できませんでした（${reason}）`,
   sourceHelpScenario: stationListDate =>
     `指定した震源で予測します。対象は${stationListDate}時点で運用中の観測点です。深さが150 km以下なら、距離減衰式でも予測します。`,
+  sourceHelpScenarioFile:
+    '指定した震源で予測します。対象は読み込んだ観測点一覧で運用中となっている観測点です。深さが150 km以下なら、距離減衰式でも予測します。',
   sourceLatitude: '緯度（度）',
   sourceLongitude: '経度（度）',
   sourceDepth: '深さ（km）',

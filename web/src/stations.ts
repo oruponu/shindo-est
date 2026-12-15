@@ -22,6 +22,7 @@ export interface Station {
 }
 
 const COLUMNS = 5;
+const NUMBER = /^\d{7}$/;
 const DEGREES_MINUTES = /^(\d+)(\d{2})$/;
 const START = /^\d{12}$/;
 const UNKNOWN_YEAR = '9999';
@@ -35,10 +36,11 @@ const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
  * operates. A station is in operation when its start is a date whose year is
  * not 9999 (unknown) and its end is empty.
  * @return The stations in the order of the file.
- * @throws {Error} A line has fewer than five columns, a coordinate that is
- *     not degrees and minutes or is beyond 90 degrees of latitude or 180 of
- *     longitude, or a number listed before, or the file lists no stations.
- *     The message names the line, except when no stations are listed.
+ * @throws {Error} A line has fewer than five columns, a station number that
+ *     is not seven digits, a coordinate that is not degrees and minutes or is
+ *     beyond 90 degrees of latitude or 180 of longitude, or a number listed
+ *     before, or the file lists no stations. The message names the line,
+ *     except when no stations are listed.
  */
 export function parseStationList(text: string): Station[] {
   const stations: Station[] = [];
@@ -74,10 +76,14 @@ function readStation(columns: string[]): Station {
   if (columns.length < COLUMNS) {
     throw new Error(`${columns.length} columns instead of at least ${COLUMNS}`);
   }
+  const number = columns[0].trim();
+  if (!NUMBER.test(number)) {
+    throw new Error(`the station number ${number} is not seven digits`);
+  }
   const start = columns[4].trim();
   const end = (columns[5] ?? '').trim();
   return {
-    number: columns[0].trim(),
+    number,
     name: columns[1],
     latitude: degrees(columns[2], LATITUDE_LIMIT, 'latitude'),
     longitude: degrees(columns[3], LONGITUDE_LIMIT, 'longitude'),

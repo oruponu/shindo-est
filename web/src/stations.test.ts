@@ -64,6 +64,14 @@ describe('parseStationList', () => {
     }).toThrow(/line 2.*7654301/);
   });
 
+  it('rejects a station number that is not seven digits', () => {
+    for (const number of ['765430', '76543012', '=7654301', '7654,301']) {
+      expect(() => {
+        parseStationList(`${number}\tTest\t3501\t14030\t199604011200\t\n`);
+      }).toThrow(/line 1: .*seven digits/);
+    }
+  });
+
   it('rejects a line of tabs only', () => {
     expect(() => {
       parseStationList('7654301\tTest\t3501\t14001\t199604011200\t\n\t\t\t\n');

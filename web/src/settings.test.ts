@@ -1,0 +1,199 @@
+// Copyright 2026 oruponu
+// SPDX-License-Identifier: MIT
+
+import {describe, expect, it} from 'vitest';
+
+import {Quake} from './quake';
+import {
+  PageData,
+  TIMED_RUNS,
+  WARM_UP_RUNS,
+  csvName,
+  joinLoaded,
+  median,
+  siteArv,
+  timeRuns,
+} from './settings';
+import {quakeSites} from './sites';
+import {Station} from './stations';
+
+/** Returns a station in operation with a number. */
+function station(number: string): Station {
+  return {
+    number,
+    name: number,
+    latitude: 35,
+    longitude: 140,
+    inOperation: true,
+  };
+}
+
+/** Returns a quake with an ID, with the stations given in operation. */
+function quake(id: string, operating: string[] = []): Quake {
+  return {
+    id,
+    originTime: '2026-01-01T12:00:00.0+09:00',
+    epicenterName: id,
+    epicenterNameEn: null,
+    hypocenter: {latitude: 35, longitude: 140, depth: 10, magnitude: 6},
+    source: 'Test',
+    operating,
+    observations: new Map(),
+    unmatchedStations: 0,
+    unknownClasses: 0,
+  };
+}
+
+/** Returns the public data: a model without the ARV and two stations. */
+function publicData(): PageData<string> {
+  return {
+    model: 'public',
+    usesArv: false,
+    arvTable: null,
+    stations: [station('1'), station('2')],
+    stationListDate: '2026-07-01',
+    quakes: [quake('a')],
+  };
+}
+
+describe('median', () => {
+  it('takes the middle value of an odd count', () => {
+    expect(median([5, 1, 3])).toBe(3);
+  });
+
+  it('takes the mean of the two middle values of an even count', () => {
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+  });
+});
+
+describe('timeRuns', () => {
+  it('warms up, then returns the median of the timed runs', () => {
+    let clock = 0;
+    let runs = 0;
+    const median = timeRuns(
+      () => {
+        runs += 1;
+        // Each timed run takes as many milliseconds as its number.
+        clock += runs > WARM_UP_RUNS ? runs - WARM_UP_RUNS : 100;
+      },
+      () => clock,
+    );
+    expect(runs).toBe(WARM_UP_RUNS + TIMED_RUNS);
+    expect(median).toBe((TIMED_RUNS + 1) / 2);
+  });
+});
+
+describe('csvName', () => {
+  it('names the quake and leaves out an offset of 0', () => {
+    expect(csvName('20260728162715', 0)).toBe('predictions-20260728162715.csv');
+  });
+
+  it('names a scenario and its offset', () => {
+    expect(csvName(null, 0.2)).toBe('predictions-scenario-offset-0.2.csv');
+  });
+});
+
+describe('joinLoaded', () => {
+  it('holds a model that takes the ARV until a table is read', () => {
+    const held = joinLoaded(publicData(), null, {
+      field: 'model',
+      model: 'local',
+      usesArv: true,
+    });
+    expect(held.data.model).toBe('public');
+    expect(held.waiting).toBe('local');
+    expect(held.dropped).toEqual([]);
+    const table = new Map([['1', 1.5]]);
+    const joined = joinLoaded(held.data, held.waiting, {field: 'arv', table});
+    expect(joined.data.model).toBe('local');
+    expect(joined.data.usesArv).toBe(true);
+    expect(joined.data.arvTable).toBe(table);
+    expect(joined.waiting).toBeNull();
+    expect(joined.dropped).toEqual(['public']);
+  });
+
+  it('uses a model that takes the ARV at once when a table was read', () => {
+    const table = new Map([['1', 1.5]]);
+    const withTable = joinLoaded(publicData(), null, {field: 'arv', table});
+    expect(withTable.data.model).toBe('public');
+    const joined = joinLoaded(withTable.data, null, {
+      field: 'model',
+      model: 'local',
+      usesArv: true,
+    });
+    expect(joined.data.model).toBe('local');
+    expect(joined.waiting).toBeNull();
+  });
+
+  it('drops a held model that a newer model replaces', () => {
+    const held = joinLoaded(publicData(), null, {
+      field: 'model',
+      model: 'first',
+      usesArv: true,
+    });
+    const joined = joinLoaded(held.data, held.waiting, {
+      field: 'model',
+      model: 'second',
+      usesArv: false,
+    });
+    expect(joined.data.model).toBe('second');
+    expect(joined.waiting).toBeNull();
+    expect(joined.dropped).toEqual(['public', 'first']);
+  });
+
+  it('replaces the station list, which then has no date', () => {
+    const stations = [station('3')];
+    const joined = joinLoaded(publicData(), null, {field: 'station', stations});
+    expect(joined.data.stations).toBe(stations);
+    expect(joined.data.stationListDate).toBeNull();
+  });
+
+  it('adds a quake, or replaces the one with its ID', () => {
+    const added = joinLoaded(publicData(), null, {
+      field: 'quake',
+      quake: quake('b'),
+    });
+    expect(added.data.quakes.map(each => each.id)).toEqual(['a', 'b']);
+    const replacing = quake('a', ['1']);
+    const replaced = joinLoaded(added.data, null, {
+      field: 'quake',
+      quake: replacing,
+    });
+    expect(replaced.data.quakes[0]).toBe(replacing);
+    expect(replaced.data.quakes).toHaveLength(2);
+  });
+
+  it('leaves the data it was given as it was', () => {
+    const data = publicData();
+    joinLoaded(data, null, {field: 'quake', quake: quake('b')});
+    expect(data.quakes).toHaveLength(1);
+  });
+});
+
+describe('siteArv', () => {
+  it('gives 1.0 at every station for a model without the ARV', () => {
+    const table = new Map([['1', 1.5]]);
+    const {data} = joinLoaded(publicData(), null, {field: 'arv', table});
+    expect([...siteArv(data)]).toEqual([
+      ['1', 1],
+      ['2', 1],
+    ]);
+  });
+
+  it('gives the table to the sites that both methods take', () => {
+    const table = new Map([['1', 1.5]]);
+    const held = joinLoaded(publicData(), null, {
+      field: 'model',
+      model: 'local',
+      usesArv: true,
+    });
+    const {data} = joinLoaded(held.data, held.waiting, {field: 'arv', table});
+    const sites = quakeSites(
+      data.stations,
+      siteArv(data),
+      quake('a', ['1', '2']),
+    );
+    expect(Array.from(sites.arv)).toEqual([1.5]);
+    expect(sites.withoutArv).toBe(1);
+  });
+});

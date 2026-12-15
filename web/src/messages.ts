@@ -113,6 +113,10 @@ export interface Messages {
   arvFixedModel: string;
   /** The note that both methods take an ARV of 1.0 at every station. */
   arvFixedBoth: string;
+  /** The note that the model takes the ARV of the table read. */
+  arvTableModel: string;
+  /** The note that both methods take the ARV of the table read. */
+  arvTableBoth: string;
   /** Why the equation is not shown for a quake deeper than its limit. */
   equationSkippedDeep: string;
   /**
@@ -242,10 +246,55 @@ export interface Messages {
   /** Which stations the comparison counts, and how classes are compared. */
   methodsComparison: string;
   settingsTitle: string;
+  settingsOffsetTitle: string;
+  /** That the offset applies to the model only, and what it does. */
+  settingsOffsetHelp: string;
+  settingsDataTitle: string;
+  /** The model in use, given its ID. */
+  settingsModel: (modelId: string) => string;
+  /** The station list in use, given its date as written. */
+  settingsStations: (stationListDate: string) => string;
+  /** The station list read from a file, given its count as written. */
+  settingsStationsFile: (count: string) => string;
+  /** That every station takes an ARV of 1.0. */
+  settingsArvUniform: string;
+  /** The ARV table read, given its count of stations as written. */
+  settingsArvTable: (count: string) => string;
+  /** That a model read waits for an ARV table, given its ID. */
+  settingsWaiting: (modelId: string) => string;
+  settingsLocalTitle: string;
+  /** Which files can be read, and that they stay in the browser. */
+  settingsLocalHelp: string;
+  settingsChooseFiles: string;
+  settingsRestore: string;
+  /** Shown while the files are read. */
+  fileReading: string;
+  fileRead: (name: string) => string;
+  /** That a file was not read, given its name and the reason in English. */
+  fileFailed: (name: string, reason: string) => string;
+  /** That a file is none of the kinds that can be read, given its name. */
+  fileUnknown: (name: string) => string;
+  settingsResultsTitle: string;
+  /** How many stations the model predicted at, given the count as written. */
+  settingsSites: (count: string) => string;
+  /** How many stations the ARV table lacks, given the count as written. */
+  settingsWithoutArv: (count: string) => string;
+  settingsSaveCsv: string;
+  settingsTimeRuns: string;
+  /** Shown while the runs are timed. */
+  settingsTiming: string;
+  /**
+   * The median time of the timed runs, given the milliseconds and the count
+   * of stations as written.
+   */
+  settingsTimed: (milliseconds: string, count: string) => string;
+  settingsTimingFailed: (reason: string) => string;
   /**
    * What the scenario predicts, given the date of the station list as written.
    */
   sourceHelpScenario: (stationListDate: string) => string;
+  /** What the scenario predicts with a station list read from a file. */
+  sourceHelpScenarioFile: string;
   sourceLatitude: string;
   sourceLongitude: string;
   sourceDepth: string;

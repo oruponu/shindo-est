@@ -8,6 +8,11 @@
 import {LABELS} from '../intensity';
 import {Messages} from '../messages';
 
+/** Returns a number of stations as text, given the count as written. */
+function stations(count: string): string {
+  return count === '1' ? '1 station' : `${count} stations`;
+}
+
 /** The English messages of the page. */
 export const en: Messages = {
   pageTitle: 'Predicted and observed intensities',
@@ -71,6 +76,10 @@ export const en: Messages = {
     'The model sets the site amplification (ARV) to 1.0 at every station.',
   arvFixedBoth:
     'Both methods set the site amplification (ARV) to 1.0 at every station.',
+  arvTableModel:
+    'The model takes the site amplification (ARV) from the table read.',
+  arvTableBoth:
+    'Both methods take the site amplification (ARV) from the table read.',
   equationSkippedDeep:
     'The hypocenter is deeper than 150 km, so the attenuation relation gives no prediction.',
   detailsBreakdown: 'Breakdown and stations',
@@ -178,8 +187,42 @@ export const en: Messages = {
   methodsComparison:
     'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. “Within one class” includes the same class. A prediction below intensity 1 and an observed intensity 1 differ by one class. Stations without an observation are not counted. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
   settingsTitle: 'Data and settings',
+  settingsOffsetTitle: 'Prediction offset',
+  settingsOffsetHelp:
+    'The offset applies to the model only and starts at 0. At +0.2, the model adds 0.2 to the instrumental intensity its regressor estimates and raises the probability of being felt.',
+  settingsDataTitle: 'Data in use',
+  settingsModel: modelId => `Model: ${modelId}`,
+  settingsStations: stationListDate => `Station list: as of ${stationListDate}`,
+  settingsStationsFile: count =>
+    `Station list: the file read (${stations(count)})`,
+  settingsArvUniform: 'ARV: 1.0 at every station',
+  settingsArvTable: count => `ARV: the table read (${stations(count)})`,
+  settingsWaiting: modelId =>
+    `${modelId} takes the ARV. Read an ARV table to predict with it.`,
+  settingsLocalTitle: 'Use your own data',
+  settingsLocalHelp:
+    'Choose a model (.bin), an ARV table (.csv), a station list (.dat), or quakes (.json), or drop them on this page. The files are read only in the browser.',
+  settingsChooseFiles: 'Choose files',
+  settingsRestore: 'Back to the public data',
+  fileReading: 'Reading the files…',
+  fileRead: name => `${name}: read`,
+  fileFailed: (name, reason) => `${name}: not read, ${reason}`,
+  fileUnknown: name =>
+    `${name}: not a model, ARV table, station list, or quake file`,
+  settingsResultsTitle: 'Results',
+  settingsSites: count => `The model predicted at ${stations(count)}.`,
+  settingsWithoutArv: count =>
+    `Left out of both methods: ${stations(count)} missing from the ARV table.`,
+  settingsSaveCsv: "Save the model's predictions as CSV",
+  settingsTimeRuns: 'Time 20 runs',
+  settingsTiming: 'Timing 20 runs…',
+  settingsTimed: (milliseconds, count) =>
+    `Median time of 20 runs: ${milliseconds} ms (${stations(count)})`,
+  settingsTimingFailed: reason => `Timing failed: ${reason}`,
   sourceHelpScenario: stationListDate =>
     `Predicts for the entered hypocenter at the stations in operation as of ${stationListDate}. For a depth of 150 km or less, the attenuation relation predicts as well.`,
+  sourceHelpScenarioFile:
+    'Predicts for the entered hypocenter at the stations in operation in the station list read. For a depth of 150 km or less, the attenuation relation predicts as well.',
   sourceLatitude: 'Latitude (°)',
   sourceLongitude: 'Longitude (°)',
   sourceDepth: 'Depth (km)',

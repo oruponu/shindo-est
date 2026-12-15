@@ -151,7 +151,28 @@ describe('PageState', () => {
       station: null,
       language: 'ja',
       showEquation: true,
+      offset: 0,
     });
+  });
+
+  it('keeps the offset across selections and scenarios', async () => {
+    const drawn: PageView[] = [];
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      Promise.resolve(),
+      view => {
+        drawn.push(view);
+      },
+      unexpected,
+    );
+    await state.setOffset(0.2);
+    expect(drawn.at(-1)?.offset).toBe(0.2);
+    expect(drawn.at(-1)?.quake.id).toBe('a');
+    await state.select(quake('b'));
+    expect(drawn.at(-1)?.offset).toBe(0.2);
+    await state.enterScenario(quake('a').hypocenter);
+    expect(drawn.at(-1)?.offset).toBe(0.2);
   });
 
   it('keeps the shown map across selections', async () => {
