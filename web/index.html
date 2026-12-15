@@ -111,6 +111,12 @@
               data-i18n-attr="aria-label:mapTabsLabel"
             >
               <button
+                class="key measured"
+                data-method="observed"
+                aria-pressed="false"
+                data-i18n="methodObserved"
+              ></button>
+              <button
                 class="key learned"
                 data-method="model"
                 aria-pressed="true"
@@ -123,14 +129,15 @@
                 data-i18n="methodEquation"
                 hidden
               ></button>
-              <button
-                class="key measured"
-                data-method="observed"
-                aria-pressed="false"
-                data-i18n="methodObserved"
-              ></button>
             </div>
             <div id="plots" role="group" data-i18n-attr="aria-label:plotsLabel">
+              <figure class="plot" data-method="observed">
+                <div
+                  class="map"
+                  data-ref="map-observed"
+                  data-i18n-attr="aria-label:mapObservedLabel"
+                ></div>
+              </figure>
               <figure class="plot" data-method="model">
                 <div
                   class="map"
@@ -143,13 +150,6 @@
                   class="map"
                   data-ref="map-equation"
                   data-i18n-attr="aria-label:mapEquationLabel"
-                ></div>
-              </figure>
-              <figure class="plot" data-method="observed">
-                <div
-                  class="map"
-                  data-ref="map-observed"
-                  data-i18n-attr="aria-label:mapObservedLabel"
                 ></div>
               </figure>
               <div class="zoom">

@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {equationComputed, panelsFor} from './panels';
+import {equationComputed, panelsFor, tabbedMap} from './panels';
 
 describe('equationComputed', () => {
   it('computes the equation down to 150 km', () => {
@@ -17,7 +17,7 @@ describe('equationComputed', () => {
 describe('panelsFor', () => {
   it('shows three maps for a past quake down to 150 km', () => {
     expect(panelsFor('past', 150, true)).toEqual({
-      maps: ['model', 'equation', 'observed'],
+      maps: ['observed', 'model', 'equation'],
       tabs: true,
       rows: ['model', 'equation'],
       scoring: 'comparison',
@@ -27,7 +27,7 @@ describe('panelsFor', () => {
 
   it('hides the equation of a past quake when it is turned off', () => {
     expect(panelsFor('past', 40, false)).toEqual({
-      maps: ['model', 'observed'],
+      maps: ['observed', 'model'],
       tabs: true,
       rows: ['model'],
       scoring: 'comparison',
@@ -37,7 +37,7 @@ describe('panelsFor', () => {
 
   it('disables the equation for a past quake deeper than 150 km', () => {
     expect(panelsFor('past', 151, true)).toEqual({
-      maps: ['model', 'observed'],
+      maps: ['observed', 'model'],
       tabs: true,
       rows: ['model'],
       scoring: 'comparison',
@@ -63,5 +63,19 @@ describe('panelsFor', () => {
       scoring: 'count',
       equationToggle: 'disabled',
     });
+  });
+});
+
+describe('tabbedMap', () => {
+  it('keeps the chosen map while the panels show it', () => {
+    expect(tabbedMap(panelsFor('past', 40, true), 'observed')).toBe('observed');
+    expect(tabbedMap(panelsFor('past', 40, true), 'equation')).toBe('equation');
+  });
+
+  it('turns to the model when the chosen map is gone', () => {
+    expect(tabbedMap(panelsFor('past', 40, false), 'equation')).toBe('model');
+    expect(tabbedMap(panelsFor('scenario', 30, true), 'observed')).toBe(
+      'model',
+    );
   });
 });

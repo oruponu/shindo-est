@@ -76,7 +76,7 @@ import {
   initialQuake,
   pageResults,
 } from './page';
-import {Method, Panels, equationComputed, panelsFor} from './panels';
+import {Method, Panels, equationComputed, panelsFor, tabbedMap} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
@@ -349,6 +349,13 @@ function peakText(quake: Quake, messages: Messages): string {
     : messages.quakeObservedMax + messages.classLabels[Math.max(...classes)];
 }
 
+/** The class that colors the label of each method as its own. */
+const CLASS_NAMES: Readonly<Record<Method, string>> = {
+  observed: 'measured',
+  model: 'learned',
+  equation: 'relation',
+};
+
 /** A column of classes in the station card and table. */
 interface ClassColumn {
   method: Method;
@@ -380,23 +387,17 @@ function stationClasses(
     ? prediction.equation
     : null;
   const observedShown = panels.maps.includes('observed');
-  const columns: ClassColumn[] = [
-    {method: 'model', label: messages.methodModel, className: 'learned'},
-  ];
-  if (equation !== null) {
-    columns.push({
-      method: 'equation',
-      label: messages.methodEquation,
-      className: 'relation',
-    });
-  }
-  if (observedShown) {
-    columns.push({
-      method: 'observed',
-      label: messages.methodObserved,
-      className: 'measured',
-    });
-  }
+  const labels: Record<Method, string> = {
+    observed: messages.methodObserved,
+    model: messages.methodModel,
+    equation: messages.methodEquation,
+  };
+  // The columns follow the maps, from left to right.
+  const columns: ClassColumn[] = panels.maps.map(method => ({
+    method,
+    label: labels[method],
+    className: CLASS_NAMES[method],
+  }));
   return {
     sites: prediction.sites,
     model: prediction.model,
@@ -1101,7 +1102,7 @@ class Page {
    */
   private showMaps(panels: Panels, shownMap: Method): void {
     const phone = this.phone.matches;
-    const tabbed = panels.maps.includes(shownMap) ? shownMap : panels.maps[0];
+    const tabbed = tabbedMap(panels, shownMap);
     for (const button of mapTabs()) {
       // Each tab's data-method in index.html names a method.
       const method = button.dataset.method as Method;

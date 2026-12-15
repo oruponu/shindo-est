@@ -42,12 +42,10 @@ export function panelsFor(
 ): Panels {
   const computed = equationComputed(depth);
   const shown = computed && showEquation;
-  const maps: Method[] = ['model'];
+  const maps: Method[] =
+    mode === 'scenario' ? ['model'] : ['observed', 'model'];
   if (shown) {
     maps.push('equation');
-  }
-  if (mode !== 'scenario') {
-    maps.push('observed');
   }
   return {
     maps,
@@ -56,4 +54,12 @@ export function panelsFor(
     scoring: mode === 'past' ? 'comparison' : 'count',
     equationToggle: !computed ? 'disabled' : showEquation ? 'on' : 'off',
   };
+}
+
+/**
+ * Returns the map that a phone shows: the one chosen with the tabs, or the
+ * model's when the panels no longer show that one.
+ */
+export function tabbedMap(panels: Panels, chosen: Method): Method {
+  return panels.maps.includes(chosen) ? chosen : 'model';
 }
