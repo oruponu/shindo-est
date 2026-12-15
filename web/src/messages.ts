@@ -70,8 +70,8 @@ export interface Messages {
   zoomOut: string;
   resetView: string;
   /**
-   * The attribution in the corner of each map; it links to the sources at the
-   * bottom of the page.
+   * The attribution in the corner of each map; it opens the dialog of the full
+   * sources.
    */
   baseMapAttribution: string;
 
@@ -192,6 +192,8 @@ export interface Messages {
   /** The URL of that page in this language. */
   sourcesStationsHref: string;
   sourcesQuakesAfter: string;
+  /** Heads the quakes whose data were retrieved on a date. */
+  sourcesRetrieved: (date: string) => string;
   sourcesBaseMapTerm: string;
   sourcesBaseMapBefore: string;
   sourcesBaseMapLink: string;

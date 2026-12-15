@@ -360,6 +360,20 @@ nav .custom {
   border-top: 1px solid var(--line);
 }
 
+/* The attribution opens a dialog but looks like MapLibre's own links. */
+.attribution button {
+  display: inline-block;
+  line-height: inherit;
+  color: rgb(0 0 0 / 75%);
+}
+
+/* MapLibre greys the background of its buttons on hover, not of its links. */
+.attribution.maplibregl-ctrl button:not(:disabled):hover {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+}
+
 #readout {
   position: absolute;
   bottom: 20px;
@@ -2051,22 +2065,15 @@ footer {
   visibility: hidden;
 }
 
+/* As wide as the quake list, so the text beside the terms is not narrow. */
 #sources {
-  margin-top: 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  line-height: 1.8;
-  color: var(--muted);
-}
-
-#sources h2 {
-  font-size: 13px;
-  margin-bottom: 6px;
-  color: var(--ink);
+  width: min(690px, 100% - 32px);
 }
 
 #sources dl {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--muted);
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 6px 18px;
@@ -2096,9 +2103,10 @@ footer {
   list-style: none;
 }
 
-#sources li small {
-  display: block;
-  font-size: inherit;
+/* The quakes stand in from the date their data were retrieved. */
+#sources ul ul {
+  margin: 0 0 4px;
+  padding: 0 0 0 1em;
 }
 
 #sticky {

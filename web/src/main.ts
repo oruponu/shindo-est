@@ -13,6 +13,7 @@ import {Map as MapLibreMap} from 'maplibre-gl';
 
 import {watchAbout} from './about';
 import {parseArvTable} from './arv';
+import {groupBySource, quakeLink} from './citations';
 
 import {
   BREAKDOWN_PARTS,
@@ -1282,18 +1283,48 @@ class Page {
     return row;
   }
 
-  /** Lists the source of each quake at the bottom of the page. */
+  /**
+   * Lists the quakes in the dialog of the full sources, under the date their
+   * data were retrieved, or under their source when it is in another form.
+   * Each quake from the database links to its page there.
+   */
   private showSources(): void {
-    const groups = groupQuakes(this.data.quakes);
+    const quakes = groupQuakes(this.data.quakes);
+    const groups = groupBySource([...quakes.after, ...quakes.during]);
     element('quake-sources', HTMLElement).replaceChildren(
-      ...[...groups.after, ...groups.during].map(quake => {
-        const time = formatOriginTime(quake.originTime, this.language);
-        const name = epicenterName(quake, this.language);
-        const item = create('li', `${time} ${name}`);
-        item.append(create('small', quake.source));
+      ...groups.map(group => {
+        const item = create(
+          'li',
+          group.retrieved === null
+            ? group.source
+            : this.messages.sourcesRetrieved(
+                formatListDate(group.retrieved, this.language),
+              ),
+        );
+        const list = create('ul');
+        list.append(...group.quakes.map(quake => this.sourceQuake(quake)));
+        item.append(list);
         return item;
       }),
     );
+  }
+
+  /** Returns a quake in the list of sources, linked to its page if any. */
+  private sourceQuake(quake: Quake): HTMLElement {
+    const time = formatOriginTime(quake.originTime, this.language);
+    const text = `${time} ${epicenterName(quake, this.language)}`;
+    const href = quakeLink(quake);
+    const item = create('li');
+    if (href === null) {
+      item.textContent = text;
+      return item;
+    }
+    const link = create('a', text);
+    link.setAttribute('href', href);
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener');
+    item.append(link);
+    return item;
   }
 
   /**
@@ -1846,6 +1877,27 @@ function showStaticText(i18n: I18n): void {
   showLegend(element('legend', HTMLElement), CLASS_LABELS[i18n.language]);
 }
 
+/** Opens the dialog of the full sources. */
+function openSources(): void {
+  element('sources', HTMLDialogElement).showModal();
+}
+
+/**
+ * Lets the footer open the dialog of the full sources, and its button close
+ * it. The maps' attributions open it too (createMaps), so it works before any
+ * data loads.
+ */
+function watchSources(): void {
+  element('sources-open', HTMLButtonElement).addEventListener(
+    'click',
+    openSources,
+  );
+  const sources = element('sources', HTMLDialogElement);
+  sources.querySelector('.exit')?.addEventListener('click', () => {
+    sources.close();
+  });
+}
+
 /** Shows the page around the maps before its data loads. */
 function showFrame(): void {
   showStaticText(i18n);
@@ -1858,6 +1910,7 @@ function showFrame(): void {
     opener: element('about-open', HTMLButtonElement),
     storage: browserStorage(),
   });
+  watchSources();
   const sticky = element('sticky-disclaimer', HTMLElement);
   watchDisclaimer(element('footer-disclaimer', HTMLElement), sticky);
   reserveSpace(sticky, space => {
@@ -1893,7 +1946,7 @@ function createMaps(): Maps {
     maps,
     group: syncMaps(all),
     attributions: all.map(map =>
-      addAttribution(map, () => i18n.messages.baseMapAttribution, '#sources'),
+      addAttribution(map, () => i18n.messages.baseMapAttribution, openSources),
     ),
     ready: Promise.all(all.map(map => whenLoaded(map))).then(() => {}),
   };
