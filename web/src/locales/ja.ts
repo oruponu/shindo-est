@@ -57,7 +57,7 @@ export const ja: Messages = {
   drawFailed: reason => `この地震を表示できませんでした（${reason}）。`,
   noData: '公開データがありません。',
   summaryComparisonLabel: '予測と観測の震度階級の比較',
-  summaryCountLabel: '条件を指定した予測',
+  summaryCountLabel: '震源を指定した予測',
   // \u3000 is an ideographic space between the heading and its count.
   summaryCompared: count => `比較した観測点\u3000${count}地点`,
   summaryComparedNote:
@@ -93,7 +93,7 @@ export const ja: Messages = {
     over1: '1階級高い',
     over2: '2階級以上高い',
   },
-  breakdownCaptureTitle: '震度別の捕捉率',
+  breakdownCaptureTitle: '観測震度別の捕捉率',
   breakdownCaptures: {
     capture1: '震度1以上',
     capture4: '震度4以上',
@@ -183,7 +183,7 @@ export const ja: Messages = {
   chooserNone: '該当する地震はありません。震央地名や発生年を変更してください。',
   aboutTitle: 'このページについて',
   aboutPurpose:
-    'このページは、学習モデルで予測した震度を過去の地震の観測と比較し、手法を検証するためのデモです。',
+    'このページは、学習モデルで予測した震度を過去の地震の観測と比較して、手法を検証するためのデモです。',
   aboutEstimate:
     '予測した震度は過去の観測に基づく推定で、気象庁の情報ではありません。防災情報としての利用は想定していません。',
   aboutForecast:
@@ -207,16 +207,16 @@ export const ja: Messages = {
     '震源の深さが150 kmを超えるため、距離減衰式は計算しません。',
   methodsRangeTitle: '式の導出に使用されたデータの範囲',
   methodsRange:
-    'モーメントマグニチュード（Mw）5.8〜8.3、深さ6〜120 kmです。震源距離の上限は、Mw 7.0以上で300 km、6.6以上で200 km、6.3以上で150 km、それ未満で100 kmとしています。範囲外の値は外挿です。深さが150 kmを超える地震は、距離減衰式では予測しません。',
+    'モーメントマグニチュード（Mw）5.8〜8.3、深さ6〜120 kmです。震源距離の上限はMw 7.0以上で300 km、6.6以上で200 km、6.3以上で150 km、それ未満で100 kmです。範囲外の値は外挿です。深さが150 kmを超える地震は、距離減衰式では予測しません。',
   methodsDistance:
-    '気象庁マグニチュードから0.171を引いてMwを算出します。断層までの距離には、震源距離からMwで推定した断層長の半分を引いた値と3 kmのうち大きい方を使用します。',
+    '気象庁マグニチュードから0.171を引いてMwを算出します。断層までの距離には、Mwで推定した断層長の半分を震源距離から引いた値と3 kmのうち大きい方を使用します。',
   methodsComparisonTitle: '震度階級の一致',
   methodsComparison:
-    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。ただし空振りは、各手法が震度1以上と予測したすべての地点のうち観測記録がない割合です。予測が無感で観測が震度1なら、差は1階級です。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
+    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。ただし空振りは、各手法が震度1以上と予測したすべての地点のうち観測記録がない割合です。予測が無感で観測が震度1なら、差は1階級です。震源を指定して予測した場合は、観測と比較しません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
   settingsOffsetTitle: '予測のオフセット',
   settingsOffsetHelp:
-    'オフセットは学習モデルのみに適用します。初期値は0です。+0.2にすると、学習モデルは回帰で推定した計測震度に0.2を加え、有感になる確率も引き上げます。',
+    'オフセットは学習モデルのみに適用します。初期値は0です。+0.2にすると、学習モデルは回帰で推定した計測震度に0.2を加算し、有感になる確率も引き上げます。',
   settingsDataTitle: '使用中のデータ',
   settingsModel: modelId => `モデル：${modelId}`,
   settingsStations: stationListDate => `観測点一覧：${stationListDate}時点`,
@@ -228,14 +228,14 @@ export const ja: Messages = {
     `${modelId}はARVを使用するモデルです。ARV表を読み込むと、このモデルで予測します。`,
   settingsLocalTitle: '手元のデータを使用',
   settingsLocalHelp:
-    'モデル（.bin）、ARV表（.csv）、観測点一覧（.dat）、地震（.json）を選択するか、このページにドロップしてください。ファイルはブラウザ内だけで処理します。',
+    'モデル（.bin）・ARV表（.csv）・観測点一覧（.dat）・地震（.json）を選択するか、このページにドロップしてください。ファイルはブラウザ内だけで処理します。',
   settingsChooseFiles: 'ファイルを選択',
   settingsRestore: '公開データに戻す',
   fileReading: '読み込んでいます…',
   fileRead: name => `${name}：読み込みました`,
   fileFailed: (name, reason) => `${name}：読み込めませんでした（${reason}）`,
   fileUnknown: name =>
-    `${name}：モデル、ARV表、観測点一覧、地震のいずれのファイルでもありません`,
+    `${name}：モデル・ARV表・観測点一覧・地震のいずれのファイルでもありません`,
   settingsResultsTitle: '計算結果',
   settingsSites: count => `学習モデルで${count}地点を予測しました。`,
   settingsWithoutArv: count =>

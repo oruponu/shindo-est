@@ -217,12 +217,12 @@ export const en: Messages = {
     'The hypocenter is deeper than 150 km, so the attenuation relation is not computed.',
   methodsRangeTitle: 'Range of the data the relation was derived from',
   methodsRange:
-    'Moment magnitudes (Mw) of 5.8 to 8.3 and depths of 6 to 120 km. The hypocentral distance is limited to 300 km for Mw 7.0 or more, 200 km for 6.6 or more, 150 km for 6.3 or more, and 100 km below that. Values outside the range are extrapolated. The attenuation relation gives no prediction for quakes deeper than 150 km.',
+    'Moment magnitudes (Mw) of 5.8 to 8.3 and depths of 6 to 120 km. Hypocentral distances go up to 300 km for Mw 7.0 or more, 200 km for 6.6 or more, 150 km for 6.3 or more, and 100 km below that. Values outside the range are extrapolated. The attenuation relation gives no prediction for quakes deeper than 150 km.',
   methodsDistance:
     'Mw is the JMA magnitude minus 0.171. The fault distance is the larger of 3 km and the hypocentral distance minus half the fault length estimated from Mw.',
   methodsComparisonTitle: 'Agreement of intensity classes',
   methodsComparison:
-    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. False alarms are the exception: they are the share of all the stations each method predicts at 1 or more that have no observation. A prediction below intensity 1 and an observed intensity 1 differ by one class. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
+    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. False alarms are the exception: they are the share of all the stations each method predicts at 1 or more that have no observation. A prediction below intensity 1 and an observed intensity 1 differ by one class. For an entered hypocenter, the predictions are not compared with observations. The maps show the stations at intensity 1 or more.',
   settingsTitle: 'Data and settings',
   settingsOffsetTitle: 'Prediction offset',
   settingsOffsetHelp:
