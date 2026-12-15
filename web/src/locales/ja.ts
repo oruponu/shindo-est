@@ -130,6 +130,7 @@ export const ja: Messages = {
   sourcesStationsHref:
     'https://www.data.jma.go.jp/eqev/data/bulletin/shindo.html',
   sourcesQuakesAfter: 'のデータを加工して使用しています。',
+  sourcesRetrieved: date => `${date}に取得`,
   sourcesBaseMapTerm: '地図',
   sourcesBaseMapBefore: '気象庁の',
   sourcesBaseMapLink: '予報区等GISデータ',

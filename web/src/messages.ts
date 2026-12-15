@@ -192,6 +192,8 @@ export interface Messages {
   /** The URL of that page in this language. */
   sourcesStationsHref: string;
   sourcesQuakesAfter: string;
+  /** Heads the quakes whose data were retrieved on a date. */
+  sourcesRetrieved: (date: string) => string;
   sourcesBaseMapTerm: string;
   sourcesBaseMapBefore: string;
   sourcesBaseMapLink: string;

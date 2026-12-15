@@ -2103,9 +2103,10 @@ footer {
   list-style: none;
 }
 
-#sources li small {
-  display: block;
-  font-size: inherit;
+/* The quakes stand in from the date their data were retrieved. */
+#sources ul ul {
+  margin: 0 0 4px;
+  padding: 0 0 0 1em;
 }
 
 #sticky {

@@ -13,6 +13,7 @@ import {Map as MapLibreMap} from 'maplibre-gl';
 
 import {watchAbout} from './about';
 import {parseArvTable} from './arv';
+import {groupBySource} from './citations';
 
 import {
   BREAKDOWN_PARTS,
@@ -1282,18 +1283,35 @@ class Page {
     return row;
   }
 
-  /** Lists the source of each quake in the dialog of the full sources. */
+  /**
+   * Lists the quakes in the dialog of the full sources, under the date their
+   * data were retrieved, or under their source when it is in another form.
+   */
   private showSources(): void {
-    const groups = groupQuakes(this.data.quakes);
+    const quakes = groupQuakes(this.data.quakes);
+    const groups = groupBySource([...quakes.after, ...quakes.during]);
     element('quake-sources', HTMLElement).replaceChildren(
-      ...[...groups.after, ...groups.during].map(quake => {
-        const time = formatOriginTime(quake.originTime, this.language);
-        const name = epicenterName(quake, this.language);
-        const item = create('li', `${time} ${name}`);
-        item.append(create('small', quake.source));
+      ...groups.map(group => {
+        const item = create(
+          'li',
+          group.retrieved === null
+            ? group.source
+            : this.messages.sourcesRetrieved(
+                formatListDate(group.retrieved, this.language),
+              ),
+        );
+        const list = create('ul');
+        list.append(...group.quakes.map(quake => this.sourceQuake(quake)));
+        item.append(list);
         return item;
       }),
     );
+  }
+
+  /** Returns a quake in the list of sources. */
+  private sourceQuake(quake: Quake): HTMLElement {
+    const time = formatOriginTime(quake.originTime, this.language);
+    return create('li', `${time} ${epicenterName(quake, this.language)}`);
   }
 
   /**
