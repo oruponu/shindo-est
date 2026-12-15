@@ -61,12 +61,12 @@ export const ja: Messages = {
   // \u3000 is an ideographic space between the heading and its count.
   summaryCompared: count => `比較した観測点\u3000${count}地点`,
   summaryComparedNote:
-    '同じ階級と有感の捕捉率は、震度1以上の観測と各手法の予測がそろう地点で集計しています。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
+    '同じ階級と見逃しは、震度1以上の観測と各手法の予測がそろう地点で集計しています。見逃しは、震度1以上を観測した地点のうち震度1未満と予測した割合です。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
   summaryComparedNoteModel:
-    '同じ階級と有感の捕捉率は、震度1以上の観測と学習モデルの予測がそろう地点で集計しています。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
+    '同じ階級と見逃しは、震度1以上の観測と学習モデルの予測がそろう地点で集計しています。見逃しは、震度1以上を観測した地点のうち震度1未満と予測した割合です。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
   // \u200b lets a narrow heading break between its words.
   summarySameClass: '同じ\u200b階級',
-  summaryCapture: '有感の\u200b捕捉率',
+  summaryMiss: '見逃し',
   summaryFalseAlarm: '空振り',
   summaryMaxObserved: label => `最大震度（観測${label}）`,
   summaryMax: '最大震度',

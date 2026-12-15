@@ -99,15 +99,15 @@ export interface Messages {
   /** The heading of the compared stations, given their count. */
   summaryCompared: (count: string) => string;
   /**
-   * Under the comparison table, which stations the same class and the felt
-   * capture cover, and what the false alarms are.
+   * Under the comparison table, which stations the same class and the misses
+   * cover, and what the misses and the false alarms are.
    */
   summaryComparedNote: string;
   /** The same, for a quake where the equation gives no prediction. */
   summaryComparedNoteModel: string;
   summarySameClass: string;
-  /** The heading of the felt stations that were also predicted felt. */
-  summaryCapture: string;
+  /** The heading of the felt stations that were predicted not felt. */
+  summaryMiss: string;
   /** The heading of the felt predictions at stations without a record. */
   summaryFalseAlarm: string;
   /** The heading of the highest class, given the highest observed one. */

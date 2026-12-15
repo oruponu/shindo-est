@@ -178,18 +178,17 @@ A table below the maps gives three percentages for each method:
 
 - `Same class`: the percentage of stations where the predicted class matches
   the observed one.
-- `Felt caught`: among stations that recorded an intensity of 1 or higher,
-  the percentage for which the method also predicts an intensity of 1 or
-  higher.
+- `Misses`: among stations that recorded an intensity of 1 or higher, the
+  percentage for which the method predicts an intensity below 1.
 - `False alarms`: the percentage of stations predicted to reach an intensity
   of 1 or higher that have no record.
 
-When both methods are available, `Same class` and `Felt caught` include only
-stations with an observation and predictions from both methods. The same set
-of stations is used even when the attenuation relation's map is hidden. The
-`False alarms` percentage is calculated over all the stations the method
-predicts will reach an intensity of 1 or higher. A note under the table says
-which stations the percentages cover.
+When both methods are available, `Same class` and `Misses` are calculated
+using only stations with an observation and predictions from both methods.
+The same set of stations is used even when the attenuation relation's map is
+hidden. The `False alarms` percentage is calculated over all the stations the
+method predicts will reach an intensity of 1 or higher. A note under the table
+says which stations the percentages cover.
 `Breakdown and stations` breaks the comparison down for each method. The first
 table counts the stations by how many classes the prediction is below or above
 the observed class. The second gives, for the thresholds 1, 4, 5-, 5+, and 6-,
