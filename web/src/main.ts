@@ -977,6 +977,9 @@ async function main(): Promise<void> {
   element('lang-toggle', HTMLButtonElement).addEventListener('click', () => {
     i18n.set(otherLanguage(i18n.language));
   });
+  window.addEventListener('popstate', () => {
+    i18n.followUrl();
+  });
   addZoomButtons(
     {
       zoomIn: element('zoom-in', HTMLButtonElement),

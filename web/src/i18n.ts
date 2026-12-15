@@ -121,6 +121,23 @@ export class I18n {
     this.notify();
   }
 
+  /**
+   * Shows the language the URL names after the browser moves in its history,
+   * without storing it. A URL that names no language keeps the current one.
+   */
+  followUrl(): void {
+    const language = chooseLanguage(
+      new URL(this.host.location.href).search,
+      this.current,
+    );
+    if (language === this.current) {
+      return;
+    }
+    this.current = language;
+    this.showLanguage();
+    this.notify();
+  }
+
   /** Calls a listener after each switch. */
   onChange(listener: () => void): void {
     this.listeners.push(listener);

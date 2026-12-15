@@ -169,7 +169,7 @@ describe('readStoredLanguage', () => {
 /** A page with only what I18n touches, which records the URLs it gets. */
 function fakeHost(search: string, storage: I18nHost['storage']) {
   const urls: string[] = [];
-  const host: I18nHost = {
+  const host = {
     document: {documentElement: {lang: ''}, title: ''},
     location: {href: `https://example.test/${search}`},
     history: {
@@ -178,7 +178,7 @@ function fakeHost(search: string, storage: I18nHost['storage']) {
       },
     },
     storage,
-  };
+  } satisfies I18nHost;
   return {host, urls};
 }
 
@@ -247,5 +247,42 @@ describe('I18n', () => {
     i18n.set('en');
     expect(i18n.language).toBe('en');
     expect(calls).toBe(1);
+  });
+
+  it('follows the URL after the browser moves in its history', () => {
+    const stored = new Map<string, string>();
+    const {host, urls} = fakeHost('?lang=ja', {
+      getItem: key => stored.get(key) ?? null,
+      setItem: (key, value) => {
+        stored.set(key, value);
+      },
+    });
+    const i18n = new I18n(host);
+    i18n.set('en');
+    stored.clear();
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    host.location.href = 'https://example.test/?lang=ja';
+    i18n.followUrl();
+    expect(i18n.language).toBe('ja');
+    expect(host.document.documentElement.lang).toBe('ja');
+    expect(calls).toBe(1);
+    expect(stored.size).toBe(0);
+    expect(urls).toEqual(['https://example.test/?lang=en']);
+  });
+
+  it('keeps the language for a URL that names none', () => {
+    const {host} = fakeHost('?lang=en', null);
+    const i18n = new I18n(host);
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    host.location.href = 'https://example.test/#sources';
+    i18n.followUrl();
+    expect(i18n.language).toBe('en');
+    expect(calls).toBe(0);
   });
 });
