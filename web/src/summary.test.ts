@@ -133,11 +133,11 @@ describe('renderSummary', () => {
       [
         ja.summaryCompared('4'),
         ja.summarySameClass,
-        ja.summaryCapture,
+        ja.summaryMiss,
         ja.summaryFalseAlarm,
         ja.summaryMaxObserved(ja.classLabels[7]),
       ],
-      [ja.methodModel, '50.0%', '75.0%', '20.0%', ja.classLabels[6]],
+      [ja.methodModel, '50.0%', '25.0%', '20.0%', ja.classLabels[6]],
     ]);
   });
 
@@ -158,7 +158,7 @@ describe('renderSummary', () => {
       [
         ja.summaryCompared('0'),
         ja.summarySameClass,
-        ja.summaryCapture,
+        ja.summaryMiss,
         ja.summaryFalseAlarm,
         ja.summaryMax,
       ],

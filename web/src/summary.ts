@@ -53,14 +53,14 @@ function classLabel(intensityClass: number | null, messages: Messages): string {
 }
 
 /**
- * Returns the fraction of the compared stations that the method predicted at
- * 1 or more, or null without a compared station.
+ * Returns the fraction of the compared stations that the method predicted
+ * below 1, or null without a compared station.
  */
-function feltCapture(score: MethodScore | null): number | null {
+function feltMiss(score: MethodScore | null): number | null {
   const capture = score?.captures.capture1;
   return capture === undefined || capture.total === 0
     ? null
-    : capture.hits / capture.total;
+    : (capture.total - capture.hits) / capture.total;
 }
 
 /** Returns the table that compares each shown method with the record. */
@@ -79,7 +79,7 @@ function comparisonTable(
     headings: [
       messages.summaryCompared(formatCount(comparison.compared, language)),
       messages.summarySameClass,
-      messages.summaryCapture,
+      messages.summaryMiss,
       messages.summaryFalseAlarm,
       comparison.observedMax === null
         ? messages.summaryMax
@@ -93,7 +93,7 @@ function comparisonTable(
         method,
         cells: [
           formatPercent(score?.sameClass ?? null, language),
-          formatPercent(feltCapture(score), language),
+          formatPercent(feltMiss(score), language),
           formatPercent(score?.falseAlarm ?? null, language),
           classLabel(score?.maxClass ?? null, messages),
         ],

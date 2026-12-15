@@ -65,11 +65,11 @@ export const en: Messages = {
   summaryCountLabel: 'Prediction for an entered hypocenter',
   summaryCompared: count => `Stations compared: ${count}`,
   summaryComparedNote:
-    'The first two shares cover the stations with a record of 1 or more and a prediction from each method. False alarms are the share of the stations predicted at 1 or more that have no record.',
+    'Same class and misses cover the stations with a record of 1 or more and a prediction from each method. Misses are the share of those stations predicted below 1. False alarms are the share of the stations predicted at 1 or more that have no record.',
   summaryComparedNoteModel:
-    'The first two shares cover the stations with a record of 1 or more and a prediction from the model. False alarms are the share of the stations predicted at 1 or more that have no record.',
+    'Same class and misses cover the stations with a record of 1 or more and a prediction from the model. Misses are the share of those stations predicted below 1. False alarms are the share of the stations predicted at 1 or more that have no record.',
   summarySameClass: 'Same class',
-  summaryCapture: 'Felt caught',
+  summaryMiss: 'Misses',
   summaryFalseAlarm: 'False alarms',
   summaryMaxObserved: label => `Max. intensity (observed ${label})`,
   summaryMax: 'Max. intensity',
