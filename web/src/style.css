@@ -25,6 +25,13 @@
   background: white;
   font-variant-numeric: tabular-nums;
   text-autospace: normal;
+  /* The scrollbar's space stays while a dialog holds the page still, so the
+     page does not shift and the maps do not resize. */
+  scrollbar-gutter: stable;
+}
+
+:root:has(dialog:modal) {
+  overflow: hidden;
 }
 
 body,
@@ -599,6 +606,7 @@ dialog {
   border-radius: 15px;
   box-shadow: 0 12px 58px #153e5529;
   max-height: 90svh;
+  overscroll-behavior: contain;
 }
 
 dialog::backdrop {
