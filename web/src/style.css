@@ -173,8 +173,11 @@ h1 {
   padding-left: 19px;
 }
 
-#tools {
+#lang {
   margin-left: auto;
+}
+
+#tools {
   color: var(--muted);
 }
 
