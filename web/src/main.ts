@@ -53,10 +53,12 @@ import {
   PointProperties,
   addAttribution,
   addZoomButtons,
+  allInView,
   createMap,
   fadeOtherPoints,
   fitView,
   onPointClick,
+  panToShow,
   revealMaps,
   showChosenStation,
   showEpicenter,
@@ -91,6 +93,14 @@ type Extent = 'near' | 'all';
 const LOWEST_DRAWN_CLASS = 1;
 /** The padding, in pixels, around each extent. */
 const PADDING: Record<Extent, number> = {near: 7, all: 29};
+/**
+ * The room kept between a chosen station panned into view and the edges of
+ * the maps, as a share of their width and height: enough to clear the zoom
+ * buttons in a corner.
+ */
+const STATION_ROOM = 1 / 6;
+/** The room, in pixels, kept between that station and its card. */
+const CARD_ROOM = 16;
 /** The widths at which the page shows one map at a time. */
 const PHONE_QUERY = '(max-width: 820px)';
 /** The magnitude offset the model predicts with. */
@@ -428,6 +438,8 @@ class Page {
   private drawnEquation = false;
   /** The classes the table of stations was last filled with. */
   private tabled: StationClasses | null = null;
+  /** The station whose ring the maps showed last, or null. */
+  private ringed: string | null = null;
   /** The count of the breakdown whose stations are shown, and those. */
   private chosenPart: {
     choice: BreakdownChoice;
@@ -640,6 +652,7 @@ class Page {
           choice.part,
         ),
       };
+      this.showAllWhenOutside(this.chosenPart.stations);
     }
     const chosen = this.chosenPart?.choice;
     for (const button of element(
@@ -657,6 +670,23 @@ class Page {
     this.showChosenPart();
     if (chosen !== undefined) {
       this.showDetails(true, 'stations');
+    }
+  }
+
+  /**
+   * Turns the maps to the view of all points when some of the stations lie
+   * outside the view, as the near view of a quake may leave out far ones and
+   * the maps may have moved from either view.
+   */
+  private showAllWhenOutside(numbers: ReadonlySet<string>): void {
+    const map = this.group.visibleMap();
+    const positions = [...numbers].flatMap(number => {
+      const station = this.stationsByNumber.get(number);
+      return station === undefined ? [] : [station];
+    });
+    if (map !== null && !allInView(map, positions)) {
+      this.extent = 'all';
+      this.fitExtent();
     }
   }
 
@@ -1176,6 +1206,8 @@ class Page {
       view.station === null
         ? undefined
         : this.stationsByNumber.get(view.station);
+    const chosenAnew = view.station !== this.ringed;
+    this.ringed = view.station;
     for (const map of Object.values(this.maps)) {
       showChosenStation(map, station ?? null);
     }
@@ -1202,6 +1234,23 @@ class Page {
         return item;
       }),
     );
+    const map = this.group.visibleMap();
+    if (chosenAnew && map !== null) {
+      // A station chosen in the table may lie outside the maps, and its card
+      // covers the bottom of them.
+      const container = map.getContainer();
+      const across = container.clientWidth * STATION_ROOM;
+      const down = container.clientHeight * STATION_ROOM;
+      const below =
+        container.getBoundingClientRect().bottom -
+        card.getBoundingClientRect().top;
+      panToShow(map, station, {
+        top: down,
+        right: across,
+        bottom: Math.max(below + CARD_ROOM, down),
+        left: across,
+      });
+    }
   }
 
   /**

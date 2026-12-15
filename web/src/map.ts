@@ -478,3 +478,65 @@ export function showChosenStation(
     .addTo(map);
   chosenStations.set(map, marker);
 }
+
+/** The room, in pixels, to keep between a point and each edge of a map. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * Returns how far, in pixels, to pan a map so that a point at x and y comes
+ * inside its insets: zero along an axis where it is already inside, else
+ * just far enough to bring it to the inset.
+ */
+export function panIntoView(
+  point: {x: number; y: number},
+  size: {width: number; height: number},
+  insets: Insets,
+): [number, number] {
+  const along = (at: number, low: number, high: number) =>
+    at < low ? at - low : at > high ? at - high : 0;
+  return [
+    along(point.x, insets.left, size.width - insets.right),
+    along(point.y, insets.top, size.height - insets.bottom),
+  ];
+}
+
+/**
+ * Pans a map at its zoom, if needed, so that a position lies inside its
+ * insets. The maps that follow it move with it. A pan still under way stops
+ * first, so that it does not carry the position out again.
+ */
+export function panToShow(
+  map: MapLibreMap,
+  position: {longitude: number; latitude: number},
+  insets: Insets,
+): void {
+  map.stop();
+  const container = map.getContainer();
+  const [x, y] = panIntoView(
+    map.project([position.longitude, position.latitude]),
+    {width: container.clientWidth, height: container.clientHeight},
+    insets,
+  );
+  if (x !== 0 || y !== 0) {
+    map.panBy([x, y]);
+  }
+}
+
+/** Returns whether every position lies within the view of a map. */
+export function allInView(
+  map: MapLibreMap,
+  positions: Iterable<{longitude: number; latitude: number}>,
+): boolean {
+  const bounds = map.getBounds();
+  for (const {longitude, latitude} of positions) {
+    if (!bounds.contains([longitude, latitude])) {
+      return false;
+    }
+  }
+  return true;
+}

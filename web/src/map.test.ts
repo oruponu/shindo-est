@@ -9,6 +9,7 @@ import {
   fadeOtherPoints,
   keepNorthUp,
   kmPerPixel,
+  panIntoView,
   pointClicked,
   revealMaps,
   scaleBar,
@@ -290,5 +291,26 @@ describe('pointClicked', () => {
 
   it('takes none without a point', () => {
     expect(pointClicked([], null)).toBeUndefined();
+  });
+});
+
+describe('panIntoView', () => {
+  const size = {width: 400, height: 300};
+  const insets = {top: 10, right: 20, bottom: 80, left: 30};
+
+  it('does not pan for a point inside the insets', () => {
+    expect(panIntoView({x: 200, y: 150}, size, insets)).toEqual([0, 0]);
+    expect(panIntoView({x: 30, y: 220}, size, insets)).toEqual([0, 0]);
+  });
+
+  it('pans just far enough to bring a point past an edge inside', () => {
+    expect(panIntoView({x: -100, y: 150}, size, insets)).toEqual([-130, 0]);
+    expect(panIntoView({x: 500, y: 150}, size, insets)).toEqual([120, 0]);
+    expect(panIntoView({x: 200, y: -50}, size, insets)).toEqual([0, -60]);
+    expect(panIntoView({x: 200, y: 260}, size, insets)).toEqual([0, 40]);
+  });
+
+  it('pans on both axes for a point past a corner', () => {
+    expect(panIntoView({x: 450, y: 400}, size, insets)).toEqual([70, 180]);
   });
 });
