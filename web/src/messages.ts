@@ -167,9 +167,12 @@ export interface Messages {
   stationsName: string;
   /** Which stations the table lists, and how to mark one on the maps. */
   stationsHelp: string;
-  /** What a dash and class 0 mean in the table of a past quake. */
+  /**
+   * What a dash means in the table of a past quake, and class 0 where its
+   * label does not say.
+   */
   stationsLegend: string;
-  /** What a dash and class 0 mean in the table of an entered hypocenter. */
+  /** The same for the table of an entered hypocenter. */
   stationsLegendScenario: string;
   /** The line shown when no station is at intensity 1 or more. */
   stationsNone: string;
