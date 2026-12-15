@@ -389,6 +389,7 @@
       data-ref="quake-chooser"
       id="chooser"
       aria-labelledby="chooser-title"
+      closedby="any"
     >
       <div class="dialog-top">
         <h2 id="chooser-title" data-i18n="chooserTitle"></h2>
@@ -409,7 +410,12 @@
       <div data-ref="quake-list" id="list"></div>
     </dialog>
 
-    <dialog data-ref="methods" id="methods" aria-labelledby="methods-title">
+    <dialog
+      data-ref="methods"
+      id="methods"
+      aria-labelledby="methods-title"
+      closedby="any"
+    >
       <div class="dialog-top">
         <h2 id="methods-title" data-i18n="methodsTitle"></h2>
         <button class="exit" data-i18n-attr="aria-label:close">
@@ -455,7 +461,12 @@
       </div>
     </dialog>
 
-    <dialog data-ref="sources" id="sources" aria-labelledby="sources-title">
+    <dialog
+      data-ref="sources"
+      id="sources"
+      aria-labelledby="sources-title"
+      closedby="any"
+    >
       <div class="dialog-top">
         <h2 id="sources-title" data-i18n="sourcesTitle"></h2>
         <button class="exit" data-i18n-attr="aria-label:close">
@@ -520,7 +531,12 @@
       </div>
     </dialog>
 
-    <dialog data-ref="source-form" aria-labelledby="source-title">
+    <!-- A click outside does not close it, so what was typed is not lost. -->
+    <dialog
+      data-ref="source-form"
+      aria-labelledby="source-title"
+      closedby="closerequest"
+    >
       <div class="dialog-top">
         <h2 id="source-title" data-i18n="scenarioTitle"></h2>
         <button type="button" class="exit" data-i18n-attr="aria-label:close">
@@ -588,7 +604,12 @@
       </form>
     </dialog>
 
-    <dialog data-ref="settings" id="controls" aria-labelledby="settings-title">
+    <dialog
+      data-ref="settings"
+      id="controls"
+      aria-labelledby="settings-title"
+      closedby="any"
+    >
       <div class="dialog-top">
         <h2 id="settings-title" data-i18n="settingsTitle"></h2>
         <button class="exit" data-i18n-attr="aria-label:close">
