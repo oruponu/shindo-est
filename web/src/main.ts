@@ -22,6 +22,7 @@ import {
   breakdownStations,
 } from './compare';
 import {debounce} from './debounce';
+import {closeOnOutsideClick, supportsClosedBy} from './dialogs';
 import {
   StationRow,
   classText,
@@ -1916,6 +1917,14 @@ function showFrame(): void {
     storage: browserStorage(),
   });
   watchSources();
+  // The HTML says which dialogs a click outside closes. Wiring them here,
+  // before any data loads, covers them even when the data fails.
+  const supported = supportsClosedBy();
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>(
+    'dialog[closedby="any"]',
+  )) {
+    closeOnOutsideClick(dialog, supported);
+  }
   const sticky = element('sticky-disclaimer', HTMLElement);
   watchDisclaimer(element('footer-disclaimer', HTMLElement), sticky);
   reserveSpace(sticky, space => {
