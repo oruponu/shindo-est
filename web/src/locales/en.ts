@@ -184,6 +184,14 @@ export const en: Messages = {
   settingsDataTitle: 'Data in use',
   settingsModel: modelId => `Model: ${modelId}`,
   settingsStations: stationListDate => `Station list: as of ${stationListDate}`,
+  settingsResultsTitle: 'Results',
+  settingsSites: count => `The model predicted at ${count} stations.`,
+  settingsSaveCsv: "Save the model's predictions as CSV",
+  settingsTimeRuns: 'Time 20 runs',
+  settingsTiming: 'Timing 20 runs…',
+  settingsTimed: (milliseconds, count) =>
+    `Median time of 20 runs: ${milliseconds} ms (${count} stations)`,
+  settingsTimingFailed: reason => `Timing failed: ${reason}`,
   sourceHelpScenario: stationListDate =>
     `Predicts for the entered hypocenter at the stations in operation as of ${stationListDate}. For a depth of 150 km or less, the attenuation relation predicts as well.`,
   sourceLatitude: 'Latitude (°)',

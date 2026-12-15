@@ -179,6 +179,14 @@ export const ja: Messages = {
   settingsDataTitle: '使用中のデータ',
   settingsModel: modelId => `モデル：${modelId}`,
   settingsStations: stationListDate => `観測点一覧：${stationListDate}時点`,
+  settingsResultsTitle: '計算結果',
+  settingsSites: count => `学習モデルで${count}地点を予測しました。`,
+  settingsSaveCsv: '学習モデルの予測をCSVで保存',
+  settingsTimeRuns: '20回の計算時間を計測',
+  settingsTiming: '計測しています…',
+  settingsTimed: (milliseconds, count) =>
+    `20回の計算時間の中央値：${milliseconds}ミリ秒（${count}地点）`,
+  settingsTimingFailed: reason => `計測できませんでした（${reason}）`,
   sourceHelpScenario: stationListDate =>
     `指定した震源で予測します。対象は${stationListDate}時点で運用中の観測点です。深さが150 km以下なら、距離減衰式でも予測します。`,
   sourceLatitude: '緯度（度）',

@@ -27,6 +27,7 @@ import {
 } from './details';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
+import {PredictionColumns, predictionCsv} from './export';
 import {errorMessage} from './files';
 import {
   DataIndex,
@@ -79,6 +80,7 @@ import {
 import {Method, Panels, equationComputed, panelsFor, tabbedMap} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
+import {csvName, timeRuns} from './settings';
 import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
 import {Station, parseStationList} from './stations';
@@ -243,13 +245,13 @@ async function loadData(index: DataIndex): Promise<Data> {
   return {model, stations, stationListDate: index.stationListDate, quakes};
 }
 
-/** Predicts the classes at the sites for a hypocenter. */
-function predict(
+/** Predicts every column of the model at the sites for a hypocenter. */
+function predictColumns(
   model: Model,
   hypocenter: Hypocenter,
   sites: SiteSet,
   offset: number,
-): MethodClasses {
+): PredictionColumns {
   const prediction = model.predict(
     hypocenter.latitude,
     hypocenter.longitude,
@@ -264,6 +266,9 @@ function predict(
     return {
       status: prediction.status,
       intensityClass: prediction.intensityClass,
+      instrumental: prediction.instrumental,
+      probability: prediction.probability,
+      regression: prediction.regression,
     };
   } finally {
     prediction.free();
@@ -426,6 +431,8 @@ class Page {
   private scenarioSiteSet: SiteSet | null = null;
   /** The offset of the predictions kept above. */
   private keptOffset = 0;
+  /** Whether the runs are being timed. */
+  private timing = false;
   private readonly state: PageState;
   private readonly source = sourceForm();
   private extent: Extent = 'near';
@@ -562,7 +569,10 @@ class Page {
     this.watchStations();
   }
 
-  /** Wires the settings dialog and its choice of the offset. */
+  /**
+   * Wires the settings dialog: the offset, the CSV of the model's
+   * predictions, and the timing of the runs.
+   */
   private watchSettings(): void {
     const dialog = element('settings', HTMLDialogElement);
     const toggle = element('settings-toggle', HTMLButtonElement);
@@ -585,6 +595,75 @@ class Page {
         void this.state.setOffset(offset);
       });
     }
+    element('save-csv', HTMLButtonElement).addEventListener('click', () => {
+      this.saveCsv();
+    });
+    element('time-runs', HTMLButtonElement).addEventListener('click', () => {
+      this.timeRuns();
+    });
+  }
+
+  /** Saves the model's predictions of the view drawn as a CSV file. */
+  private saveCsv(): void {
+    const view = this.state.currentView();
+    const {sites} = this.predictionFor(view);
+    const csv = predictionCsv(
+      sites,
+      predictColumns(this.data.model, view.hypocenter, sites, view.offset),
+    );
+    const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = csvName(
+      view.mode === 'past' ? view.quake.id : null,
+      view.offset,
+    );
+    link.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  /**
+   * Times the model's prediction of the view drawn, once the line saying so
+   * is drawn, since the runs hold the page until they end.
+   */
+  private timeRuns(): void {
+    if (this.timing) {
+      return;
+    }
+    this.timing = true;
+    const line = element('timing', HTMLElement);
+    const button = element('time-runs', HTMLButtonElement);
+    line.textContent = this.messages.settingsTiming;
+    button.disabled = true;
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const view = this.state.currentView();
+        const {sites} = this.predictionFor(view);
+        try {
+          const milliseconds = timeRuns(() => {
+            predictColumns(
+              this.data.model,
+              view.hypocenter,
+              sites,
+              view.offset,
+            );
+          });
+          line.textContent = this.messages.settingsTimed(
+            milliseconds.toFixed(2),
+            formatCount(sites.stations.length, this.language),
+          );
+        } catch (error) {
+          line.textContent = this.messages.settingsTimingFailed(
+            errorMessage(error),
+          );
+        } finally {
+          this.timing = false;
+          button.disabled = false;
+        }
+      });
+    });
   }
 
   /**
@@ -1032,7 +1111,7 @@ class Page {
   ): Prediction {
     return {
       sites,
-      model: predict(this.data.model, hypocenter, sites, offset),
+      model: predictColumns(this.data.model, hypocenter, sites, offset),
       equation: equationComputed(hypocenter.depth)
         ? attenuation(hypocenter, sites)
         : null,
@@ -1076,6 +1155,9 @@ class Page {
     }
     this.showChosenPart();
     this.showChosenStation(view, classes);
+    element('settings-sites', HTMLElement).textContent = messages.settingsSites(
+      formatCount(prediction.sites.stations.length, this.language),
+    );
     if (!element('details', HTMLElement).hidden) {
       this.showStationTable(view, classes);
     }

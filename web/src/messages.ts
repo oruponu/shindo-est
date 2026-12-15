@@ -250,6 +250,19 @@ export interface Messages {
   settingsModel: (modelId: string) => string;
   /** The station list in use, given its date as written. */
   settingsStations: (stationListDate: string) => string;
+  settingsResultsTitle: string;
+  /** How many stations the model predicted at, given the count as written. */
+  settingsSites: (count: string) => string;
+  settingsSaveCsv: string;
+  settingsTimeRuns: string;
+  /** Shown while the runs are timed. */
+  settingsTiming: string;
+  /**
+   * The median time of the timed runs, given the milliseconds and the count
+   * of stations as written.
+   */
+  settingsTimed: (milliseconds: string, count: string) => string;
+  settingsTimingFailed: (reason: string) => string;
   /**
    * What the scenario predicts, given the date of the station list as written.
    */
