@@ -174,7 +174,7 @@ export const en: Messages = {
     ' (earthquake information: subdivided areas, version of 2024-05-20, and prefectures, version of 2019-01-25), used under the ',
   sourcesLicenseLink: 'Public Data License (Version 1.0)',
   sourcesBaseMapEdited:
-    '. The map was simplified and edited by shindo-est, not made by the Japan Meteorological Agency, which states the following about the data (translated).',
+    '. The map was edited by shindo-est, not made by the Japan Meteorological Agency, which states the following about the data (translated).',
   sourcesApproval:
     '“This map was prepared using the Digital Map 25000 (Spatial Data Framework), the Digital Map (Basic Geospatial Information), and the Digital Japan Basic Map (Map Information) published by the Geospatial Information Authority of Japan, with the approval of its Director-General (approval numbers: Heisei 30 Joshi No. 401, Reiwa 2 Joshi No. 125, Reiwa 3 Joshi No. 90, Reiwa 3 Joshi No. 123, Reiwa 3 Joshi No. 648, Reiwa 4 Joshi No. 437, Reiwa 5 Joshi No. 71, Reiwa 6 Joshi No. 382, and Reiwa 7 Joshi No. 395).”',
   sourcesModelTerm: 'Model and software',
