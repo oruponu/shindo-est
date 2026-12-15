@@ -179,6 +179,8 @@ export interface Messages {
   disclaimerShort: string;
   /** The one-line summary of the data sources under the disclaimer. */
   attributionShort: string;
+  /** The button that opens the dialog about the page. */
+  aboutOpen: string;
   sourcesLink: string;
   sourcesTitle: string;
   sourcesQuakesTerm: string;
@@ -218,6 +220,18 @@ export interface Messages {
   /** The title of the group of quakes during the training period. */
   chooserDuring: string;
   chooserNone: string;
+  aboutTitle: string;
+  /** What the page is for: a demo that verifies the method. */
+  aboutPurpose: string;
+  /** That the predictions are estimates, neither JMA's nor for safety. */
+  aboutEstimate: string;
+  /**
+   * That the outputs may not be given to others as forecasts: the same as the
+   * second sentence of the disclaimer.
+   */
+  aboutForecast: string;
+  /** The button that closes the dialog about the page. */
+  aboutConfirm: string;
   methodsTitle: string;
   /** The training data of the served model. */
   methodsModel: string;

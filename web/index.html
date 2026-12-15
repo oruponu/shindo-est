@@ -35,6 +35,35 @@
         <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
       </symbol>
     </svg>
+    <!--
+      Before the page, so that after the dialog closes the next Tab goes to the
+      first control of the page rather than out of it. Only its button closes
+      it: closedby="none" keeps Escape from closing it where browsers support
+      the attribute, and about.ts covers the others.
+    -->
+    <dialog
+      data-ref="about"
+      id="about"
+      aria-labelledby="about-title"
+      closedby="none"
+    >
+      <div class="dialog-top">
+        <h2 id="about-title" data-i18n="aboutTitle"></h2>
+      </div>
+      <div class="dialog-body">
+        <p data-i18n="aboutPurpose"></p>
+        <p data-i18n="aboutEstimate"></p>
+        <p data-i18n="aboutForecast"></p>
+        <form method="dialog" class="formbottom">
+          <button
+            class="primary"
+            value="confirm"
+            autofocus
+            data-i18n="aboutConfirm"
+          ></button>
+        </form>
+      </div>
+    </dialog>
     <div id="page">
       <header>
         <div class="title">
@@ -325,6 +354,12 @@
             <p data-i18n="attributionShort"></p>
           </div>
           <div class="links">
+            <button
+              data-ref="about-open"
+              type="button"
+              aria-haspopup="dialog"
+              data-i18n="aboutOpen"
+            ></button>
             <a href="#sources" data-i18n="sourcesLink"></a>
             <a
               href="https://github.com/oruponu/shindo-est"
