@@ -149,9 +149,9 @@ export const en: Messages = {
   methodsOpen: 'Methods',
 
   disclaimer:
-    'This model is for verifying the method and is not intended as information for disaster prevention (its outputs are estimates based on past observations, not information from the Japan Meteorological Agency).\nUnder Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency, so the outputs may not be provided to others as forecasts.',
+    'This model is for verifying the method and is not intended as information for disaster prevention.\nThe predicted intensities are estimates based on past observations, not information from the Japan Meteorological Agency.\nUnder Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency. Without one, the predicted intensities may not be provided to others repeatedly or continuously as forecasts.',
   disclaimerShort:
-    'A demo for verifying the method, not information from the Japan Meteorological Agency. It is not intended as information for disaster prevention.',
+    'A demo for verifying the method, not intended as information for disaster prevention. The predicted intensities are not information from the Japan Meteorological Agency.',
   attributionShort:
     'The hypocenters, intensities, stations, and map are edited from data of the Japan Meteorological Agency.',
   aboutOpen: 'About this page',
@@ -174,7 +174,7 @@ export const en: Messages = {
     ' (earthquake information: subdivided areas, version of 2024-05-20, and prefectures, version of 2019-01-25), used under the ',
   sourcesLicenseLink: 'Public Data License (Version 1.0)',
   sourcesBaseMapEdited:
-    '. The map was simplified and edited by shindo-est, not made by the Japan Meteorological Agency, which states the following about the data (translated).',
+    '. The map was edited by shindo-est, not made by the Japan Meteorological Agency, which states the following about the data (translated).',
   sourcesApproval:
     '“This map was prepared using the Digital Map 25000 (Spatial Data Framework), the Digital Map (Basic Geospatial Information), and the Digital Japan Basic Map (Map Information) published by the Geospatial Information Authority of Japan, with the approval of its Director-General (approval numbers: Heisei 30 Joshi No. 401, Reiwa 2 Joshi No. 125, Reiwa 3 Joshi No. 90, Reiwa 3 Joshi No. 123, Reiwa 3 Joshi No. 648, Reiwa 4 Joshi No. 437, Reiwa 5 Joshi No. 71, Reiwa 6 Joshi No. 382, and Reiwa 7 Joshi No. 395).”',
   sourcesModelTerm: 'Model and software',
@@ -196,7 +196,7 @@ export const en: Messages = {
   aboutEstimate:
     'The predicted intensities are estimates based on past observations, not information from the Japan Meteorological Agency. They are not intended as information for disaster prevention.',
   aboutForecast:
-    'Under Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency, so the outputs may not be provided to others as forecasts.',
+    'Under Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency. Without one, the predicted intensities may not be provided to others repeatedly or continuously as forecasts.',
   aboutConfirm: 'I understand',
   methodsTitle: 'Methods and comparison criteria',
   methodsModel:
@@ -217,12 +217,12 @@ export const en: Messages = {
     'The hypocenter is deeper than 150 km, so the attenuation relation is not computed.',
   methodsRangeTitle: 'Range of the data the relation was derived from',
   methodsRange:
-    'Moment magnitudes (Mw) of 5.8 to 8.3 and depths of 6 to 120 km. The hypocentral distance is limited to 300 km for Mw 7.0 or more, 200 km for 6.6 or more, 150 km for 6.3 or more, and 100 km below that. Values outside the range are extrapolated. The attenuation relation gives no prediction for quakes deeper than 150 km.',
+    'Moment magnitudes (Mw) of 5.8 to 8.3 and depths of 6 to 120 km. Hypocentral distances go up to 300 km for Mw 7.0 or more, 200 km for 6.6 or more, 150 km for 6.3 or more, and 100 km below that. Values outside the range are extrapolated. The attenuation relation gives no prediction for quakes deeper than 150 km.',
   methodsDistance:
     'Mw is the JMA magnitude minus 0.171. The fault distance is the larger of 3 km and the hypocentral distance minus half the fault length estimated from Mw.',
   methodsComparisonTitle: 'Agreement of intensity classes',
   methodsComparison:
-    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. False alarms are the exception: they are the share of all the stations each method predicts at 1 or more that have no observation. A prediction below intensity 1 and an observed intensity 1 differ by one class. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
+    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. False alarms are the exception: they are the share of all the stations each method predicts at 1 or more that have no observation. A prediction below intensity 1 and an observed intensity 1 differ by one class. For an entered hypocenter, the predictions are not compared with observations. The maps show the stations at intensity 1 or more.',
   settingsTitle: 'Data and settings',
   settingsOffsetTitle: 'Prediction offset',
   settingsOffsetHelp:
