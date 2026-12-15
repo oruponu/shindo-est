@@ -8,6 +8,11 @@
 import {LABELS} from '../intensity';
 import {Messages} from '../messages';
 
+/** Returns a number of stations as text, given the count as written. */
+function stations(count: string): string {
+  return count === '1' ? '1 station' : `${count} stations`;
+}
+
 /** The English messages of the page. */
 export const en: Messages = {
   pageTitle: 'Predicted and observed intensities',
@@ -185,12 +190,12 @@ export const en: Messages = {
   settingsModel: modelId => `Model: ${modelId}`,
   settingsStations: stationListDate => `Station list: as of ${stationListDate}`,
   settingsResultsTitle: 'Results',
-  settingsSites: count => `The model predicted at ${count} stations.`,
+  settingsSites: count => `The model predicted at ${stations(count)}.`,
   settingsSaveCsv: "Save the model's predictions as CSV",
   settingsTimeRuns: 'Time 20 runs',
   settingsTiming: 'Timing 20 runs…',
   settingsTimed: (milliseconds, count) =>
-    `Median time of 20 runs: ${milliseconds} ms (${count} stations)`,
+    `Median time of 20 runs: ${milliseconds} ms (${stations(count)})`,
   settingsTimingFailed: reason => `Timing failed: ${reason}`,
   sourceHelpScenario: stationListDate =>
     `Predicts for the entered hypocenter at the stations in operation as of ${stationListDate}. For a depth of 150 km or less, the attenuation relation predicts as well.`,
