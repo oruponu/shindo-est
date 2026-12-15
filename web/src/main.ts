@@ -95,7 +95,7 @@ import {
 import {SiteSet, quakeSites, scenarioSites} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
 import {Station, parseStationList} from './stations';
-import {renderBreakdown, renderSummary} from './summary';
+import {chosenPartText, renderBreakdown, renderSummary} from './summary';
 import {Bounds, allView, nearView, opensOnAll} from './view';
 import init, {Model} from './wasm/shindo_est';
 
@@ -1052,13 +1052,10 @@ class Page {
     const chosen = this.chosenPart;
     element('station-filter', HTMLElement).hidden = chosen === null;
     if (chosen !== null) {
-      const {method, part} = chosen.choice;
-      const messages = this.messages;
-      element('station-filter-text', HTMLElement).textContent =
-        messages.stationsFilter(
-          method === 'model' ? messages.methodModel : messages.methodEquation,
-          messages.stationsFilterConditions[part],
-        );
+      element('station-filter-text', HTMLElement).textContent = chosenPartText(
+        chosen.choice,
+        this.messages,
+      );
     }
     for (const map of Object.values(this.maps)) {
       fadeOtherPoints(map, chosen?.stations ?? null);

@@ -7,7 +7,7 @@
  * repository that holds Japanese.
  */
 
-import {BreakdownPart} from './compare';
+import {BreakdownPart, CapturePart, ClassDifferencePart} from './compare';
 import {SourceField} from './source';
 
 /**
@@ -132,13 +132,19 @@ export interface Messages {
   /** The tab of the breakdown on a phone. */
   breakdownTab: string;
   breakdownTitle: string;
-  /** The heading of the stations compared with the record. */
+  /**
+   * The heading of the predicted class minus the observed one at the compared
+   * stations, given their count.
+   */
   breakdownCompared: (count: string) => string;
-  breakdownSame: string;
-  breakdownWithinOne: string;
-  breakdownWithinOneNote: string;
-  /** Compared stations that recorded 1 or more but were predicted below 1. */
-  breakdownBelowOne: string;
+  /** Each part of the predicted class minus the observed one. */
+  breakdownDifferences: Readonly<Record<ClassDifferencePart, string>>;
+  /** The heading of the capture of each observed intensity. */
+  breakdownCaptureTitle: string;
+  /** The observed intensity of each capture. */
+  breakdownCaptures: Readonly<Record<CapturePart, string>>;
+  /** What the capture shares mean, under their table. */
+  breakdownCaptureNote: string;
   /** The heading of all the stations predicted at. */
   breakdownPredicted: string;
   breakdownFelt: string;
@@ -162,12 +168,21 @@ export interface Messages {
   /** The line shown when no station name matches the search. */
   stationsNoMatch: string;
   /**
-   * The line above the table when a count of the breakdown chose its
+   * The line above the table when a count other than a capture chose its
    * stations: the name of a method and a condition on its prediction.
    */
   stationsFilter: (method: string, condition: string) => string;
-  /** The condition of each count, on the prediction of its method. */
+  /**
+   * The condition of each count: on the prediction of its method, or for a
+   * capture, on the record. In Japanese, each one comes right before the word
+   * for the stations, so it must read as a modifier of that word.
+   */
   stationsFilterConditions: Readonly<Record<BreakdownPart, string>>;
+  /**
+   * The line above the table when a capture chose its stations, which are the
+   * same for either method, given a condition on the record.
+   */
+  stationsFilterObserved: (condition: string) => string;
   /** The button that shows every station again. */
   stationsFilterClear: string;
   methodsOpen: string;

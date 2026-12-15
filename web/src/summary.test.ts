@@ -4,16 +4,19 @@
 import {describe, expect, it} from 'vitest';
 
 import {
+  BREAKDOWN_PARTS,
   BreakdownChoice,
+  Capture,
   Comparison,
   MethodScore,
   ScenarioCount,
 } from './compare';
 import {Language} from './i18n';
+import {en} from './locales/en';
 import {ja} from './locales/ja';
 import {Messages} from './messages';
 import {Panels, panelsFor} from './panels';
-import {renderBreakdown, renderSummary} from './summary';
+import {chosenPartText, renderBreakdown, renderSummary} from './summary';
 
 type Counts = Record<'model' | 'equation', ScenarioCount | null>;
 
@@ -83,19 +86,34 @@ function rows(
 
 const NO_COUNTS: Counts = {model: null, equation: null};
 
+const NO_CAPTURE: Capture = {hits: 0, total: 0};
+
+/** A score without a compared station. */
+const EMPTY_SCORE: MethodScore = {
+  sameClass: null,
+  withinOne: null,
+  maxClass: null,
+  differences: {under2: 0, under1: 0, same: 0, over1: 0, over2: 0},
+  captures: {
+    capture1: NO_CAPTURE,
+    capture4: NO_CAPTURE,
+    capture5Lower: NO_CAPTURE,
+    capture5Upper: NO_CAPTURE,
+    capture6Lower: NO_CAPTURE,
+  },
+  unrecordedFelt: 0,
+};
+
 describe('renderSummary', () => {
   it('shows the scores of the compared stations', () => {
     const comparison: Comparison = {
       compared: 4,
       observedMax: 7,
       model: {
+        ...EMPTY_SCORE,
         sameClass: 0.5,
         withinOne: 0.75,
         maxClass: 6,
-        sameCount: 2,
-        withinOneCount: 3,
-        belowOne: 0,
-        unrecordedFelt: 0,
       },
       equation: null,
       notListed: 0,
@@ -120,15 +138,7 @@ describe('renderSummary', () => {
     const comparison: Comparison = {
       compared: 0,
       observedMax: null,
-      model: {
-        sameClass: null,
-        withinOne: null,
-        maxClass: null,
-        sameCount: 0,
-        withinOneCount: 0,
-        belowOne: 0,
-        unrecordedFelt: 0,
-      },
+      model: EMPTY_SCORE,
       equation: null,
       notListed: 0,
       observedWithoutPrediction: 3,
@@ -202,6 +212,14 @@ describe('renderBreakdown', () => {
     return container;
   }
 
+  /** Returns the text of an element, its children's joined by a space. */
+  function text(node: FakeElement): string {
+    return node.children.length === 0
+      ? node.textContent
+      : node.children.map(text).join(' ');
+  }
+
+  /** Returns the text of each cell, or of the button in it. */
   function breakdownRows(
     panels: Panels,
     comparison: Comparison | null,
@@ -209,93 +227,191 @@ describe('renderBreakdown', () => {
   ): string[][] {
     return render(panels, comparison, counts)
       .all('tr')
-      .map(row =>
-        row.children.map(
-          cell =>
-            cell.textContent ||
-            cell.children.map(child => child.textContent).join(''),
-        ),
-      );
+      .map(row => row.children.map(text));
   }
 
-  /** Returns a score with the counts of the breakdown. */
+  /** Returns a score with the differences and captures of the breakdown. */
   function score(
-    counts: Pick<
-      MethodScore,
-      'sameCount' | 'withinOneCount' | 'belowOne' | 'unrecordedFelt'
-    >,
+    differences: number[],
+    captures: Array<[number, number]>,
+    unrecordedFelt: number,
   ): MethodScore {
-    return {sameClass: 0.5, withinOne: 0.75, maxClass: 6, ...counts};
+    const [under2, under1, same, over1, over2] = differences;
+    const [capture1, capture4, capture5Lower, capture5Upper, capture6Lower] =
+      captures.map(([hits, total]) => ({hits, total}));
+    return {
+      sameClass: 0.5,
+      withinOne: 0.75,
+      maxClass: 6,
+      differences: {under2, under1, same, over1, over2},
+      captures: {
+        capture1,
+        capture4,
+        capture5Lower,
+        capture5Upper,
+        capture6Lower,
+      },
+      unrecordedFelt,
+    };
   }
 
   function count(felt: number, strong: number): ScenarioCount {
     return {predicted: 3000, felt, strong, maxClass: 7};
   }
 
-  const comparison: Comparison = {
-    compared: 2000,
-    observedMax: 7,
-    model: score({
-      sameCount: 1281,
-      withinOneCount: 1916,
-      belowOne: 167,
-      unrecordedFelt: 304,
-    }),
-    equation: score({
-      sameCount: 867,
-      withinOneCount: 1858,
-      belowOne: 281,
-      unrecordedFelt: 464,
-    }),
-    notListed: 0,
-    observedWithoutPrediction: 0,
-    unmatched: 0,
-    unknownClasses: 0,
-  };
+  /** Returns a comparison of 1,252 stations with the two scores. */
+  function compared(model: MethodScore, equation: MethodScore): Comparison {
+    return {
+      compared: 1252,
+      observedMax: 9,
+      model,
+      equation,
+      notListed: 0,
+      observedWithoutPrediction: 0,
+      unmatched: 0,
+      unknownClasses: 0,
+    };
+  }
 
-  it('counts each row of both groups for each shown method', () => {
+  const comparison = compared(
+    score(
+      [6, 138, 601, 491, 16],
+      [
+        [1212, 1252],
+        [313, 325],
+        [88, 111],
+        [34, 49],
+        [16, 25],
+      ],
+      317,
+    ),
+    score(
+      [14, 115, 570, 501, 52],
+      [
+        [1233, 1252],
+        [310, 325],
+        [81, 111],
+        [31, 49],
+        [16, 25],
+      ],
+      685,
+    ),
+  );
+
+  /** A comparison with no station at 6- and one at 5+. */
+  const fewStrong = compared(
+    score(
+      [0, 0, 1251, 1, 0],
+      [
+        [1252, 1252],
+        [2, 2],
+        [1, 1],
+        [0, 1],
+        [0, 0],
+      ],
+      0,
+    ),
+    score(
+      [0, 0, 1251, 1, 0],
+      [
+        [1252, 1252],
+        [2, 2],
+        [1, 1],
+        [1, 1],
+        [0, 0],
+      ],
+      0,
+    ),
+  );
+
+  const counts: Counts = {model: count(1529, 47), equation: count(1918, 40)};
+
+  /** Returns the text of a capture cell: the share, then hits and total. */
+  function capture(percent: string, hits: string, total: string): string {
+    return `${percent} ${hits}/${total}`;
+  }
+
+  it('counts each row of the three groups for each shown method', () => {
     expect(
-      breakdownRows(panelsFor('past', 10, true), comparison, {
-        model: count(2087, 55),
-        equation: count(2133, 77),
-      }),
+      breakdownRows(panelsFor('past', 10, true), comparison, counts),
     ).toEqual([
-      [ja.breakdownCompared('2,000'), ja.methodModel, ja.methodEquation],
-      [ja.breakdownSame, '1,281', '867'],
-      [ja.breakdownWithinOne, '1,916', '1,858'],
-      [ja.breakdownBelowOne, '167', '281'],
+      [ja.breakdownCompared('1,252'), ja.methodModel, ja.methodEquation],
+      [ja.breakdownDifferences.under2, '6', '14'],
+      [ja.breakdownDifferences.under1, '138', '115'],
+      [ja.breakdownDifferences.same, '601', '570'],
+      [ja.breakdownDifferences.over1, '491', '501'],
+      [ja.breakdownDifferences.over2, '16', '52'],
+      [ja.breakdownCaptureTitle, ja.methodModel, ja.methodEquation],
+      [
+        ja.breakdownCaptures.capture1,
+        capture('96.8%', '1,212', '1,252'),
+        capture('98.5%', '1,233', '1,252'),
+      ],
+      [
+        ja.breakdownCaptures.capture4,
+        capture('96.3%', '313', '325'),
+        capture('95.4%', '310', '325'),
+      ],
+      [
+        ja.breakdownCaptures.capture5Lower,
+        capture('79.3%', '88', '111'),
+        capture('73.0%', '81', '111'),
+      ],
+      [
+        ja.breakdownCaptures.capture5Upper,
+        capture('69.4%', '34', '49'),
+        capture('63.3%', '31', '49'),
+      ],
+      [
+        ja.breakdownCaptures.capture6Lower,
+        capture('64.0%', '16', '25'),
+        capture('64.0%', '16', '25'),
+      ],
       [ja.breakdownPredicted, ja.methodModel, ja.methodEquation],
-      [ja.breakdownFelt, '2,087', '2,133'],
-      [ja.breakdownUnrecorded, '304', '464'],
-      [ja.breakdownStrong, '55', '77'],
+      [ja.breakdownFelt, '1,529', '1,918'],
+      [ja.breakdownUnrecorded, '317', '685'],
+      [ja.breakdownStrong, '47', '40'],
     ]);
   });
 
   it('puts each group in a table labeled by its heading', () => {
-    const container = render(panelsFor('past', 10, true), comparison, {
-      model: count(2087, 55),
-      equation: count(2133, 77),
-    });
+    const container = render(panelsFor('past', 10, true), comparison, counts);
     expect(
       container.all('table').map(table => table.attributes.get('aria-label')),
-    ).toEqual([ja.breakdownCompared('2,000'), ja.breakdownPredicted]);
+    ).toEqual([
+      ja.breakdownCompared('1,252'),
+      ja.breakdownCaptureTitle,
+      ja.breakdownPredicted,
+    ]);
   });
 
-  it('notes that within one class includes the same class', () => {
-    const container = render(panelsFor('past', 10, true), comparison, {
-      model: count(2087, 55),
-      equation: count(2133, 77),
-    });
-    expect(container.all('small').map(note => note.textContent)).toEqual([
-      ja.breakdownWithinOneNote,
+  it('notes what the capture shares mean', () => {
+    const container = render(panelsFor('past', 10, true), comparison, counts);
+    const captureTable = container.children.findIndex(
+      child => child.attributes.get('aria-label') === ja.breakdownCaptureTitle,
+    );
+    const note = container.children[captureTable + 1];
+    expect(note.tagName).toBe('p');
+    expect(note.className).toBe('breakdown-note');
+    expect(note.textContent).toBe(ja.breakdownCaptureNote);
+    expect(container.all('p')).toEqual([note]);
+  });
+
+  it('sets the hits and total of a capture smaller under its share', () => {
+    const container = render(panelsFor('past', 10, true), comparison, counts);
+    const button = container
+      .all('button')
+      .find(found => found.attributes.get('data-part') === 'capture4')!;
+    expect(
+      button.children.map(child => [child.textContent, child.className]),
+    ).toEqual([
+      ['96.3%', ''],
+      ['313/325', 'capture-count'],
     ]);
   });
 
   it('marks the stations without a record as part of the felt ones', () => {
-    const container = render(panelsFor('past', 10, true), comparison, {
-      model: count(2087, 55),
-      equation: count(2133, 77),
-    });
+    const container = render(panelsFor('past', 10, true), comparison, counts);
     const subRows = container
       .all('tr')
       .filter(row => row.className === 'sub')
@@ -304,16 +420,38 @@ describe('renderBreakdown', () => {
   });
 
   it('leaves out the equation when it is hidden', () => {
-    const shown = breakdownRows(panelsFor('past', 10, false), comparison, {
-      model: count(2087, 55),
-      equation: count(2133, 77),
-    });
-    expect(shown[0]).toEqual([ja.breakdownCompared('2,000'), ja.methodModel]);
-    expect(shown[1]).toEqual([ja.breakdownSame, '1,281']);
+    const shown = breakdownRows(
+      panelsFor('past', 10, false),
+      comparison,
+      counts,
+    );
+    expect(shown[0]).toEqual([ja.breakdownCompared('1,252'), ja.methodModel]);
+    expect(shown[1]).toEqual([ja.breakdownDifferences.under2, '6']);
+    expect(shown[7]).toEqual([
+      ja.breakdownCaptures.capture1,
+      capture('96.8%', '1,212', '1,252'),
+    ]);
+  });
+
+  it('shows a dash and no button for a capture without stations', () => {
+    const container = render(panelsFor('past', 10, true), fewStrong, counts);
+    const rowOf = (label: string) =>
+      container.all('tr').find(row => row.children[0].textContent === label)!;
+    const none = rowOf(ja.breakdownCaptures.capture6Lower);
+    expect(none.children.slice(1).map(cell => cell.textContent)).toEqual([
+      EM_DASH,
+      EM_DASH,
+    ]);
+    expect(none.all('button')).toEqual([]);
+    const one = rowOf(ja.breakdownCaptures.capture5Upper);
+    expect(one.all('button').map(text)).toEqual([
+      capture('0.0%', '0', '1'),
+      capture('100.0%', '1', '1'),
+    ]);
   });
 
   it('lets each count above zero choose its stations', () => {
-    const container = render(panelsFor('past', 10, false), comparison, {
+    const container = render(panelsFor('past', 10, false), fewStrong, {
       model: count(2087, 0),
       equation: null,
     });
@@ -323,37 +461,82 @@ describe('renderBreakdown', () => {
         .map(button => [
           button.attributes.get('data-method'),
           button.attributes.get('data-part'),
-          button.textContent,
+          text(button),
         ]),
     ).toEqual([
-      ['model', 'same', '1,281'],
-      ['model', 'withinOne', '1,916'],
-      ['model', 'belowOne', '167'],
+      ['model', 'same', '1,251'],
+      ['model', 'over1', '1'],
+      ['model', 'capture1', capture('100.0%', '1,252', '1,252')],
+      ['model', 'capture4', capture('100.0%', '2', '2')],
+      ['model', 'capture5Lower', capture('100.0%', '1', '1')],
+      ['model', 'capture5Upper', capture('0.0%', '0', '1')],
       ['model', 'felt', '2,087'],
-      ['model', 'unrecorded', '304'],
     ]);
   });
 
   it('marks the chosen count as pressed', () => {
-    const container = render(
-      panelsFor('past', 10, true),
-      comparison,
-      {model: count(2087, 55), equation: count(2133, 77)},
-      {method: 'equation', part: 'belowOne'},
-    );
+    const container = render(panelsFor('past', 10, true), comparison, counts, {
+      method: 'equation',
+      part: 'over2',
+    });
     const pressed = container
       .all('button')
       .filter(button => button.attributes.get('aria-pressed') === 'true')
       .map(button => button.textContent);
-    expect(pressed).toEqual(['281']);
+    expect(pressed).toEqual(['52']);
   });
 
   it('shows nothing without a comparison', () => {
     expect(
-      breakdownRows(panelsFor('scenario', 10, true), null, {
-        model: count(2087, 55),
-        equation: count(2133, 77),
-      }),
+      breakdownRows(panelsFor('scenario', 10, true), null, counts),
     ).toEqual([]);
+  });
+});
+
+describe('stationsFilterObserved', () => {
+  it('describes a capture filter by the observed intensity', () => {
+    expect(
+      ja.stationsFilterObserved(ja.stationsFilterConditions.capture5Lower),
+    ).toContain(ja.breakdownCaptures.capture5Lower);
+    expect(
+      en.stationsFilterObserved(en.stationsFilterConditions.capture5Upper),
+    ).toBe('Only the stations that recorded 5+ or more.');
+  });
+});
+
+describe('chosenPartText', () => {
+  it('joins every Japanese condition to the stations grammatically', () => {
+    // Escapes keep Japanese out of the tests. A condition comes right before
+    // "chiten" (stations). An adjective such as "hikui" ends in "i" and
+    // modifies "chiten" directly, so "i no chiten" is ungrammatical, and so
+    // is a doubled "no".
+    const stations = '\u5730\u70b9';
+    const adjectiveNoStations = `\u3044\u306e${stations}`;
+    const doubledNo = '\u306e\u306e';
+    for (const part of BREAKDOWN_PARTS) {
+      const text = chosenPartText({method: 'model', part}, ja);
+      const condition = ja.stationsFilterConditions[part];
+      expect(text, part).toContain(`${condition}${stations}`);
+      expect(text, part).not.toContain(adjectiveNoStations);
+      expect(text, part).not.toContain(doubledNo);
+    }
+  });
+
+  it('names the method of a count', () => {
+    expect(chosenPartText({method: 'equation', part: 'over2'}, ja)).toBe(
+      ja.stationsFilter(ja.methodEquation, ja.stationsFilterConditions.over2),
+    );
+  });
+
+  it('describes a capture by the record alone, for either method', () => {
+    const expected = ja.stationsFilterObserved(
+      ja.stationsFilterConditions.capture5Upper,
+    );
+    expect(chosenPartText({method: 'model', part: 'capture5Upper'}, ja)).toBe(
+      expected,
+    );
+    expect(
+      chosenPartText({method: 'equation', part: 'capture5Upper'}, ja),
+    ).toBe(expected);
   });
 });

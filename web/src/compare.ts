@@ -102,6 +102,50 @@ export interface MethodClasses {
   intensityClass: Int32Array;
 }
 
+/**
+ * The parts of the predicted class minus the observed one: two or more below,
+ * one below, the same, one above, and two or more above.
+ */
+export const CLASS_DIFFERENCE_PARTS = [
+  'under2',
+  'under1',
+  'same',
+  'over1',
+  'over2',
+] as const;
+
+/** One part of the predicted class minus the observed one. */
+export type ClassDifferencePart = (typeof CLASS_DIFFERENCE_PARTS)[number];
+
+/** The observed intensities whose capture is counted: 1, 4, 5-, 5+ and 6-. */
+export const CAPTURE_PARTS = [
+  'capture1',
+  'capture4',
+  'capture5Lower',
+  'capture5Upper',
+  'capture6Lower',
+] as const;
+
+/** One of the observed intensities whose capture is counted. */
+export type CapturePart = (typeof CAPTURE_PARTS)[number];
+
+/** The lowest class of each captured intensity. */
+export const CAPTURE_CLASSES: Readonly<Record<CapturePart, number>> = {
+  capture1: 1,
+  capture4: 4,
+  capture5Lower: 5,
+  capture5Upper: 6,
+  capture6Lower: 7,
+};
+
+/** How many of the stations that recorded an intensity were predicted at it. */
+export interface Capture {
+  /** Of the total, the stations predicted at the intensity or more. */
+  hits: number;
+  /** Compared stations that recorded the intensity or more. */
+  total: number;
+}
+
 /** How one method's classes compare with the observed ones. */
 export interface MethodScore {
   /** The fraction, 0 to 1, of compared stations in the observed class. */
@@ -110,15 +154,14 @@ export interface MethodScore {
   withinOne: number | null;
   /** The highest class predicted at a compared station. */
   maxClass: number | null;
-  /** Compared stations in the observed class. */
-  sameCount: number;
-  /** Compared stations within one class of the observed, the same included. */
-  withinOneCount: number;
   /**
-   * Compared stations predicted below intensity 1. Each recorded intensity 1
-   * or more, as the database lists no other.
+   * Compared stations by the predicted class minus the observed one. A
+   * prediction below intensity 1 is class 0, so against an observed 1 it is
+   * one class below.
    */
-  belowOne: number;
+  differences: Record<ClassDifferencePart, number>;
+  /** The capture of each observed intensity among the compared stations. */
+  captures: Record<CapturePart, Capture>;
   /** Stations without a record that the method predicted at 1 or more. */
   unrecordedFelt: number;
 }
@@ -178,30 +221,56 @@ function classesByStation(
   return byStation;
 }
 
+/** Returns the part of a predicted class minus the observed one. */
+function differencePart(difference: number): ClassDifferencePart {
+  if (difference <= -2) {
+    return 'under2';
+  }
+  if (difference >= 2) {
+    return 'over2';
+  }
+  return difference === -1 ? 'under1' : difference === 1 ? 'over1' : 'same';
+}
+
 /** Scores predicted classes against observed ones, pair by pair. */
 function score(
   pairs: ReadonlyArray<[number, number]>,
   unrecordedFelt: number,
 ): MethodScore {
-  let same = 0;
-  let within = 0;
-  let belowOne = 0;
+  const differences: Record<ClassDifferencePart, number> = {
+    under2: 0,
+    under1: 0,
+    same: 0,
+    over1: 0,
+    over2: 0,
+  };
+  const captures: Record<CapturePart, Capture> = {
+    capture1: {hits: 0, total: 0},
+    capture4: {hits: 0, total: 0},
+    capture5Lower: {hits: 0, total: 0},
+    capture5Upper: {hits: 0, total: 0},
+    capture6Lower: {hits: 0, total: 0},
+  };
   let maxClass = 0;
   for (const [predicted, observed] of pairs) {
-    const difference = Math.abs(predicted - observed);
-    same += difference === 0 ? 1 : 0;
-    within += difference <= 1 ? 1 : 0;
-    belowOne += predicted < FELT_CLASS ? 1 : 0;
+    differences[differencePart(predicted - observed)] += 1;
+    for (const part of CAPTURE_PARTS) {
+      const lowest = CAPTURE_CLASSES[part];
+      if (observed >= lowest) {
+        captures[part].total += 1;
+        captures[part].hits += predicted >= lowest ? 1 : 0;
+      }
+    }
     maxClass = Math.max(maxClass, predicted);
   }
   const empty = pairs.length === 0;
+  const within = differences.under1 + differences.same + differences.over1;
   return {
-    sameClass: empty ? null : same / pairs.length,
+    sameClass: empty ? null : differences.same / pairs.length,
     withinOne: empty ? null : within / pairs.length,
     maxClass: empty ? null : maxClass,
-    sameCount: same,
-    withinOneCount: within,
-    belowOne,
+    differences,
+    captures,
     unrecordedFelt,
   };
 }
@@ -279,9 +348,8 @@ export function compareMethods(
 
 /** The counts of the breakdown, each of which can choose its stations. */
 export const BREAKDOWN_PARTS = [
-  'same',
-  'withinOne',
-  'belowOne',
+  ...CLASS_DIFFERENCE_PARTS,
+  ...CAPTURE_PARTS,
   'felt',
   'unrecorded',
   'strong',
@@ -299,7 +367,9 @@ export interface BreakdownChoice {
 /**
  * Returns the numbers of the stations that a count of the breakdown counts
  * for one method: the compared ones as compareMethods takes them, and the
- * predicted ones as scenarioCount and unrecordedFelt do.
+ * predicted ones as scenarioCount and unrecordedFelt do. A capture takes the
+ * compared stations that recorded its intensity or more, its total, which
+ * are the same for either method.
  * @param equation The equation's classes whenever they were computed, as for
  *     compareMethods, since they decide the compared stations.
  */
@@ -325,11 +395,22 @@ export function breakdownStations(
       observed !== undefined &&
       modelClasses.has(number) &&
       (equationClasses?.has(number) ?? true);
-    const difference = compared ? Math.abs(intensityClass - observed) : null;
+    const difference = compared
+      ? differencePart(intensityClass - observed)
+      : null;
+    const recorded = (part: CapturePart) =>
+      compared && observed >= CAPTURE_CLASSES[part];
     const inPart: Record<BreakdownPart, boolean> = {
-      same: difference === 0,
-      withinOne: difference !== null && difference <= 1,
-      belowOne: compared && intensityClass < FELT_CLASS,
+      under2: difference === 'under2',
+      under1: difference === 'under1',
+      same: difference === 'same',
+      over1: difference === 'over1',
+      over2: difference === 'over2',
+      capture1: recorded('capture1'),
+      capture4: recorded('capture4'),
+      capture5Lower: recorded('capture5Lower'),
+      capture5Upper: recorded('capture5Upper'),
+      capture6Lower: recorded('capture6Lower'),
       felt: intensityClass >= FELT_CLASS,
       unrecorded: intensityClass >= FELT_CLASS && observed === undefined,
       strong: intensityClass >= STRONG_CLASS,

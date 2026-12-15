@@ -6,7 +6,9 @@ import {describe, expect, it} from 'vitest';
 import {
   BREAKDOWN_PARTS,
   BreakdownPart,
+  Capture,
   MethodClasses,
+  MethodScore,
   breakdownStations,
   compareMethods,
   scenarioCount,
@@ -192,18 +194,77 @@ describe('compareMethods', () => {
       classes([3, 3, -1, 1, 1]),
     );
     expect(comparison.compared).toBe(2);
-    expect(comparison.model).toMatchObject({
-      sameCount: 1,
-      withinOneCount: 1,
-      belowOne: 1,
-      unrecordedFelt: 1,
+    // Model: 4 - 4 = 0 and 0 - 3 = -3. Equation: 3 - 4 = -1 and 3 - 3 = 0.
+    expect(comparison.model.differences).toEqual({
+      under2: 1,
+      under1: 0,
+      same: 1,
+      over1: 0,
+      over2: 0,
     });
-    expect(comparison.equation).toMatchObject({
-      sameCount: 1,
-      withinOneCount: 2,
-      belowOne: 0,
-      unrecordedFelt: 2,
+    expect(comparison.model.unrecordedFelt).toBe(1);
+    expect(comparison.equation?.differences).toEqual({
+      under2: 0,
+      under1: 1,
+      same: 1,
+      over1: 0,
+      over2: 0,
     });
+    expect(comparison.equation?.unrecordedFelt).toBe(2);
+  });
+
+  it('counts a predicted 0 against an observed 1 as one class lower', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 1}, ['7654301']),
+      sites(['7654301']),
+      classes([0]),
+      classes([1]),
+    );
+    expect(comparison.model.differences.under1).toBe(1);
+    expect(comparison.model.captures.capture1).toEqual({hits: 0, total: 1});
+    expect(comparison.equation?.captures.capture1).toEqual({
+      hits: 1,
+      total: 1,
+    });
+  });
+
+  it('captures each observed intensity', () => {
+    const five = [...numbers, '7654304', '7654305'];
+    const comparison = compareMethods(
+      quake(
+        {'7654301': 1, '7654302': 4, '7654303': 5, '7654304': 6, '7654305': 7},
+        five,
+      ),
+      sites(five),
+      classes([1, 3, 6, 5, 9]),
+      null,
+    );
+    expect(comparison.model.captures).toEqual({
+      capture1: {hits: 5, total: 5},
+      capture4: {hits: 3, total: 4},
+      capture5Lower: {hits: 3, total: 3},
+      capture5Upper: {hits: 1, total: 2},
+      capture6Lower: {hits: 1, total: 1},
+    });
+    expect(comparison.model.differences).toEqual({
+      under2: 0,
+      under1: 2,
+      same: 1,
+      over1: 1,
+      over2: 1,
+    });
+  });
+
+  it('scores the model alone without the equation', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 4, '7654302': 3, '7654303': 2}, numbers),
+      sites(numbers),
+      classes([4, 0, 2]),
+      null,
+    );
+    const differences = Object.values(comparison.model.differences);
+    expect(differences.reduce((sum, count) => sum + count, 0)).toBe(3);
+    expect(comparison.model.captures.capture1.total).toBe(3);
   });
 
   it('compares the model and the observations without the equation', () => {
@@ -264,13 +325,19 @@ describe('compareMethods', () => {
     );
     expect(comparison.compared).toBe(0);
     expect(comparison.observedMax).toBeNull();
-    const empty = {
+    const none: Capture = {hits: 0, total: 0};
+    const empty: MethodScore = {
       sameClass: null,
       withinOne: null,
       maxClass: null,
-      sameCount: 0,
-      withinOneCount: 0,
-      belowOne: 0,
+      differences: {under2: 0, under1: 0, same: 0, over1: 0, over2: 0},
+      captures: {
+        capture1: none,
+        capture4: none,
+        capture5Lower: none,
+        capture5Upper: none,
+        capture6Lower: none,
+      },
       unrecordedFelt: 0,
     };
     expect(comparison.model).toEqual(empty);
@@ -327,11 +394,23 @@ describe('breakdownStations', () => {
 
   it('takes the compared stations as the comparison does', () => {
     expect(stations('model', 'same')).toEqual(['7654301']);
-    expect(stations('model', 'withinOne')).toEqual(['7654301']);
-    expect(stations('model', 'belowOne')).toEqual(['7654302']);
+    expect(stations('model', 'under2')).toEqual(['7654302']);
+    expect(stations('model', 'under1')).toEqual([]);
     expect(stations('equation', 'same')).toEqual(['7654302']);
-    expect(stations('equation', 'withinOne')).toEqual(['7654301', '7654302']);
-    expect(stations('equation', 'belowOne')).toEqual([]);
+    expect(stations('equation', 'under1')).toEqual(['7654301']);
+  });
+
+  it('takes the observed stations of a capture for either method', () => {
+    for (const method of ['model', 'equation'] as const) {
+      expect(stations(method, 'capture1')).toEqual(['7654301', '7654302']);
+      expect(stations(method, 'capture4')).toEqual(['7654301']);
+      expect(stations(method, 'capture5Lower')).toEqual([]);
+    }
+    expect(stations('model', 'capture1', null)).toEqual([
+      '7654301',
+      '7654302',
+      '7654303',
+    ]);
   });
 
   it('takes the felt stations among all those predicted', () => {
@@ -352,10 +431,7 @@ describe('breakdownStations', () => {
 
   it('compares the model alone without the equation', () => {
     expect(stations('model', 'same', null)).toEqual(['7654301', '7654303']);
-    expect(stations('model', 'withinOne', null)).toEqual([
-      '7654301',
-      '7654303',
-    ]);
+    expect(stations('model', 'under2', null)).toEqual(['7654302']);
     expect(stations('equation', 'felt', null)).toEqual([]);
   });
 
@@ -382,9 +458,16 @@ describe('breakdownStations', () => {
       const score = comparison[method];
       const count = scenarioCount(method === 'model' ? model : equation);
       const expected: Record<BreakdownPart, number | undefined> = {
-        same: score?.sameCount,
-        withinOne: score?.withinOneCount,
-        belowOne: score?.belowOne,
+        under2: score?.differences.under2,
+        under1: score?.differences.under1,
+        same: score?.differences.same,
+        over1: score?.differences.over1,
+        over2: score?.differences.over2,
+        capture1: score?.captures.capture1.total,
+        capture4: score?.captures.capture4.total,
+        capture5Lower: score?.captures.capture5Lower.total,
+        capture5Upper: score?.captures.capture5Upper.total,
+        capture6Lower: score?.captures.capture6Lower.total,
         felt: count.felt,
         unrecorded: score?.unrecordedFelt,
         strong: count.strong,

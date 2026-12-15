@@ -9,6 +9,9 @@
 import {
   BreakdownChoice,
   BreakdownPart,
+  CAPTURE_PARTS,
+  CLASS_DIFFERENCE_PARTS,
+  CapturePart,
   Comparison,
   MethodScore,
   ScenarioCount,
@@ -164,77 +167,124 @@ export function renderSummary(
   container.replaceChildren(tableElement);
 }
 
+/** The text of a cell of the breakdown, and whether it chooses stations. */
+interface BreakdownCell {
+  text: string;
+  /** A line set smaller under the text, or the empty string for none. */
+  detail: string;
+  choosable: boolean;
+}
+
+/** A row of a group of the breakdown. */
 interface BreakdownRow {
   part: BreakdownPart;
   label: string;
-  /** A note set smaller after the label, or the empty string for none. */
-  note: string;
   /** Whether the row counts a part of the row above it. */
   sub: boolean;
-  value: (score: MethodScore | null, count: ScenarioCount | null) => number;
+  /** Returns the cell of one method, given its score and count. */
+  content: (
+    score: MethodScore | null,
+    count: ScenarioCount | null,
+  ) => BreakdownCell;
 }
 
 /** A group of the breakdown, which has a table of its own. */
 interface BreakdownGroup {
   heading: string;
   rows: BreakdownRow[];
+  /** A note under the table, or the empty string for none. */
+  note: string;
 }
 
-/** Returns the groups of the breakdown: the compared and all predicted. */
+/**
+ * Returns the groups of the breakdown: the class differences and the captures
+ * of the compared stations, and all predicted.
+ */
 function breakdownGroups(
   comparison: Comparison,
   messages: Messages,
   language: Language,
 ): BreakdownGroup[] {
-  const row = (
-    part: BreakdownPart,
-    label: string,
-    value: BreakdownRow['value'],
-    {note = '', sub = false} = {},
-  ): BreakdownRow => ({part, label, note, sub, value});
+  const counted =
+    (
+      value: (score: MethodScore | null, count: ScenarioCount | null) => number,
+    ) =>
+    (score: MethodScore | null, count: ScenarioCount | null) => {
+      const stations = value(score, count);
+      return {
+        text: formatCount(stations, language),
+        detail: '',
+        choosable: stations > 0,
+      };
+    };
+  const captured = (part: CapturePart) => (score: MethodScore | null) => {
+    const capture = score?.captures[part] ?? {hits: 0, total: 0};
+    if (capture.total === 0) {
+      return {text: EM_DASH, detail: '', choosable: false};
+    }
+    return {
+      text: formatPercent(capture.hits / capture.total, language),
+      detail: `${formatCount(capture.hits, language)}/${formatCount(
+        capture.total,
+        language,
+      )}`,
+      choosable: true,
+    };
+  };
   return [
     {
       heading: messages.breakdownCompared(
         formatCount(comparison.compared, language),
       ),
-      rows: [
-        row('same', messages.breakdownSame, score => score?.sameCount ?? 0),
-        row(
-          'withinOne',
-          messages.breakdownWithinOne,
-          score => score?.withinOneCount ?? 0,
-          {note: messages.breakdownWithinOneNote},
-        ),
-        row(
-          'belowOne',
-          messages.breakdownBelowOne,
-          score => score?.belowOne ?? 0,
-        ),
-      ],
+      rows: CLASS_DIFFERENCE_PARTS.map(part => ({
+        part,
+        label: messages.breakdownDifferences[part],
+        sub: false,
+        content: counted(score => score?.differences[part] ?? 0),
+      })),
+      note: '',
+    },
+    {
+      heading: messages.breakdownCaptureTitle,
+      rows: CAPTURE_PARTS.map(part => ({
+        part,
+        label: messages.breakdownCaptures[part],
+        sub: false,
+        content: captured(part),
+      })),
+      note: messages.breakdownCaptureNote,
     },
     {
       heading: messages.breakdownPredicted,
       rows: [
-        row('felt', messages.breakdownFelt, (_, count) => count?.felt ?? 0),
-        row(
-          'unrecorded',
-          messages.breakdownUnrecorded,
-          score => score?.unrecordedFelt ?? 0,
-          {sub: true},
-        ),
-        row(
-          'strong',
-          messages.breakdownStrong,
-          (_, count) => count?.strong ?? 0,
-        ),
+        {
+          part: 'felt',
+          label: messages.breakdownFelt,
+          sub: false,
+          content: counted((_, count) => count?.felt ?? 0),
+        },
+        {
+          part: 'unrecorded',
+          label: messages.breakdownUnrecorded,
+          sub: true,
+          content: counted(score => score?.unrecordedFelt ?? 0),
+        },
+        {
+          part: 'strong',
+          label: messages.breakdownStrong,
+          sub: false,
+          content: counted((_, count) => count?.strong ?? 0),
+        },
       ],
+      note: '',
     },
   ];
 }
 
 /**
- * Returns the table of a group of the breakdown. A count above zero is a
- * button that chooses its stations, pressed when they are the chosen ones.
+ * Returns the table of a group of the breakdown. A count above zero, or a
+ * capture with a total, is a button that chooses its stations, pressed when
+ * they are the chosen ones.
  */
 function breakdownTable(
   group: BreakdownGroup,
@@ -243,7 +293,6 @@ function breakdownTable(
   counts: Record<'model' | 'equation', ScenarioCount | null>,
   chosen: BreakdownChoice | null,
   messages: Messages,
-  language: Language,
   element: ReturnType<typeof elementMaker>,
 ): HTMLElement {
   const table = element('table', '', 'breakdown');
@@ -265,21 +314,27 @@ function breakdownTable(
   head.append(headingRow);
   const body = element('tbody');
   body.append(
-    ...group.rows.map(({part, label, note, sub, value}) => {
+    ...group.rows.map(({part, label, sub, content}) => {
       const rowHeading = element('th', label);
       rowHeading.setAttribute('scope', 'row');
-      if (note !== '') {
-        rowHeading.append(element('small', note));
-      }
       const row = element('tr', '', sub ? 'sub' : '');
       row.append(
         rowHeading,
         ...panels.rows.map(method => {
-          const count = value(scores[method], counts[method]);
-          if (count === 0) {
-            return element('td', formatCount(count, language));
+          const {text, detail, choosable} = content(
+            scores[method],
+            counts[method],
+          );
+          if (!choosable) {
+            return element('td', text);
           }
-          const button = element('button', formatCount(count, language));
+          const button = element('button', detail === '' ? text : '');
+          if (detail !== '') {
+            button.append(
+              element('span', text),
+              element('span', detail, 'capture-count'),
+            );
+          }
           button.setAttribute('type', 'button');
           button.setAttribute('data-method', method);
           button.setAttribute('data-part', part);
@@ -301,9 +356,10 @@ function breakdownTable(
 
 /**
  * Replaces the content of a container with the breakdown of the comparison:
- * a table for the compared stations and one for all those predicted, each
- * with a column per shown method. Only past quakes as recorded have one; for
- * the others the container is emptied.
+ * a table of the class differences and one of the captures for the compared
+ * stations, with a note under the captures, and one for all those predicted,
+ * each with a column per shown method. Only past quakes as recorded have one;
+ * for the others the container is emptied.
  * @param counts The counts of each method, which give the felt and strong
  *     stations among all those predicted.
  * @param chosen The count whose stations are chosen, or null for none.
@@ -326,17 +382,32 @@ export function renderBreakdown(
     equation: comparison.equation,
   };
   const element = elementMaker(container.ownerDocument);
-  const tables = breakdownGroups(comparison, messages, language).map(group =>
-    breakdownTable(
-      group,
-      panels,
-      scores,
-      counts,
-      chosen,
-      messages,
-      language,
-      element,
-    ),
+  const parts = breakdownGroups(comparison, messages, language).flatMap(
+    group => [
+      breakdownTable(group, panels, scores, counts, chosen, messages, element),
+      ...(group.note === ''
+        ? []
+        : [element('p', group.note, 'breakdown-note')]),
+    ],
   );
-  container.replaceChildren(...tables);
+  container.replaceChildren(...parts);
+}
+
+/**
+ * Returns the line above the table when a count of the breakdown chose its
+ * stations. A capture chose the stations by their record, the same for either
+ * method, so its line names no method.
+ */
+export function chosenPartText(
+  choice: BreakdownChoice,
+  messages: Messages,
+): string {
+  const condition = messages.stationsFilterConditions[choice.part];
+  if ((CAPTURE_PARTS as readonly BreakdownPart[]).includes(choice.part)) {
+    return messages.stationsFilterObserved(condition);
+  }
+  return messages.stationsFilter(
+    choice.method === 'model' ? messages.methodModel : messages.methodEquation,
+    condition,
+  );
 }
