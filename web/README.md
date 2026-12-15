@@ -1,13 +1,15 @@
 # Web page
 
-A page that runs the model in the browser using WebAssembly and shows the
-predicted intensity class of each station on a map, alongside the intensity
-classes observed in a past quake. Everything runs on the computer that opens
-the page: the files it reads are not sent anywhere. The demo page at
-https://shindo-est.oruponu.net is served with the files of a model release
-and loads them when it opens (see
-[Data served with the page](#data-served-with-the-page)). A page built
-without those files reads the files that the user chooses.
+This page runs the model in the browser using WebAssembly. For past quakes, it
+shows the observed intensity classes, the model's predictions, and estimates
+from an attenuation relation on side-by-side maps. It can also predict
+intensities for a hypocenter that the user enters.
+
+All processing takes place in the browser: files you load are never sent to a
+server. The demo page at https://shindo-est.oruponu.net automatically loads
+files from a data release when it opens (see [Data served with the
+page](#data-served-with-the-page)). You can also load your own files on top of
+the published data (see [Reading your own files](#reading-your-own-files)).
 
 The page is for research and visualization only. It is not official
 information, and not an earthquake forecast.
@@ -82,23 +84,21 @@ When the page opens, it reads `data/index.json`, which names the files in
   "model": "model.bin",
   "stations": "code_p.dat",
   "stationListDate": "2026-10-06",
-  "quakes": ["20260728162715.json", "20260420165258.json"]
+  "quakes": ["20261108010434.json", "20261101071501.json", "..."]
 }
 ```
 
-The page loads the model, the station list, and the quake files as if they
-had been chosen in the fields. It opens on the quake `20260728162715` if it is
-in the list, and otherwise on the first quake listed. A model or station list
-chosen or dropped afterwards replaces the loaded one. A quake file is added to
-the list, replacing only a quake with the same ID, and the displayed quake
-changes only when it is replaced. `stationListDate` is the date of the station
-list: in `Scenario` mode, the stations in operation now are those in operation
-on that date, and the page shows the date. Without `data/index.json`, the page
-waits for files to be chosen. `npm run build` copies whatever `public/data/`
-holds, so to build a page without the release files, remove `public/data/`
-first. To serve different data, publish a release containing the files and an
-`index.json`, and change the tag and the SHA-256 hashes in `release.json` to
-those of that release.
+The page loads the model, the station list, and the quake files, and opens on
+the quake `20260728162715` if it is in the list, and otherwise on the first
+quake listed. `stationListDate` is the date of the station list: for a
+hypocenter that the user enters, the page predicts at the stations in
+operation on that date and shows the date. The data release has no ARV table,
+so both methods use an ARV of 1.0 at every station. Without `data/index.json`,
+the page only says that no data is available. `npm run build` copies whatever
+`public/data/` holds, so to build a page without the release files, remove
+`public/data/` first. To serve different data, publish a release containing
+the files and an `index.json`, and change the tag and the SHA-256 hashes in
+`release.json` to those of that release.
 
 A quake file gives the epicenter name in Japanese in `epicenter_name` and may
 give it in English in `epicenter_name_en`. The English names in the release
@@ -147,7 +147,8 @@ every check passes, so a failed run leaves the previous files as they were.
 When JMA publishes a new version, replace the old folder in `map-source/` with
 the new one; the script stops if it finds more than one folder for the same
 dataset. The version is also written by hand in a few places, which need
-updating: the dates in the base map credit in `index.html`, the folder names in
+updating: the dates in `sourcesBaseMapData` in both files in `src/locales/`,
+the folder names in
 the "Base map data" section of the root [NOTICE](../NOTICE), and the zip file
 names above. If the new data have a different number of shapes or area codes,
 also update `EXPECTED` in `scripts/build-map.js`; otherwise the script stops.
@@ -164,74 +165,120 @@ assets, with no Worker script, on the domain `shindo-est.oruponu.net`, and
 [public/_headers](public/_headers) sets how long browsers cache the files in
 `data/`.
 
-## Files to choose
+## What the page shows
 
-The page reads four kinds of files, chosen in the fields on the left or
-dropped anywhere on the page:
+For a past quake, the page shows three synchronized maps: the observed
+intensity classes, the model's predictions, and the attenuation relation's
+estimates. On narrow screens, you can switch between the maps using tabs.
+The maps show the stations with an intensity of 1 or higher. Both methods
+predict at the stations that were in operation at the origin time of the
+quake.
+
+A table below the maps gives, for each method, the share of stations whose
+predicted class matches the observed one or is within one class of it. When
+both methods are available, the comparison includes only stations with an
+observation and predictions from both methods. The same set of stations is
+used even when the attenuation relation's map is hidden.
+`Breakdown and stations` shows the counts behind these percentages and a list
+of the stations with an intensity of 1 or higher, which can be searched by
+name. Choosing a station marks it on every map, and choosing a count shows
+only the corresponding stations.
+
+Quakes from 2004 to 2024 fall within the published model's training period
+and are listed separately from later quakes. A note explains that these
+quakes cannot be used to assess the model's accuracy on unseen quakes. The
+last year of the training period is defined by `TRAINING_END_YEAR` in
+`src/picker.ts`.
+
+For a hypocenter that the user enters, the page predicts intensities at the
+stations in operation on the date of the station list. It shows a map for
+each method, along with the maximum intensity class and the number of
+stations with a predicted intensity of 1 or higher and of 5+ or higher. No
+comparison with observations is shown.
+
+The page uses the attenuation relation of Si and Midorikawa (1999) with the
+coefficient for crustal quakes, and the conversion to instrumental intensity
+of Midorikawa et al. (1999). See `src/equation.ts` for details.
+
+The page applies the relation to any hypocenter at a depth of 150 km or less,
+even outside the range of the data from which it was derived, and shows how
+many stations fall within that range. For hypocenters deeper than 150 km, the
+page skips the relation and compares only the model's predictions with the
+observations. The `Methods` dialog explains the methods and the comparison
+on the page.
+
+`Data and settings` opens a dialog where you can set the model's prediction
+offset to 0 or +0.2 and view the data currently in use. The offset is added to
+the instrumental intensity estimated by the model's regressor, so an offset of
++0.2 also increases the probability that the quake is felt at each station.
+For the quake or hypocenter shown, the dialog saves the model's inputs and
+predictions for each station as a CSV file. It also times 20 predictions after
+3 warm-up runs and reports the median.
+
+## Languages
+
+The page uses the language specified by the `lang` query parameter, falling
+back to the previously selected language and then to Japanese. It does not use
+the browser's language setting. The button at the top switches the language,
+saves the choice in `localStorage` under `shindo-est-lang`, and sets `?lang=`
+in the URL without reloading. The text for each language is in `src/locales/`:
+`ja.ts` and `en.ts` implement `Messages` in `src/messages.ts`.
+`src/locales/ja.ts` is the only file in the repository written in Japanese.
+
+## Reading your own files
+
+`Use your own data` in the `Data and settings` dialog loads four kinds of
+files, chosen there or dropped anywhere on the page, which opens the dialog:
 
 - Model: a model file, such as the `model.bin` produced by following the
   steps for `training.final build` in
   [training/README.md](../training/README.md).
-- ARV table: `arv.csv` from `training.arv`. A model whose `arv_source`
-  starts with `none` ([docs/model-format.md](../docs/model-format.md)) does
-  not need one: the page assigns an ARV of 1.0 to every station, indicates
-  in the field that the table is not needed, and omits the ARV from station
-  popups.
+- ARV table: `arv.csv` from `training.arv`.
 - Station list: `code_p.dat`, extracted from the JMA `code_p.zip`. The page
   does not read ZIP files.
-- Quakes: one or more quake files from `training.replay`. The page lists
-  them; choosing one fills in the hypocenter and magnitude fields and runs
-  the prediction.
+- Quakes: one or more quake files from `training.replay`.
 
-A dropped file is placed in a field according to its name and content: a
-`.bin` file is a model, a `.dat` file a station list, a file whose first
-line is `number,arv` an ARV table, and JSON whose `format` is
-`shindo-est-quake-1` a quake file. Files that match no field, or that
-cannot be read to tell which field they belong to, are listed below
-`Files`. So are files dropped together for the same model, ARV table, or
-station list field, each of which takes only one file. The same goes for
-dropped files whose destination field receives a manually chosen file while
-the dropped files are being read. None of these files is loaded. A file
-placed in a field is loaded as if it had been chosen there, and the field
-shows the result.
+The page identifies each file by its name and contents:
 
-## Modes
+- A `.bin` file is a model.
+- A `.dat` file is a station list.
+- A file whose first line is `number,arv` is an ARV table.
+- A JSON file whose `format` is `shindo-est-quake-1` is a quake file.
 
-In `Past quake` mode, the page predicts intensity classes for stations that
-were in operation at the origin time of the quake and have an ARV (if the
-model uses ARV). It shows stations with a predicted intensity class of 1 or
-higher on the left map and the observed intensity classes on the right map,
-and compares the classes at stations that have both. Editing the hypocenter
-or magnitude triggers a new prediction but stops the comparison, as the
-prediction is then no longer for the observed quake.
+The dialog shows whether each file was loaded and, if not, why.
 
-In `Scenario` mode, the page predicts intensity classes for the hypocenter
-and magnitude entered in the fields, at stations that are in operation now
-according to the station list and have an ARV (if the model uses ARV). It
-needs only the model, the ARV table (if the model uses ARV), and the station
-list. It shows only the predicted map and predicts once all four values
-(latitude, longitude, depth, and magnitude) are entered. Each mode keeps its
-own values in these fields.
+A newly loaded model, ARV table, or station list replaces the one in use. If
+a model uses ARV and no ARV table is available, the page keeps using the
+current model until an ARV table is loaded.
 
-In both modes, `Download CSV` saves the prediction inputs and outputs for
-each station, and `Time 20 runs` reports the median time of 20 predictions
-after 3 warm-up runs.
+When the model uses ARV, both methods take each station's ARV from the table
+and exclude the stations missing from it, and the dialog shows how many
+stations were excluded. When the model's `arv_source` starts with `none`
+([docs/model-format.md](../docs/model-format.md)), both methods use an ARV of
+1.0 at every station, whether or not an ARV table is loaded.
 
-[fixtures/](fixtures/) holds files of fictional data for trying the page
+For a hypocenter that the user enters, the page uses the stations marked as
+operational in the loaded station list.
+
+Each quake file adds a quake to the list, replacing any quake with the same
+ID, and the page shows the first quake loaded. `Back to the public data`
+restores the data served with the page.
+
+[fixtures/](fixtures/) contains files with fictional data for trying the page
 without real data; use them with the synthetic model in
 [tests/fixtures/bundle](../tests/fixtures/bundle).
 
 ## Sources
 
 Hypocenters, seismic intensities, and stations: Japan Meteorological Agency
-(edited). ARV: derived from the Cabinet Office's seismic intensity
-increments. Base map: Japan Meteorological Agency,
+(edited). Base map: Japan Meteorological Agency,
 [GIS data of forecast areas](https://www.data.jma.go.jp/developer/gis.html),
 edited, under the
 [Public Data License (Version 1.0)](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0);
-see [public/map/NOTICE.txt](public/map/NOTICE.txt). The page shows these
-sources and the source recorded in each quake file; it hides the ARV
-source while a model that does not use ARV is loaded.
+see [public/map/NOTICE.txt](public/map/NOTICE.txt). The page lists these
+sources in its `Sources and licenses` dialog, with a link to the model card.
+An ARV table from `training.arv` is derived from the Cabinet Office's seismic
+intensity increments; the page does not include an ARV table.
 
 The built page bundles MapLibre GL JS (BSD-3-Clause), the Noto Sans and Noto
 Sans JP fonts (OFL-1.1), the code generated by wasm-bindgen (MIT or
