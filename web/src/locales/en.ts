@@ -64,8 +64,13 @@ export const en: Messages = {
   summaryComparisonLabel: 'Predicted and observed intensity classes',
   summaryCountLabel: 'Prediction for an entered hypocenter',
   summaryCompared: count => `Stations compared: ${count}`,
+  summaryComparedNote:
+    'The first two shares cover the stations with a record of 1 or more and a prediction from each method. False alarms are the share of the stations predicted at 1 or more that have no record.',
+  summaryComparedNoteModel:
+    'The first two shares cover the stations with a record of 1 or more and a prediction from the model. False alarms are the share of the stations predicted at 1 or more that have no record.',
   summarySameClass: 'Same class',
-  summaryWithinOne: 'Within one class',
+  summaryCapture: 'Felt caught',
+  summaryFalseAlarm: 'False alarms',
   summaryMaxObserved: label => `Max. intensity (observed ${label})`,
   summaryMax: 'Max. intensity',
   summaryPredicted: count => `Stations predicted: ${count}`,
@@ -87,11 +92,24 @@ export const en: Messages = {
   breakdownTab: 'Breakdown',
   breakdownTitle: 'Breakdown of the comparison',
   breakdownCompared: count =>
-    `Compared with the record (${count === '1' ? '1 station' : `${count} stations`})`,
-  breakdownSame: 'Same class',
-  breakdownWithinOne: 'Within one class',
-  breakdownWithinOneNote: '(same class included)',
-  breakdownBelowOne: 'Observed 1 or more, predicted below 1',
+    `Difference from the record (${count === '1' ? '1 station' : `${count} stations`})`,
+  breakdownDifferences: {
+    under2: 'Two or more classes lower',
+    under1: 'One class lower',
+    same: 'Same class',
+    over1: 'One class higher',
+    over2: 'Two or more classes higher',
+  },
+  breakdownCaptureTitle: 'Captured, by observed intensity',
+  breakdownCaptures: {
+    capture1: 'Observed 1 or more',
+    capture4: 'Observed 4 or more',
+    capture5Lower: 'Observed 5- or more',
+    capture5Upper: 'Observed 5+ or more',
+    capture6Lower: 'Observed 6- or more',
+  },
+  breakdownCaptureNote:
+    "Of the stations that recorded the row's intensity or more, the share also predicted at that intensity or more.",
   breakdownPredicted: 'All predicted stations',
   breakdownFelt: 'Intensity 1 or more',
   breakdownUnrecorded: 'Of these, without a record',
@@ -111,13 +129,22 @@ export const en: Messages = {
   stationsFilter: (method, condition) =>
     `Only the stations where ${method} predicts ${condition}.`,
   stationsFilterConditions: {
+    under2: 'two or more classes below the observed',
+    under1: 'one class below the observed',
     same: 'the observed class',
-    withinOne: 'within one class of the observed',
-    belowOne: 'below 1 and the record is 1 or more',
+    over1: 'one class above the observed',
+    over2: 'two or more classes above the observed',
+    capture1: '1 or more',
+    capture4: '4 or more',
+    capture5Lower: '5- or more',
+    capture5Upper: '5+ or more',
+    capture6Lower: '6- or more',
     felt: 'intensity 1 or more',
     unrecorded: 'intensity 1 or more without a record',
     strong: 'intensity 5+ or more',
   },
+  stationsFilterObserved: condition =>
+    `Only the stations that recorded ${condition}.`,
   stationsFilterClear: 'Show all',
   methodsOpen: 'Methods',
 
@@ -195,7 +222,7 @@ export const en: Messages = {
     'Mw is the JMA magnitude minus 0.171. The fault distance is the larger of 3 km and the hypocentral distance minus half the fault length estimated from Mw.',
   methodsComparisonTitle: 'Agreement of intensity classes',
   methodsComparison:
-    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. “Within one class” includes the same class. A prediction below intensity 1 and an observed intensity 1 differ by one class. Stations without an observation are not counted. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
+    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. False alarms are the exception: they are the share of all the stations each method predicts at 1 or more that have no observation. A prediction below intensity 1 and an observed intensity 1 differ by one class. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
   settingsTitle: 'Data and settings',
   settingsOffsetTitle: 'Prediction offset',
   settingsOffsetHelp:

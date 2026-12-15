@@ -60,8 +60,14 @@ export const ja: Messages = {
   summaryCountLabel: '条件を指定した予測',
   // \u3000 is an ideographic space between the heading and its count.
   summaryCompared: count => `比較した観測点\u3000${count}地点`,
-  summarySameClass: '同じ階級',
-  summaryWithinOne: '差が1階級以内',
+  summaryComparedNote:
+    '同じ階級と有感の捕捉率は、震度1以上の観測と各手法の予測がそろう地点で集計しています。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
+  summaryComparedNoteModel:
+    '同じ階級と有感の捕捉率は、震度1以上の観測と学習モデルの予測がそろう地点で集計しています。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
+  // \u200b lets a narrow heading break between its words.
+  summarySameClass: '同じ\u200b階級',
+  summaryCapture: '有感の\u200b捕捉率',
+  summaryFalseAlarm: '空振り',
   summaryMaxObserved: label => `最大震度（観測${label}）`,
   summaryMax: '最大震度',
   summaryPredicted: count => `予測した地点\u3000${count}地点`,
@@ -79,11 +85,24 @@ export const ja: Messages = {
   detailsStations: '観測点一覧',
   breakdownTab: '内訳',
   breakdownTitle: '比較の内訳',
-  breakdownCompared: count => `観測との比較（${count}地点）`,
-  breakdownSame: '同じ階級',
-  breakdownWithinOne: '差が1階級以内',
-  breakdownWithinOneNote: '（同じ階級を含む）',
-  breakdownBelowOne: '観測は震度1以上、予測は無感',
+  breakdownCompared: count => `観測との階級差（${count}地点）`,
+  breakdownDifferences: {
+    under2: '2階級以上低い',
+    under1: '1階級低い',
+    same: '同じ階級',
+    over1: '1階級高い',
+    over2: '2階級以上高い',
+  },
+  breakdownCaptureTitle: '震度別の捕捉率',
+  breakdownCaptures: {
+    capture1: '震度1以上',
+    capture4: '震度4以上',
+    capture5Lower: '震度5弱以上',
+    capture5Upper: '震度5強以上',
+    capture6Lower: '震度6弱以上',
+  },
+  breakdownCaptureNote:
+    '各行の震度以上を観測した地点のうち、予測もその震度以上だった割合です。',
   breakdownPredicted: '予測した全地点',
   breakdownFelt: '震度1以上',
   breakdownUnrecorded: 'うち観測記録なし',
@@ -101,15 +120,24 @@ export const ja: Messages = {
   stationsSearch: '観測点名で検索',
   stationsNoMatch: '該当する観測点はありません。観測点名を変更してください。',
   stationsFilter: (method, condition) =>
-    `${method}の予測が${condition}の地点だけを表示しています。`,
+    `${method}の予測が${condition}地点だけを表示しています。`,
   stationsFilterConditions: {
-    same: '観測と同じ階級',
-    withinOne: '観測との差が1階級以内',
-    belowOne: '無感で、観測は震度1以上',
-    felt: '震度1以上',
-    unrecorded: '震度1以上で、観測記録なし',
-    strong: '震度5強以上',
+    under2: '観測より2階級以上低い',
+    under1: '観測より1階級低い',
+    same: '観測と同じ階級の',
+    over1: '観測より1階級高い',
+    over2: '観測より2階級以上高い',
+    capture1: '震度1以上の',
+    capture4: '震度4以上の',
+    capture5Lower: '震度5弱以上の',
+    capture5Upper: '震度5強以上の',
+    capture6Lower: '震度6弱以上の',
+    felt: '震度1以上の',
+    unrecorded: '震度1以上で、観測記録なしの',
+    strong: '震度5強以上の',
   },
+  stationsFilterObserved: condition =>
+    `観測が${condition}地点だけを表示しています。`,
   stationsFilterClear: 'すべて表示',
   methodsOpen: '計算方法',
 
@@ -184,7 +212,7 @@ export const ja: Messages = {
     '気象庁マグニチュードから0.171を引いてMwを算出します。断層までの距離には、震源距離からMwで推定した断層長の半分を引いた値と3 kmのうち大きい方を使用します。',
   methodsComparisonTitle: '震度階級の一致',
   methodsComparison:
-    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。「差が1階級以内」には同じ階級も含みます。予測が無感で観測が震度1なら、差は1階級です。観測記録のない地点は集計に含めません。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
+    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。ただし空振りは、各手法が震度1以上と予測したすべての地点のうち観測記録がない割合です。予測が無感で観測が震度1なら、差は1階級です。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
   settingsOffsetTitle: '予測のオフセット',
   settingsOffsetHelp:

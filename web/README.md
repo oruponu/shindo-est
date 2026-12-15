@@ -174,15 +174,33 @@ The maps show the stations with an intensity of 1 or higher. Both methods
 predict at the stations that were in operation at the origin time of the
 quake.
 
-A table below the maps gives, for each method, the share of stations whose
-predicted class matches the observed one or is within one class of it. When
-both methods are available, the comparison includes only stations with an
-observation and predictions from both methods. The same set of stations is
-used even when the attenuation relation's map is hidden.
-`Breakdown and stations` shows the counts behind these percentages and a list
-of the stations with an intensity of 1 or higher, which can be searched by
-name. Choosing a station marks it on every map, and choosing a count shows
-only the corresponding stations.
+A table below the maps gives three percentages for each method:
+
+- `Same class`: the percentage of stations where the predicted class matches
+  the observed one.
+- `Felt caught`: among stations that recorded an intensity of 1 or higher,
+  the percentage for which the method also predicts an intensity of 1 or
+  higher.
+- `False alarms`: the percentage of stations predicted to reach an intensity
+  of 1 or higher that have no record.
+
+When both methods are available, `Same class` and `Felt caught` include only
+stations with an observation and predictions from both methods. The same set
+of stations is used even when the attenuation relation's map is hidden. The
+`False alarms` percentage is calculated over all the stations the method
+predicts will reach an intensity of 1 or higher. A note under the table says
+which stations the percentages cover.
+`Breakdown and stations` breaks the comparison down for each method. The first
+table counts the stations by how many classes the prediction is below or above
+the observed class. The second gives, for the thresholds 1, 4, 5-, 5+, and 6-,
+the percentage of stations predicted to reach or exceed the threshold among
+those that recorded an intensity at or above it, along with the counts behind
+each percentage. The third shows how many stations each method predicts will
+reach an intensity of 1 or higher, how many of those stations have no record,
+and how many are predicted to reach 5+ or higher. A list of the stations
+observed or predicted at 1 or higher can be searched by name. Choosing a
+station marks it on every map, and choosing a count or percentage shows only
+the corresponding stations.
 
 Quakes from 2004 to 2024 fall within the published model's training period
 and are listed separately from later quakes. A note explains that these

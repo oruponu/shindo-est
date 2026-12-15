@@ -1507,6 +1507,7 @@ header {
 
 .explain,
 #timing,
+#compared-note,
 #equation-note,
 #training-note,
 #arv-note,
@@ -1520,10 +1521,15 @@ header {
   margin: 10px 0 0;
 }
 
+#compared-note,
+#equation-note,
+#training-note {
+  margin-top: 10px;
+}
+
 #equation-note,
 #training-note {
   color: #884800;
-  margin-top: 10px;
 }
 
 .footnotes {
@@ -1921,12 +1927,13 @@ footer {
     word-break: keep-all;
   }
 
+  /* Three percentage columns fit 100.0% and a two-line heading each. */
   .comparison th:first-child {
-    width: 32%;
+    width: 29%;
   }
 
   .comparison th:last-child {
-    width: 25%;
+    width: 24%;
   }
 
   .comparison tbody td {
@@ -1953,6 +1960,7 @@ footer {
     display: block;
   }
 
+  #compared-note,
   #equation-note,
   #training-note {
     margin: 2px 0 6px;
@@ -2229,8 +2237,17 @@ footer {
   font-variant-numeric: tabular-nums;
 }
 
-.breakdown + .breakdown {
+.breakdown + .breakdown,
+.breakdown-note + .breakdown {
   margin-top: 14px;
+}
+
+/* What the shares of a table mean, set under it. */
+.breakdown-note {
+  max-width: 640px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 .breakdown th,
@@ -2256,16 +2273,6 @@ footer {
 
 .breakdown tbody th {
   font-weight: 500;
-}
-
-.breakdown small {
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 400;
-}
-
-.breakdown small:lang(en) {
-  margin-left: 0.3em;
 }
 
 /* A row that counts a part of the row above it, hung from that row. */
@@ -2302,6 +2309,17 @@ footer {
   background: var(--blue);
   color: white;
   text-decoration: none;
+}
+
+/* A capture: its share, and its hits and total on a smaller line under it. */
+.breakdown td button:has(.capture-count) {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.capture-count {
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .breakdown-help {
@@ -2531,16 +2549,11 @@ footer {
     padding: 6px 6px;
   }
 
-  .breakdown small {
-    display: block;
-    margin-left: 0;
-  }
-
   .breakdown th:first-child:lang(ja) {
     word-break: auto-phrase;
   }
 
-  /* Narrower, but still one width, so that both groups line up. */
+  /* Narrower, but still one width, so that the groups line up. */
   .breakdown thead th:not(:first-child),
   .breakdown td {
     width: 6.5em;
