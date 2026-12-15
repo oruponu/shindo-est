@@ -118,15 +118,18 @@ export interface Messages {
   detailsBreakdown: string;
   /** The button that opens the stations of an entered hypocenter. */
   detailsStations: string;
-  /** The label of the table that breaks down the comparison. */
-  breakdownLabel: string;
+  /** The heading of the stations compared with the record. */
+  breakdownCompared: (count: string) => string;
   breakdownSame: string;
   breakdownWithinOne: string;
+  breakdownWithinOneNote: string;
   /** Compared stations that recorded 1 or more but were predicted below 1. */
   breakdownBelowOne: string;
-  /** Stations without a record that were predicted at 1 or more. */
-  breakdownUnrecorded: string;
+  /** The heading of all the stations predicted at. */
+  breakdownPredicted: string;
   breakdownFelt: string;
+  /** Of the stations predicted at 1 or more, those without a record. */
+  breakdownUnrecorded: string;
   breakdownStrong: string;
   /** The label of the table of stations at intensity 1 or more. */
   stationsLabel: string;

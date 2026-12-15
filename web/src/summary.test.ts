@@ -176,12 +176,12 @@ describe('renderSummary', () => {
 });
 
 describe('renderBreakdown', () => {
-  /** Renders a breakdown into a fake container and returns its rows. */
-  function breakdownRows(
+  /** Renders a breakdown into a fake container and returns the container. */
+  function render(
     panels: Panels,
     comparison: Comparison | null,
     counts: Counts,
-  ): string[][] {
+  ): FakeElement {
     const container = new FakeDocument().createElement('div');
     // renderBreakdown uses only the members that FakeElement has.
     renderBreakdown(
@@ -192,7 +192,15 @@ describe('renderBreakdown', () => {
       ja,
       'ja',
     );
-    return container
+    return container;
+  }
+
+  function breakdownRows(
+    panels: Panels,
+    comparison: Comparison | null,
+    counts: Counts,
+  ): string[][] {
+    return render(panels, comparison, counts)
       .all('tr')
       .map(row => row.children.map(cell => cell.textContent));
   }
@@ -232,21 +240,54 @@ describe('renderBreakdown', () => {
     unknownClasses: 0,
   };
 
-  it('counts each row for each shown method', () => {
+  it('counts each row of both groups for each shown method', () => {
     expect(
       breakdownRows(panelsFor('past', 10, true), comparison, {
         model: count(2087, 55),
         equation: count(2133, 77),
       }),
     ).toEqual([
-      ['', ja.methodModel, ja.methodEquation],
+      [ja.breakdownCompared('2,000'), ja.methodModel, ja.methodEquation],
       [ja.breakdownSame, '1,281', '867'],
       [ja.breakdownWithinOne, '1,916', '1,858'],
       [ja.breakdownBelowOne, '167', '281'],
-      [ja.breakdownUnrecorded, '304', '464'],
+      [ja.breakdownPredicted, ja.methodModel, ja.methodEquation],
       [ja.breakdownFelt, '2,087', '2,133'],
+      [ja.breakdownUnrecorded, '304', '464'],
       [ja.breakdownStrong, '55', '77'],
     ]);
+  });
+
+  it('puts each group in a table labeled by its heading', () => {
+    const container = render(panelsFor('past', 10, true), comparison, {
+      model: count(2087, 55),
+      equation: count(2133, 77),
+    });
+    expect(
+      container.all('table').map(table => table.attributes.get('aria-label')),
+    ).toEqual([ja.breakdownCompared('2,000'), ja.breakdownPredicted]);
+  });
+
+  it('notes that within one class includes the same class', () => {
+    const container = render(panelsFor('past', 10, true), comparison, {
+      model: count(2087, 55),
+      equation: count(2133, 77),
+    });
+    expect(container.all('small').map(note => note.textContent)).toEqual([
+      ja.breakdownWithinOneNote,
+    ]);
+  });
+
+  it('marks the stations without a record as part of the felt ones', () => {
+    const container = render(panelsFor('past', 10, true), comparison, {
+      model: count(2087, 55),
+      equation: count(2133, 77),
+    });
+    const subRows = container
+      .all('tr')
+      .filter(row => row.className === 'sub')
+      .map(row => row.children[0].textContent);
+    expect(subRows).toEqual([ja.breakdownUnrecorded]);
   });
 
   it('leaves out the equation when it is hidden', () => {
@@ -254,7 +295,7 @@ describe('renderBreakdown', () => {
       model: count(2087, 55),
       equation: count(2133, 77),
     });
-    expect(shown[0]).toEqual(['', ja.methodModel]);
+    expect(shown[0]).toEqual([ja.breakdownCompared('2,000'), ja.methodModel]);
     expect(shown[1]).toEqual([ja.breakdownSame, '1,281']);
   });
 

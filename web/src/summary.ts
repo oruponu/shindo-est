@@ -158,10 +158,114 @@ export function renderSummary(
   container.replaceChildren(tableElement);
 }
 
+interface BreakdownRow {
+  label: string;
+  /** A note set smaller after the label, or the empty string for none. */
+  note: string;
+  /** Whether the row counts a part of the row above it. */
+  sub: boolean;
+  value: (score: MethodScore | null, count: ScenarioCount | null) => number;
+}
+
+/** A group of the breakdown, which has a table of its own. */
+interface BreakdownGroup {
+  heading: string;
+  rows: BreakdownRow[];
+}
+
+/** Returns the groups of the breakdown: the compared and all predicted. */
+function breakdownGroups(
+  comparison: Comparison,
+  messages: Messages,
+  language: Language,
+): BreakdownGroup[] {
+  const row = (
+    label: string,
+    value: BreakdownRow['value'],
+    {note = '', sub = false} = {},
+  ): BreakdownRow => ({label, note, sub, value});
+  return [
+    {
+      heading: messages.breakdownCompared(
+        formatCount(comparison.compared, language),
+      ),
+      rows: [
+        row(messages.breakdownSame, score => score?.sameCount ?? 0),
+        row(messages.breakdownWithinOne, score => score?.withinOneCount ?? 0, {
+          note: messages.breakdownWithinOneNote,
+        }),
+        row(messages.breakdownBelowOne, score => score?.belowOne ?? 0),
+      ],
+    },
+    {
+      heading: messages.breakdownPredicted,
+      rows: [
+        row(messages.breakdownFelt, (_, count) => count?.felt ?? 0),
+        row(messages.breakdownUnrecorded, score => score?.unrecordedFelt ?? 0, {
+          sub: true,
+        }),
+        row(messages.breakdownStrong, (_, count) => count?.strong ?? 0),
+      ],
+    },
+  ];
+}
+
+function breakdownTable(
+  group: BreakdownGroup,
+  panels: Panels,
+  scores: Record<'model' | 'equation', MethodScore | null>,
+  counts: Record<'model' | 'equation', ScenarioCount | null>,
+  messages: Messages,
+  language: Language,
+  element: ReturnType<typeof elementMaker>,
+): HTMLElement {
+  const table = element('table', '', 'breakdown');
+  table.setAttribute('aria-label', group.heading);
+  const heading = element('th', group.heading);
+  heading.setAttribute('scope', 'col');
+  const headingRow = element('tr');
+  headingRow.append(
+    heading,
+    ...panels.rows.map(method =>
+      element(
+        'th',
+        method === 'model' ? messages.methodModel : messages.methodEquation,
+        ROW_CLASSES[method],
+      ),
+    ),
+  );
+  const head = element('thead');
+  head.append(headingRow);
+  const body = element('tbody');
+  body.append(
+    ...group.rows.map(({label, note, sub, value}) => {
+      const rowHeading = element('th', label);
+      rowHeading.setAttribute('scope', 'row');
+      if (note !== '') {
+        rowHeading.append(element('small', note));
+      }
+      const row = element('tr', '', sub ? 'sub' : '');
+      row.append(
+        rowHeading,
+        ...panels.rows.map(method =>
+          element(
+            'td',
+            formatCount(value(scores[method], counts[method]), language),
+          ),
+        ),
+      );
+      return row;
+    }),
+  );
+  table.append(head, body);
+  return table;
+}
+
 /**
  * Replaces the content of a container with the breakdown of the comparison:
- * a row per count and a column per shown method. Only past quakes as recorded
- * have one; for the others the container is emptied.
+ * a table for the compared stations and one for all those predicted, each
+ * with a column per shown method. Only past quakes as recorded have one; for
+ * the others the container is emptied.
  * @param counts The counts of each method, which give the felt and strong
  *     stations among all those predicted.
  */
@@ -181,50 +285,9 @@ export function renderBreakdown(
     model: comparison.model,
     equation: comparison.equation,
   };
-  const items: Array<
-    [string, (score: MethodScore | null, count: ScenarioCount | null) => number]
-  > = [
-    [messages.breakdownSame, score => score?.sameCount ?? 0],
-    [messages.breakdownWithinOne, score => score?.withinOneCount ?? 0],
-    [messages.breakdownBelowOne, score => score?.belowOne ?? 0],
-    [messages.breakdownUnrecorded, score => score?.unrecordedFelt ?? 0],
-    [messages.breakdownFelt, (_, count) => count?.felt ?? 0],
-    [messages.breakdownStrong, (_, count) => count?.strong ?? 0],
-  ];
   const element = elementMaker(container.ownerDocument);
-  const table = element('table', '', 'breakdown');
-  table.setAttribute('aria-label', messages.breakdownLabel);
-  const headingRow = element('tr');
-  headingRow.append(
-    element('th'),
-    ...panels.rows.map(method =>
-      element(
-        'th',
-        method === 'model' ? messages.methodModel : messages.methodEquation,
-        ROW_CLASSES[method],
-      ),
-    ),
+  const tables = breakdownGroups(comparison, messages, language).map(group =>
+    breakdownTable(group, panels, scores, counts, messages, language, element),
   );
-  const head = element('thead');
-  head.append(headingRow);
-  const body = element('tbody');
-  body.append(
-    ...items.map(([label, value]) => {
-      const heading = element('th', label);
-      heading.setAttribute('scope', 'row');
-      const row = element('tr');
-      row.append(
-        heading,
-        ...panels.rows.map(method =>
-          element(
-            'td',
-            formatCount(value(scores[method], counts[method]), language),
-          ),
-        ),
-      );
-      return row;
-    }),
-  );
-  table.append(head, body);
-  container.replaceChildren(table);
+  container.replaceChildren(...tables);
 }

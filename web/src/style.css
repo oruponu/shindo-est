@@ -2156,24 +2156,33 @@ footer {
   text-align: right;
 }
 
-/* The breakdown of the comparison, above the table of stations. */
+/* The breakdown of the comparison, a table for each group. */
 .breakdown {
+  width: 100%;
+  max-width: 640px;
   border-collapse: collapse;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+.breakdown + .breakdown {
+  margin-top: 14px;
+}
+
+.breakdown:last-child {
   margin-bottom: 18px;
 }
 
 .breakdown th,
 .breakdown td {
-  padding: 5px 10px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--line);
   text-align: right;
 }
 
 .breakdown thead th {
-  font-weight: 700;
-  border-top: 1px solid var(--line);
+  background: #edf4f8;
+  font-weight: 600;
 }
 
 .breakdown thead th:not(:first-child),
@@ -2181,9 +2190,39 @@ footer {
   width: 7.5em;
 }
 
+.breakdown th:first-child {
+  text-align: left;
+}
+
 .breakdown tbody th {
   font-weight: 500;
-  text-align: left;
+}
+
+.breakdown small {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.breakdown small:lang(en) {
+  margin-left: 0.3em;
+}
+
+/* A row that counts a part of the row above it, hung from that row. */
+.breakdown .sub th {
+  position: relative;
+  padding-left: 32px;
+}
+
+.breakdown .sub th:before {
+  position: absolute;
+  top: 0.45em;
+  left: 17px;
+  width: 8px;
+  height: 0.6em;
+  border-bottom: 1px solid var(--muted);
+  border-left: 1px solid var(--muted);
+  content: '';
 }
 
 /* The chosen station: its card on the maps and its ring. */
@@ -2322,12 +2361,27 @@ footer {
 
   .breakdown th,
   .breakdown td {
-    padding: 5px 6px;
+    padding: 6px 6px;
   }
 
+  .breakdown small {
+    display: block;
+    margin-left: 0;
+  }
+
+  .breakdown th:first-child:lang(ja) {
+    word-break: auto-phrase;
+  }
+
+  /* Narrower, but still one width, so that both groups line up. */
   .breakdown thead th:not(:first-child),
   .breakdown td {
-    width: auto;
+    width: 6.5em;
+  }
+
+  /* A Japanese method name stays on one line; an English one may wrap. */
+  .breakdown thead th:not(:first-child):lang(ja) {
+    white-space: nowrap;
   }
 
   .stations th,
