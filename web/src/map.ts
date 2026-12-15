@@ -399,21 +399,26 @@ export function addZoomButtons(
 
 /**
  * Shows the attribution of the base map in the lower right of a map, as a
- * link to the full sources at the bottom of the page, and returns a function
- * that redraws it in the current text.
+ * button that opens the full sources, and returns a function that redraws it
+ * in the current text.
+ * @param onOpen Opens the dialog of the full sources.
  */
 export function addAttribution(
   map: MapLibreMap,
   text: () => string,
-  sourcesHref: string,
+  onOpen: () => void,
 ): () => void {
-  const link = document.createElement('a');
-  link.href = sourcesHref;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => {
+    onOpen();
+  });
   const container = document.createElement('div');
   container.className = 'maplibregl-ctrl maplibregl-ctrl-attrib attribution';
-  container.append(link);
+  container.append(button);
   const draw = () => {
-    link.textContent = text();
+    button.textContent = text();
   };
   draw();
   map.addControl(

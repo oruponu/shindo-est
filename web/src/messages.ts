@@ -70,8 +70,8 @@ export interface Messages {
   zoomOut: string;
   resetView: string;
   /**
-   * The attribution in the corner of each map; it links to the sources at the
-   * bottom of the page.
+   * The attribution in the corner of each map; it opens the dialog of the full
+   * sources.
    */
   baseMapAttribution: string;
 

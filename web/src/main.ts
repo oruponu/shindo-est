@@ -1282,7 +1282,7 @@ class Page {
     return row;
   }
 
-  /** Lists the source of each quake at the bottom of the page. */
+  /** Lists the source of each quake in the dialog of the full sources. */
   private showSources(): void {
     const groups = groupQuakes(this.data.quakes);
     element('quake-sources', HTMLElement).replaceChildren(
@@ -1846,6 +1846,27 @@ function showStaticText(i18n: I18n): void {
   showLegend(element('legend', HTMLElement), CLASS_LABELS[i18n.language]);
 }
 
+/** Opens the dialog of the full sources. */
+function openSources(): void {
+  element('sources', HTMLDialogElement).showModal();
+}
+
+/**
+ * Lets the footer open the dialog of the full sources, and its button close
+ * it. The maps' attributions open it too (createMaps), so it works before any
+ * data loads.
+ */
+function watchSources(): void {
+  element('sources-open', HTMLButtonElement).addEventListener(
+    'click',
+    openSources,
+  );
+  const sources = element('sources', HTMLDialogElement);
+  sources.querySelector('.exit')?.addEventListener('click', () => {
+    sources.close();
+  });
+}
+
 /** Shows the page around the maps before its data loads. */
 function showFrame(): void {
   showStaticText(i18n);
@@ -1858,6 +1879,7 @@ function showFrame(): void {
     opener: element('about-open', HTMLButtonElement),
     storage: browserStorage(),
   });
+  watchSources();
   const sticky = element('sticky-disclaimer', HTMLElement);
   watchDisclaimer(element('footer-disclaimer', HTMLElement), sticky);
   reserveSpace(sticky, space => {
@@ -1893,7 +1915,7 @@ function createMaps(): Maps {
     maps,
     group: syncMaps(all),
     attributions: all.map(map =>
-      addAttribution(map, () => i18n.messages.baseMapAttribution, '#sources'),
+      addAttribution(map, () => i18n.messages.baseMapAttribution, openSources),
     ),
     ready: Promise.all(all.map(map => whenLoaded(map))).then(() => {}),
   };
