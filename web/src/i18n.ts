@@ -101,7 +101,7 @@ export class I18n {
   /**
    * Switches the page to a language: its lang attribute, the title, the
    * stored choice, and the URL, and then tells the listeners. A choice that
-   * cannot be stored does not stop the switch.
+   * cannot be stored, or a URL that cannot change, does not stop the switch.
    */
   set(language: Language): void {
     this.current = language;
@@ -109,19 +109,27 @@ export class I18n {
     try {
       this.host.storage?.setItem(STORAGE_KEY, language);
     } catch {
-      // The choice still holds for this page and its URL.
+      // The choice still holds for this page.
     }
-    const url = new URL(this.host.location.href);
-    url.searchParams.set(QUERY_KEY, language);
-    this.host.history.replaceState(null, '', url.href);
-    for (const listener of this.listeners) {
-      listener();
+    try {
+      const url = new URL(this.host.location.href);
+      url.searchParams.set(QUERY_KEY, language);
+      this.host.history.replaceState(null, '', url.href);
+    } catch {
+      // Browsers refuse URL changes that come too often.
     }
+    this.notify();
   }
 
   /** Calls a listener after each switch. */
   onChange(listener: () => void): void {
     this.listeners.push(listener);
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
   }
 
   /** Puts the language on the document and its title. */

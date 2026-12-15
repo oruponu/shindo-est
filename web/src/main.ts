@@ -361,7 +361,7 @@ class Page {
         this.draw(view);
       },
       error => {
-        showFailure(this.messages.drawFailed(errorMessage(error)));
+        showFailure(messages => messages.drawFailed(errorMessage(error)));
       },
     );
     this.watch();
@@ -875,11 +875,28 @@ class Page {
   }
 }
 
+const i18n = new I18n({
+  document,
+  location,
+  history,
+  storage: browserStorage(),
+});
+
+/** The failure last shown, written from the messages of the page. */
+let failure: ((messages: Messages) => string) | null = null;
+
 /** Shows why the page has no data, in place of the loading line. */
-function showFailure(text: string): void {
-  const progress = element('progress', HTMLElement);
-  progress.replaceChildren(text);
-  progress.hidden = false;
+function showFailure(text: (messages: Messages) => string): void {
+  failure = text;
+  showFailureText();
+  element('progress', HTMLElement).hidden = false;
+}
+
+/** Writes the failure last shown, if any, in the page's language. */
+function showFailureText(): void {
+  if (failure !== null) {
+    element('progress', HTMLElement).replaceChildren(failure(i18n.messages));
+  }
 }
 
 /** Shows the name of the language that the toggle switches to. */
@@ -896,13 +913,6 @@ function showStaticText(i18n: I18n): void {
   showLanguageToggle(i18n.language);
   showLegend(element('legend', HTMLElement), CLASS_LABELS[i18n.language]);
 }
-
-const i18n = new I18n({
-  document,
-  location,
-  history,
-  storage: browserStorage(),
-});
 
 /** Shows the page around the maps before its data loads. */
 function showFrame(): void {
@@ -958,6 +968,7 @@ async function main(): Promise<void> {
   let page: Page | null = null;
   i18n.onChange(() => {
     showStaticText(i18n);
+    showFailureText();
     for (const draw of attributions) {
       draw();
     }
@@ -980,7 +991,7 @@ async function main(): Promise<void> {
   await init();
   const index = await loadDataIndex(indexFetcher);
   if (index === null) {
-    showFailure(i18n.messages.noData);
+    showFailure(messages => messages.noData);
     return;
   }
   page = new Page(await loadData(index), maps, group, ready, i18n);
@@ -990,5 +1001,5 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   // The page is still hidden when the failure comes before the messages.
   document.documentElement.classList.remove('loading');
-  showFailure(i18n.messages.loadFailed(errorMessage(error)));
+  showFailure(messages => messages.loadFailed(errorMessage(error)));
 });

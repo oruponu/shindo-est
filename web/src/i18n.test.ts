@@ -233,4 +233,19 @@ describe('I18n', () => {
     expect(urls).toEqual(['https://example.test/?lang=en']);
     expect(calls).toBe(1);
   });
+
+  it('still switches when the URL cannot change', () => {
+    const {host} = fakeHost('', null);
+    host.history.replaceState = () => {
+      throw new Error('too many changes');
+    };
+    const i18n = new I18n(host);
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    i18n.set('en');
+    expect(i18n.language).toBe('en');
+    expect(calls).toBe(1);
+  });
 });

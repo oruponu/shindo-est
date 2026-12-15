@@ -149,8 +149,9 @@ export class PageState {
       this.draw(this.view);
       this.drawn = this.view;
     } catch (error) {
+      // The language stays, since the rest of the page has switched already.
       if (this.drawn !== null) {
-        this.view = this.drawn;
+        this.view = {...this.drawn, language: this.view.language};
       }
       this.fail(error);
     }

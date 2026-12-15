@@ -191,6 +191,30 @@ describe('PageState', () => {
     expect(state.currentView().quake.id).toBe('a');
   });
 
+  it('keeps the new language when a draw in it fails', async () => {
+    const languages: string[] = [];
+    let failing = false;
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      Promise.resolve(),
+      view => {
+        if (failing) {
+          throw new Error('no maps');
+        }
+        languages.push(view.language);
+      },
+      () => {},
+    );
+    await state.render();
+    failing = true;
+    await state.setLanguage('en');
+    failing = false;
+    await state.select(quake('b'));
+    expect(languages).toEqual(['ja', 'en']);
+    expect(state.currentView().language).toBe('en');
+  });
+
   it('reports a failed first draw', async () => {
     const errors: unknown[] = [];
     const state = new PageState(
