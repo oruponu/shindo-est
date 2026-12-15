@@ -95,7 +95,12 @@ import {
 import {SiteSet, quakeSites, scenarioSites} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
 import {Station, parseStationList} from './stations';
-import {chosenPartText, renderBreakdown, renderSummary} from './summary';
+import {
+  chosenPartText,
+  comparedNote,
+  renderBreakdown,
+  renderSummary,
+} from './summary';
 import {Bounds, allView, nearView, opensOnAll} from './view';
 import init, {Model} from './wasm/shindo_est';
 
@@ -1456,10 +1461,13 @@ class Page {
       messages,
       view.language,
     );
-    this.showDetailParts(
-      panels.scoring === 'comparison' && results.comparison !== null,
-      messages,
-    );
+    const comparison =
+      panels.scoring === 'comparison' ? results.comparison : null;
+    const comparedLine = element('compared-note', HTMLElement);
+    comparedLine.hidden = comparison === null;
+    comparedLine.textContent =
+      comparison === null ? '' : comparedNote(comparison, messages);
+    this.showDetailParts(comparison !== null, messages);
     this.showEquation(results);
     this.showQuake(view);
     this.updateExtent(view, panels.maps.includes('equation'));

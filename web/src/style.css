@@ -1507,6 +1507,7 @@ header {
 
 .explain,
 #timing,
+#compared-note,
 #equation-note,
 #training-note,
 #arv-note,
@@ -1520,10 +1521,15 @@ header {
   margin: 10px 0 0;
 }
 
+#compared-note,
+#equation-note,
+#training-note {
+  margin-top: 10px;
+}
+
 #equation-note,
 #training-note {
   color: #884800;
-  margin-top: 10px;
 }
 
 .footnotes {
@@ -1953,6 +1959,7 @@ footer {
     display: block;
   }
 
+  #compared-note,
   #equation-note,
   #training-note {
     margin: 2px 0 6px;

@@ -411,3 +411,17 @@ export function chosenPartText(
     condition,
   );
 }
+
+/**
+ * Returns the note under the comparison that says which stations its shares
+ * cover: those with both predictions, or with the model's alone where the
+ * equation gives none.
+ */
+export function comparedNote(
+  comparison: Comparison,
+  messages: Messages,
+): string {
+  return comparison.equation === null
+    ? messages.summaryComparedNoteModel
+    : messages.summaryComparedNote;
+}

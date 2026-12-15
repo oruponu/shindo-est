@@ -98,6 +98,10 @@ export interface Messages {
   summaryCountLabel: string;
   /** The heading of the compared stations, given their count. */
   summaryCompared: (count: string) => string;
+  /** Which stations the shares of the comparison cover, under its table. */
+  summaryComparedNote: string;
+  /** The same, for a quake where the equation gives no prediction. */
+  summaryComparedNoteModel: string;
   summarySameClass: string;
   summaryWithinOne: string;
   /** The heading of the highest class, given the highest observed one. */

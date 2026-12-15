@@ -60,6 +60,10 @@ export const ja: Messages = {
   summaryCountLabel: '条件を指定した予測',
   // \u3000 is an ideographic space between the heading and its count.
   summaryCompared: count => `比較した観測点\u3000${count}地点`,
+  summaryComparedNote:
+    '割合は震度1以上の観測と各手法の予測がそろう地点で集計しています。',
+  summaryComparedNoteModel:
+    '割合は震度1以上の観測と学習モデルの予測がそろう地点で集計しています。',
   summarySameClass: '同じ階級',
   summaryWithinOne: '差が1階級以内',
   summaryMaxObserved: label => `最大震度（観測${label}）`,

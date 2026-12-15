@@ -16,7 +16,12 @@ import {en} from './locales/en';
 import {ja} from './locales/ja';
 import {Messages} from './messages';
 import {Panels, panelsFor} from './panels';
-import {chosenPartText, renderBreakdown, renderSummary} from './summary';
+import {
+  chosenPartText,
+  comparedNote,
+  renderBreakdown,
+  renderSummary,
+} from './summary';
 
 type Counts = Record<'model' | 'equation', ScenarioCount | null>;
 
@@ -538,5 +543,30 @@ describe('chosenPartText', () => {
     expect(
       chosenPartText({method: 'equation', part: 'capture5Upper'}, ja),
     ).toBe(expected);
+  });
+});
+
+describe('comparedNote', () => {
+  const comparison = (equation: MethodScore | null): Comparison => ({
+    compared: 10,
+    observedMax: 4,
+    model: EMPTY_SCORE,
+    equation,
+    notListed: 0,
+    observedWithoutPrediction: 0,
+    unmatched: 0,
+    unknownClasses: 0,
+  });
+
+  it('covers the stations with both predictions when both ran', () => {
+    expect(comparedNote(comparison(EMPTY_SCORE), ja)).toBe(
+      ja.summaryComparedNote,
+    );
+  });
+
+  it('covers the stations with the model alone without the equation', () => {
+    expect(comparedNote(comparison(null), ja)).toBe(
+      ja.summaryComparedNoteModel,
+    );
   });
 });

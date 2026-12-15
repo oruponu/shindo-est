@@ -64,6 +64,10 @@ export const en: Messages = {
   summaryComparisonLabel: 'Predicted and observed intensity classes',
   summaryCountLabel: 'Prediction for an entered hypocenter',
   summaryCompared: count => `Stations compared: ${count}`,
+  summaryComparedNote:
+    'The shares cover the stations with a record of 1 or more and a prediction from each method.',
+  summaryComparedNoteModel:
+    'The shares cover the stations with a record of 1 or more and a prediction from the model.',
   summarySameClass: 'Same class',
   summaryWithinOne: 'Within one class',
   summaryMaxObserved: label => `Max. intensity (observed ${label})`,
