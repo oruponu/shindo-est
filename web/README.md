@@ -178,11 +178,19 @@ A table below the maps gives, for each method, the share of stations whose
 predicted class matches the observed one or is within one class of it. When
 both methods are available, the comparison includes only stations with an
 observation and predictions from both methods. The same set of stations is
-used even when the attenuation relation's map is hidden.
-`Breakdown and stations` shows the counts behind these percentages and a list
-of the stations with an intensity of 1 or higher, which can be searched by
-name. Choosing a station marks it on every map, and choosing a count shows
-only the corresponding stations.
+used even when the attenuation relation's map is hidden. A note under the
+table says which stations the percentages cover.
+`Breakdown and stations` breaks the comparison down for each method. The first
+table counts the stations by how many classes the prediction is below or above
+the observed class. The second gives, for the thresholds 1, 4, 5-, 5+, and 6-,
+the percentage of stations predicted to reach or exceed the threshold among
+those that recorded an intensity at or above it, along with the counts behind
+each percentage. The third shows how many stations each method predicts will
+reach an intensity of 1 or higher, how many of those stations have no record,
+and how many are predicted to reach 5+ or higher. A list of the stations
+observed or predicted at 1 or higher can be searched by name. Choosing a
+station marks it on every map, and choosing a count or percentage shows only
+the corresponding stations.
 
 Quakes from 2004 to 2024 fall within the published model's training period
 and are listed separately from later quakes. A note explains that these
