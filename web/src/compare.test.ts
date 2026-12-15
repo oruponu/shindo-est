@@ -176,12 +176,10 @@ describe('compareMethods', () => {
     expect(comparison.compared).toBe(2);
     expect(comparison.model).toMatchObject({
       sameClass: 0.5,
-      withinOne: 1,
       maxClass: 4,
     });
     expect(comparison.equation).toMatchObject({
       sameClass: 0.5,
-      withinOne: 1,
       maxClass: 3,
     });
   });
@@ -211,6 +209,43 @@ describe('compareMethods', () => {
       over2: 0,
     });
     expect(comparison.equation?.unrecordedFelt).toBe(2);
+  });
+
+  it('rates the false alarms of each method among its felt predictions', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 4, '7654302': 3, '7654303': 2}, numbers),
+      sites([...numbers, '7654304', '7654305']),
+      classes([4, 0, 2, 3, 0]),
+      classes([3, 3, -1, 1, 1]),
+    );
+    // Model: felt at 7654301, 7654303 and 7654304; only 7654304 has no
+    // record. Equation: felt at 7654301, 7654302, 7654304 and 7654305; the
+    // last two have no record.
+    expect(comparison.model.falseAlarm).toBeCloseTo(1 / 3);
+    expect(comparison.equation?.falseAlarm).toBe(0.5);
+  });
+
+  it('rates false alarms without a compared station', () => {
+    // The recorded station is not among the predicted sites.
+    const comparison = compareMethods(
+      quake({'7654301': 2}, numbers),
+      sites(['7654302', '7654303']),
+      classes([1, 0]),
+      null,
+    );
+    expect(comparison.compared).toBe(0);
+    expect(comparison.model.sameClass).toBeNull();
+    expect(comparison.model.falseAlarm).toBe(1);
+  });
+
+  it('has no false alarm rate without a felt prediction', () => {
+    const comparison = compareMethods(
+      quake({'7654301': 1}, numbers),
+      sites(numbers),
+      classes([0, 0, 0]),
+      null,
+    );
+    expect(comparison.model.falseAlarm).toBeNull();
   });
 
   it('counts a predicted 0 against an observed 1 as one class lower', () => {
@@ -279,7 +314,7 @@ describe('compareMethods', () => {
     expect(comparison.equation).toBeNull();
   });
 
-  it('counts observed 1 and predicted 0 as within one, not the same', () => {
+  it('counts observed 1 and predicted 0 as one class below, not the same', () => {
     const comparison = compareMethods(
       quake({'7654301': 1}, ['7654301']),
       sites(['7654301']),
@@ -287,7 +322,7 @@ describe('compareMethods', () => {
       classes([1]),
     );
     expect(comparison.model.sameClass).toBe(0);
-    expect(comparison.model.withinOne).toBe(1);
+    expect(comparison.model.differences.under1).toBe(1);
     expect(comparison.equation?.sameClass).toBe(1);
   });
 
@@ -328,7 +363,6 @@ describe('compareMethods', () => {
     const none: Capture = {hits: 0, total: 0};
     const empty: MethodScore = {
       sameClass: null,
-      withinOne: null,
       maxClass: null,
       differences: {under2: 0, under1: 0, same: 0, over1: 0, over2: 0},
       captures: {
@@ -339,6 +373,7 @@ describe('compareMethods', () => {
         capture6Lower: none,
       },
       unrecordedFelt: 0,
+      falseAlarm: null,
     };
     expect(comparison.model).toEqual(empty);
     expect(comparison.equation).toEqual(empty);

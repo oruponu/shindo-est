@@ -52,6 +52,17 @@ function classLabel(intensityClass: number | null, messages: Messages): string {
     : messages.classLabels[intensityClass];
 }
 
+/**
+ * Returns the fraction of the compared stations that the method predicted at
+ * 1 or more, or null without a compared station.
+ */
+function feltCapture(score: MethodScore | null): number | null {
+  const capture = score?.captures.capture1;
+  return capture === undefined || capture.total === 0
+    ? null
+    : capture.hits / capture.total;
+}
+
 /** Returns the table that compares each shown method with the record. */
 function comparisonTable(
   panels: Panels,
@@ -68,7 +79,8 @@ function comparisonTable(
     headings: [
       messages.summaryCompared(formatCount(comparison.compared, language)),
       messages.summarySameClass,
-      messages.summaryWithinOne,
+      messages.summaryCapture,
+      messages.summaryFalseAlarm,
       comparison.observedMax === null
         ? messages.summaryMax
         : messages.summaryMaxObserved(
@@ -81,7 +93,8 @@ function comparisonTable(
         method,
         cells: [
           formatPercent(score?.sameClass ?? null, language),
-          formatPercent(score?.withinOne ?? null, language),
+          formatPercent(feltCapture(score), language),
+          formatPercent(score?.falseAlarm ?? null, language),
           classLabel(score?.maxClass ?? null, messages),
         ],
       };
@@ -413,9 +426,9 @@ export function chosenPartText(
 }
 
 /**
- * Returns the note under the comparison that says which stations its shares
- * cover: those with both predictions, or with the model's alone where the
- * equation gives none.
+ * Returns the note under the comparison that says which stations the same
+ * class and the felt capture cover, those with both predictions or with the
+ * model's alone where the equation gives none, and what the false alarms are.
  */
 export function comparedNote(
   comparison: Comparison,

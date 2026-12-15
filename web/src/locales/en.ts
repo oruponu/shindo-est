@@ -65,11 +65,12 @@ export const en: Messages = {
   summaryCountLabel: 'Prediction for an entered hypocenter',
   summaryCompared: count => `Stations compared: ${count}`,
   summaryComparedNote:
-    'The shares cover the stations with a record of 1 or more and a prediction from each method.',
+    'The first two shares cover the stations with a record of 1 or more and a prediction from each method. False alarms are the share of the stations predicted at 1 or more that have no record.',
   summaryComparedNoteModel:
-    'The shares cover the stations with a record of 1 or more and a prediction from the model.',
+    'The first two shares cover the stations with a record of 1 or more and a prediction from the model. False alarms are the share of the stations predicted at 1 or more that have no record.',
   summarySameClass: 'Same class',
-  summaryWithinOne: 'Within one class',
+  summaryCapture: 'Felt caught',
+  summaryFalseAlarm: 'False alarms',
   summaryMaxObserved: label => `Max. intensity (observed ${label})`,
   summaryMax: 'Max. intensity',
   summaryPredicted: count => `Stations predicted: ${count}`,
@@ -221,7 +222,7 @@ export const en: Messages = {
     'Mw is the JMA magnitude minus 0.171. The fault distance is the larger of 3 km and the hypocentral distance minus half the fault length estimated from Mw.',
   methodsComparisonTitle: 'Agreement of intensity classes',
   methodsComparison:
-    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. “Within one class” includes the same class. A prediction below intensity 1 and an observed intensity 1 differ by one class. Stations without an observation are not counted. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
+    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. False alarms are the exception: they are the share of all the stations each method predicts at 1 or more that have no observation. A prediction below intensity 1 and an observed intensity 1 differ by one class. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
   settingsTitle: 'Data and settings',
   settingsOffsetTitle: 'Prediction offset',
   settingsOffsetHelp:

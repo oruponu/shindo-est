@@ -150,8 +150,6 @@ export interface Capture {
 export interface MethodScore {
   /** The fraction, 0 to 1, of compared stations in the observed class. */
   sameClass: number | null;
-  /** The fraction of compared stations within one class of the observed. */
-  withinOne: number | null;
   /** The highest class predicted at a compared station. */
   maxClass: number | null;
   /**
@@ -164,11 +162,17 @@ export interface MethodScore {
   captures: Record<CapturePart, Capture>;
   /** Stations without a record that the method predicted at 1 or more. */
   unrecordedFelt: number;
+  /**
+   * The fraction, 0 to 1, of the stations the method predicted at 1 or more
+   * that have no record, or null without such a station. It does not depend
+   * on the compared stations.
+   */
+  falseAlarm: number | null;
 }
 
 /**
  * How the model, and the equation when it ran, compare with the observed
- * classes on the same stations. The fractions and maxClass of each score are
+ * classes on the same stations. The sameClass and maxClass of each score are
  * null without a compared station.
  */
 export interface Comparison {
@@ -232,10 +236,13 @@ function differencePart(difference: number): ClassDifferencePart {
   return difference === -1 ? 'under1' : difference === 1 ? 'over1' : 'same';
 }
 
-/** Scores predicted classes against observed ones, pair by pair. */
+/**
+ * Scores predicted classes against observed ones, pair by pair, and rates the
+ * false alarms among the felt predictions.
+ */
 function score(
   pairs: ReadonlyArray<[number, number]>,
-  unrecordedFelt: number,
+  felt: FeltPredictions,
 ): MethodScore {
   const differences: Record<ClassDifferencePart, number> = {
     under2: 0,
@@ -264,27 +271,37 @@ function score(
     maxClass = Math.max(maxClass, predicted);
   }
   const empty = pairs.length === 0;
-  const within = differences.under1 + differences.same + differences.over1;
   return {
     sameClass: empty ? null : differences.same / pairs.length,
-    withinOne: empty ? null : within / pairs.length,
     maxClass: empty ? null : maxClass,
     differences,
     captures,
-    unrecordedFelt,
+    unrecordedFelt: felt.unrecorded,
+    falseAlarm: felt.predicted === 0 ? null : felt.unrecorded / felt.predicted,
   };
 }
 
-/** Counts the stations without a record that have a class of 1 or more. */
-function unrecordedFelt(
+/** The stations one method predicted at 1 or more. */
+interface FeltPredictions {
+  /** Stations with a class of 1 or more. */
+  predicted: number;
+  /** Of those, the stations without a record. */
+  unrecorded: number;
+}
+
+/** Counts the stations with a class of 1 or more, and those without a record. */
+function feltPredictions(
   classes: ReadonlyMap<string, number>,
   observations: ReadonlyMap<string, number>,
-): number {
-  let count = 0;
+): FeltPredictions {
+  const felt: FeltPredictions = {predicted: 0, unrecorded: 0};
   for (const [number, intensityClass] of classes) {
-    count += intensityClass >= FELT_CLASS && !observations.has(number) ? 1 : 0;
+    if (intensityClass >= FELT_CLASS) {
+      felt.predicted += 1;
+      felt.unrecorded += observations.has(number) ? 0 : 1;
+    }
   }
-  return count;
+  return felt;
 }
 
 /**
@@ -331,13 +348,13 @@ export function compareMethods(
   return {
     compared: modelPairs.length,
     observedMax,
-    model: score(modelPairs, unrecordedFelt(modelClasses, quake.observations)),
+    model: score(modelPairs, feltPredictions(modelClasses, quake.observations)),
     equation:
       equationClasses === null
         ? null
         : score(
             equationPairs,
-            unrecordedFelt(equationClasses, quake.observations),
+            feltPredictions(equationClasses, quake.observations),
           ),
     notListed,
     observedWithoutPrediction,
@@ -367,7 +384,7 @@ export interface BreakdownChoice {
 /**
  * Returns the numbers of the stations that a count of the breakdown counts
  * for one method: the compared ones as compareMethods takes them, and the
- * predicted ones as scenarioCount and unrecordedFelt do. A capture takes the
+ * predicted ones as scenarioCount and feltPredictions do. A capture takes the
  * compared stations that recorded its intensity or more, its total, which
  * are the same for either method.
  * @param equation The equation's classes whenever they were computed, as for

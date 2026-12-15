@@ -96,7 +96,6 @@ const NO_CAPTURE: Capture = {hits: 0, total: 0};
 /** A score without a compared station. */
 const EMPTY_SCORE: MethodScore = {
   sameClass: null,
-  withinOne: null,
   maxClass: null,
   differences: {under2: 0, under1: 0, same: 0, over1: 0, over2: 0},
   captures: {
@@ -107,6 +106,7 @@ const EMPTY_SCORE: MethodScore = {
     capture6Lower: NO_CAPTURE,
   },
   unrecordedFelt: 0,
+  falseAlarm: null,
 };
 
 describe('renderSummary', () => {
@@ -117,8 +117,9 @@ describe('renderSummary', () => {
       model: {
         ...EMPTY_SCORE,
         sameClass: 0.5,
-        withinOne: 0.75,
         maxClass: 6,
+        captures: {...EMPTY_SCORE.captures, capture1: {hits: 3, total: 4}},
+        falseAlarm: 0.2,
       },
       equation: null,
       notListed: 0,
@@ -132,18 +133,19 @@ describe('renderSummary', () => {
       [
         ja.summaryCompared('4'),
         ja.summarySameClass,
-        ja.summaryWithinOne,
+        ja.summaryCapture,
+        ja.summaryFalseAlarm,
         ja.summaryMaxObserved(ja.classLabels[7]),
       ],
-      [ja.methodModel, '50.0%', '75.0%', ja.classLabels[6]],
+      [ja.methodModel, '50.0%', '75.0%', '20.0%', ja.classLabels[6]],
     ]);
   });
 
-  it('shows a dash for a score without a compared station', () => {
+  it('shows a false alarm rate without a compared station', () => {
     const comparison: Comparison = {
       compared: 0,
       observedMax: null,
-      model: EMPTY_SCORE,
+      model: {...EMPTY_SCORE, falseAlarm: 1},
       equation: null,
       notListed: 0,
       observedWithoutPrediction: 3,
@@ -156,10 +158,11 @@ describe('renderSummary', () => {
       [
         ja.summaryCompared('0'),
         ja.summarySameClass,
-        ja.summaryWithinOne,
+        ja.summaryCapture,
+        ja.summaryFalseAlarm,
         ja.summaryMax,
       ],
-      [ja.methodModel, EM_DASH, EM_DASH, EM_DASH],
+      [ja.methodModel, EM_DASH, EM_DASH, '100.0%', EM_DASH],
     ]);
   });
 
@@ -246,7 +249,6 @@ describe('renderBreakdown', () => {
       captures.map(([hits, total]) => ({hits, total}));
     return {
       sameClass: 0.5,
-      withinOne: 0.75,
       maxClass: 6,
       differences: {under2, under1, same, over1, over2},
       captures: {
@@ -257,6 +259,7 @@ describe('renderBreakdown', () => {
         capture6Lower,
       },
       unrecordedFelt,
+      falseAlarm: null,
     };
   }
 

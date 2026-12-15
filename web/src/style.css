@@ -1927,12 +1927,13 @@ footer {
     word-break: keep-all;
   }
 
+  /* Three percentage columns fit 100.0% and a two-line heading each. */
   .comparison th:first-child {
-    width: 32%;
+    width: 29%;
   }
 
   .comparison th:last-child {
-    width: 25%;
+    width: 24%;
   }
 
   .comparison tbody td {

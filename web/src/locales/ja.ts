@@ -61,11 +61,13 @@ export const ja: Messages = {
   // \u3000 is an ideographic space between the heading and its count.
   summaryCompared: count => `比較した観測点\u3000${count}地点`,
   summaryComparedNote:
-    '割合は震度1以上の観測と各手法の予測がそろう地点で集計しています。',
+    '同じ階級と有感の捕捉率は、震度1以上の観測と各手法の予測がそろう地点で集計しています。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
   summaryComparedNoteModel:
-    '割合は震度1以上の観測と学習モデルの予測がそろう地点で集計しています。',
-  summarySameClass: '同じ階級',
-  summaryWithinOne: '差が1階級以内',
+    '同じ階級と有感の捕捉率は、震度1以上の観測と学習モデルの予測がそろう地点で集計しています。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
+  // \u200b lets a narrow heading break between its words.
+  summarySameClass: '同じ\u200b階級',
+  summaryCapture: '有感の\u200b捕捉率',
+  summaryFalseAlarm: '空振り',
   summaryMaxObserved: label => `最大震度（観測${label}）`,
   summaryMax: '最大震度',
   summaryPredicted: count => `予測した地点\u3000${count}地点`,
@@ -210,7 +212,7 @@ export const ja: Messages = {
     '気象庁マグニチュードから0.171を引いてMwを算出します。断層までの距離には、震源距離からMwで推定した断層長の半分を引いた値と3 kmのうち大きい方を使用します。',
   methodsComparisonTitle: '震度階級の一致',
   methodsComparison:
-    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。「差が1階級以内」には同じ階級も含みます。予測が無感で観測が震度1なら、差は1階級です。観測記録のない地点は集計に含めません。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
+    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。ただし空振りは、各手法が震度1以上と予測したすべての地点のうち観測記録がない割合です。予測が無感で観測が震度1なら、差は1階級です。震源を指定して予測した場合は、一致率を計算しません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
   settingsOffsetTitle: '予測のオフセット',
   settingsOffsetHelp:
