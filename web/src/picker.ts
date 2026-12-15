@@ -55,12 +55,17 @@ function normalize(text: string): string {
 }
 
 /**
- * Returns whether every word of a query is part of the quake's epicenter name
- * or origin date, ignoring case. An empty query matches every quake.
+ * Returns whether every word of a query is part of the quake's epicenter name,
+ * in either language, or origin date, ignoring case. An empty query matches
+ * every quake.
  */
 export function matchesQuery(quake: Quake, query: string): boolean {
   const text = normalize(
-    `${quake.epicenterName} ${quake.originTime.slice(0, 10)}`,
+    [
+      quake.epicenterName,
+      quake.epicenterNameEn ?? '',
+      quake.originTime.slice(0, 10),
+    ].join(' '),
   );
   return normalize(query)
     .split(/\s+/)

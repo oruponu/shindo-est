@@ -27,6 +27,7 @@ function quake(
     id,
     originTime: '2026-01-01T12:00:00.0+09:00',
     epicenterName: id,
+    epicenterNameEn: null,
     hypocenter: {latitude: 35, longitude: 140, depth, magnitude: 6},
     source: 'Test',
     operating: Object.keys(observed),
