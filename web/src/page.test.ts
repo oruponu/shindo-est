@@ -240,7 +240,7 @@ describe('pageResults', () => {
     const state = recordingState(quake('a'), drawn);
     await state.select(quake('deep', /* depth= */ 363, {'7654301': 1}));
     const results = pageResults(drawn[0], prediction([1, 0, 0], null));
-    expect(results.panels.maps).toEqual(['model', 'observed']);
+    expect(results.panels.maps).toEqual(['observed', 'model']);
     expect(results.panels.equationToggle).toBe('disabled');
     expect(equationNote(results.panels, ja)).toBe(ja.equationSkippedDeep);
     expect(results.comparison).not.toBeNull();
@@ -257,7 +257,7 @@ describe('pageResults', () => {
       drawn[0],
       prediction([1, 1, 1], {classes: [1, 1, 1], withinRange: [1, 1, 1]}),
     );
-    expect(results.panels.maps).toEqual(['model', 'equation', 'observed']);
+    expect(results.panels.maps).toEqual(['observed', 'model', 'equation']);
     expect(results.panels.equationToggle).toBe('on');
     expect(equationNote(results.panels, ja)).toBeNull();
   });
@@ -272,7 +272,7 @@ describe('pageResults', () => {
     const [shown, hidden] = drawn.map(view =>
       pageResults(view, prediction([2, 0, 1], equation)),
     );
-    expect(hidden.panels.maps).toEqual(['model', 'observed']);
+    expect(hidden.panels.maps).toEqual(['observed', 'model']);
     expect(hidden.panels.rows).toEqual(['model']);
     expect(hidden.panels.equationToggle).toBe('off');
     expect(shown.panels.rows).toEqual(['model', 'equation']);

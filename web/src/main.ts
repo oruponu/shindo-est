@@ -76,7 +76,7 @@ import {
   initialQuake,
   pageResults,
 } from './page';
-import {Method, Panels, equationComputed, panelsFor} from './panels';
+import {Method, Panels, equationComputed, panelsFor, tabbedMap} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
@@ -1101,7 +1101,7 @@ class Page {
    */
   private showMaps(panels: Panels, shownMap: Method): void {
     const phone = this.phone.matches;
-    const tabbed = panels.maps.includes(shownMap) ? shownMap : panels.maps[0];
+    const tabbed = tabbedMap(panels, shownMap);
     for (const button of mapTabs()) {
       // Each tab's data-method in index.html names a method.
       const method = button.dataset.method as Method;
