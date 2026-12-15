@@ -2182,6 +2182,18 @@ footer {
   font-size: 13.5px;
 }
 
+.station-search {
+  align-self: center;
+  width: min(100%, 260px);
+  min-width: 0;
+  min-height: 36px;
+  margin: 0 0 8px auto;
+  padding: 5px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
 #breakdown-part {
   margin-bottom: 22px;
 }
@@ -2446,7 +2458,16 @@ footer {
   }
 
   .part-title {
+    align-items: center;
+    gap: 12px;
     margin-bottom: 4px;
+  }
+
+  .station-search {
+    flex: 1;
+    width: auto;
+    margin-bottom: 0;
+    font-size: 16px;
   }
 
   #breakdown-part {

@@ -273,7 +273,14 @@
             <section id="stations-part" aria-labelledby="stations-title">
               <div class="part-title">
                 <h2 id="stations-title" data-i18n="detailsStations"></h2>
-                <span data-ref="stations-count"></span>
+                <span data-ref="stations-count" role="status"></span>
+                <input
+                  data-ref="station-search"
+                  class="station-search"
+                  type="search"
+                  autocomplete="off"
+                  data-i18n-attr="placeholder:stationsSearch aria-label:stationsSearch"
+                />
               </div>
               <div data-ref="station-list"></div>
             </section>

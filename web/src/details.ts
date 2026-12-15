@@ -113,3 +113,20 @@ export function classText(intensityClass: number, messages: Messages): string {
     ? MISSING_CLASS_TEXT
     : messages.classLabels[intensityClass];
 }
+
+/** Returns text with its width and case folded, for searching. */
+function foldForSearch(text: string): string {
+  return text.normalize('NFKC').toLowerCase();
+}
+
+/**
+ * Returns whether every word of a query is part of a station's name, ignoring
+ * case and the width of characters. An empty query matches every name.
+ */
+export function matchesStationName(name: string, query: string): boolean {
+  const folded = foldForSearch(name);
+  return foldForSearch(query)
+    .split(/\s+/)
+    .filter(word => word !== '')
+    .every(word => folded.includes(word));
+}

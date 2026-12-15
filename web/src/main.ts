@@ -13,7 +13,13 @@ import {Map as MapLibreMap} from 'maplibre-gl';
 
 import {MethodClasses} from './compare';
 import {debounce} from './debounce';
-import {StationRow, classText, stationRow, stationRows} from './details';
+import {
+  StationRow,
+  classText,
+  matchesStationName,
+  stationRow,
+  stationRows,
+} from './details';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
 import {errorMessage} from './files';
@@ -531,7 +537,8 @@ class Page {
 
   /**
    * Wires the choice of a station: its points on the maps, the button that
-   * closes its card, and the controls that open the details.
+   * closes its card, the controls that open the details, and the search of
+   * the table.
    */
   private watchStations(): void {
     for (const map of Object.values(this.maps)) {
@@ -562,6 +569,12 @@ class Page {
         this.showDetails(!shown, part);
       });
     }
+    element('station-search', HTMLInputElement).addEventListener(
+      'input',
+      () => {
+        this.filterStations();
+      },
+    );
   }
 
   /**
@@ -868,6 +881,12 @@ class Page {
     }
     this.showMaps(panels, view.shownMap);
     const classes = stationClasses(view, prediction, panels, messages);
+    if (this.isNewSource(view)) {
+      // A new quake, mode, or hypocenter starts with every station in the
+      // table.
+      element('station-search', HTMLInputElement).value = '';
+      this.filterStations();
+    }
     this.showChosenStation(view, classes);
     if (!element('details', HTMLElement).hidden) {
       this.showStationTable(view, classes);
@@ -899,19 +918,24 @@ class Page {
     element('results', HTMLElement).hidden = false;
   }
 
+  /** Returns whether the view has another quake, mode, or hypocenter. */
+  private isNewSource(view: Readonly<PageView>): boolean {
+    const drawn = this.drawnSource;
+    return (
+      drawn === null ||
+      drawn.quake !== view.quake ||
+      drawn.mode !== view.mode ||
+      drawn.hypocenter !== view.hypocenter
+    );
+  }
+
   /**
    * Chooses the extent for a new quake, mode, or hypocenter and fits the maps
    * to it, or fits them again when the points they take in change.
    */
   private updateExtent(view: Readonly<PageView>, equationShown: boolean): void {
     const {quake, hypocenter} = view;
-    const drawn = this.drawnSource;
-    if (
-      drawn === null ||
-      drawn.quake !== quake ||
-      drawn.mode !== view.mode ||
-      drawn.hypocenter !== hypocenter
-    ) {
+    if (this.isNewSource(view)) {
       // A scenario opens on all points, as it may reach far from the near
       // view of the quake it started from.
       this.extent =
@@ -1082,8 +1106,9 @@ class Page {
         focused instanceof HTMLElement && list.contains(focused)
           ? (focused.dataset.number ?? null)
           : null;
-      list.replaceChildren(...this.stationTable(classes, view.language));
+      list.replaceChildren(...this.stationTable(classes));
       this.tabled = classes;
+      this.filterStations();
       if (focusedNumber !== null) {
         list
           .querySelector<HTMLElement>(`[data-number="${focusedNumber}"]`)
@@ -1100,13 +1125,10 @@ class Page {
   }
 
   /**
-   * Returns the help line, the table of stations and its legend, or a line
-   * saying none, and puts the number of stations beside the heading.
+   * Returns the help line, the table of stations, a line for when no name
+   * matches the search, and the legend; or a line saying no station is listed.
    */
-  private stationTable(
-    classes: StationClasses,
-    language: Language,
-  ): HTMLElement[] {
+  private stationTable(classes: StationClasses): HTMLElement[] {
     const {messages} = classes;
     const rows = stationRows(
       classes.sites,
@@ -1114,10 +1136,6 @@ class Page {
       classes.equation,
       classes.observations,
     );
-    element('stations-count', HTMLElement).textContent =
-      rows.length === 0
-        ? ''
-        : messages.summaryStations(formatCount(rows.length, language));
     if (rows.length === 0) {
       return [create('p', messages.stationsNone, 'stations-note')];
     }
@@ -1133,9 +1151,16 @@ class Page {
     body.append(...rows.map(row => this.stationTableRow(row, classes)));
     const scroll = create('div', '', 'stations');
     scroll.append(table);
+    const noMatch = create(
+      'p',
+      messages.stationsNoMatch,
+      'stations-note stations-no-match',
+    );
+    noMatch.hidden = true;
     return [
       create('p', messages.stationsHelp, 'stations-note'),
       scroll,
+      noMatch,
       create(
         'p',
         classes.observations === null
@@ -1144,6 +1169,32 @@ class Page {
         'stations-note stations-legend',
       ),
     ];
+  }
+
+  /**
+   * Shows only the rows of the table whose station names match the search,
+   * puts the number shown beside the heading, and shows the no-match line
+   * when none is shown. Hides the search when there is no table.
+   */
+  private filterStations(): void {
+    const list = element('station-list', HTMLElement);
+    const search = element('station-search', HTMLInputElement);
+    const rows = [...list.querySelectorAll<HTMLTableRowElement>('tbody tr')];
+    let shown = 0;
+    for (const row of rows) {
+      const name = row.querySelector('button')?.textContent ?? '';
+      row.hidden = !matchesStationName(name, search.value);
+      shown += row.hidden ? 0 : 1;
+    }
+    search.hidden = rows.length === 0;
+    element('stations-count', HTMLElement).textContent =
+      rows.length === 0
+        ? ''
+        : this.messages.summaryStations(formatCount(shown, this.language));
+    const noMatch = list.querySelector<HTMLElement>('.stations-no-match');
+    if (noMatch !== null) {
+      noMatch.hidden = shown > 0;
+    }
   }
 
   /** Returns a table row whose name chooses the station or clears it. */

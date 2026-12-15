@@ -95,6 +95,8 @@ export const en: Messages = {
   stationsLegendScenario:
     'A dash means not computed. 0 is a prediction below 1.',
   stationsNone: 'No station is at intensity 1 or more.',
+  stationsSearch: 'Search by station name',
+  stationsNoMatch: 'No station matches. Try another station name.',
   methodsOpen: 'Methods',
 
   disclaimer:

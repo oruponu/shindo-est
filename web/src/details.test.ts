@@ -4,7 +4,12 @@
 import {describe, expect, it} from 'vitest';
 
 import {MethodClasses} from './compare';
-import {classText, stationRow, stationRows} from './details';
+import {
+  classText,
+  matchesStationName,
+  stationRow,
+  stationRows,
+} from './details';
 import {STATUS_OK, STATUS_OUT_OF_SCOPE} from './intensity';
 import {ja} from './locales/ja';
 import {SiteSet} from './sites';
@@ -132,5 +137,26 @@ describe('classText', () => {
 
   it('writes the label of a class', () => {
     expect(classText(6, ja)).toBe(ja.classLabels[6]);
+  });
+});
+
+describe('matchesStationName', () => {
+  it('matches a part of the name, ignoring case', () => {
+    expect(matchesStationName('Uki Toyono', 'TOYO')).toBe(true);
+    expect(matchesStationName('Uki Toyono', 'yatsu')).toBe(false);
+  });
+
+  it('needs every word of the query', () => {
+    expect(matchesStationName('Uki Toyono', 'toyo uki')).toBe(true);
+    expect(matchesStationName('Uki Toyono', 'uki yatsu')).toBe(false);
+  });
+
+  it('matches every name with an empty query', () => {
+    expect(matchesStationName('Uki Toyono', '  ')).toBe(true);
+  });
+
+  it('matches half-width kana to full-width kana', () => {
+    // Full-width and half-width katakana for "uki".
+    expect(matchesStationName('\u30a6\u30ad', '\uff73\uff77')).toBe(true);
   });
 });

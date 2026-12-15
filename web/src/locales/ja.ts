@@ -93,6 +93,8 @@ export const ja: Messages = {
   stationsLegendScenario:
     '「—」は計算の対象外を意味します。「無感」は震度1未満の予測です。',
   stationsNone: '震度1以上の観測点はありません。',
+  stationsSearch: '観測点名で検索',
+  stationsNoMatch: '該当する観測点はありません。観測点名を変更してください。',
   methodsOpen: '計算方法',
 
   disclaimer:

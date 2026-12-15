@@ -150,6 +150,10 @@ export interface Messages {
   stationsLegendScenario: string;
   /** The line shown when no station is at intensity 1 or more. */
   stationsNone: string;
+  /** The placeholder and label of the search by station name. */
+  stationsSearch: string;
+  /** The line shown when no station name matches the search. */
+  stationsNoMatch: string;
   methodsOpen: string;
 
   // The footer.
