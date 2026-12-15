@@ -30,7 +30,10 @@ export interface Messages {
    * languages shows the name of the other one.
    */
   languageName: string;
-  /** What that button does, for assistive technology. */
+  /**
+   * What that button does, as its tooltip. The button's name stays the
+   * language name it shows.
+   */
   languageSwitchLabel: string;
   settingsOpen: string;
 
