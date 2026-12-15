@@ -5,6 +5,8 @@
  * @fileoverview Reads the quake files that training.replay writes.
  */
 
+import type {Language} from './i18n';
+
 /** A hypocenter as the page passes it to the model. */
 export interface Hypocenter {
   /** The latitude in degrees. */
@@ -23,8 +25,10 @@ export interface Quake {
   id: string;
   /** The origin time in Japan Standard Time, as ISO 8601 text. */
   originTime: string;
-  /** The name of the epicenter region. */
+  /** The name of the epicenter region, in Japanese. */
   epicenterName: string;
+  /** The JMA English name of the epicenter region, or null without one. */
+  epicenterNameEn: string | null;
   /** The hypocenter as the file gives it. */
   hypocenter: Hypocenter;
   /** The source of the data, to show on the page. */
@@ -81,6 +85,10 @@ export function parseQuake(text: string): Quake {
     id: textField(file.id, 'id'),
     originTime: originTime(file.origin_time),
     epicenterName: textField(file.epicenter_name, 'epicenter_name'),
+    epicenterNameEn:
+      file.epicenter_name_en === undefined
+        ? null
+        : nonEmptyText(file.epicenter_name_en, 'epicenter_name_en'),
     hypocenter: {
       latitude: finite[0],
       longitude: finite[1],
@@ -93,6 +101,16 @@ export function parseQuake(text: string): Quake {
     unmatchedStations: count(file.unmatched_stations, 'unmatched_stations'),
     unknownClasses: count(file.unknown_classes, 'unknown_classes'),
   };
+}
+
+/**
+ * Returns the name of a quake's epicenter region in a language, or the
+ * Japanese name in English when the file has no English name.
+ */
+export function epicenterName(quake: Quake, language: Language): string {
+  return language === 'en'
+    ? (quake.epicenterNameEn ?? quake.epicenterName)
+    : quake.epicenterName;
 }
 
 /** Returns a value that must be a JSON object. */
@@ -109,6 +127,15 @@ function textField(value: unknown, field: string): string {
     throw new Error(`${field} is not text`);
   }
   return value;
+}
+
+/** Returns a field that must be text with at least one character. */
+function nonEmptyText(value: unknown, field: string): string {
+  const text = textField(value, field);
+  if (text === '') {
+    throw new Error(`${field} is empty`);
+  }
+  return text;
 }
 
 /** Returns an origin time, which must be ISO 8601 text of a real time. */

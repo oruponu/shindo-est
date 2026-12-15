@@ -5,15 +5,19 @@ import {describe, expect, it} from 'vitest';
 
 import {
   CLASS_LABELS,
+  I18n,
+  I18nHost,
   applyMessages,
-  currentLanguage,
+  chooseLanguage,
   formatCount,
   formatListDate,
   formatOriginTime,
   formatShortTime,
   formatPercent,
+  readStoredLanguage,
 } from './i18n';
 import {LABELS} from './intensity';
+import {en} from './locales/en';
 import {ja} from './locales/ja';
 import {Messages} from './messages';
 
@@ -62,6 +66,10 @@ describe('formatters', () => {
     expect(formatPercent(0.4803, 'ja')).toBe('48.0%');
   });
 
+  it('writes a percentage in English', () => {
+    expect(formatPercent(0.4803, 'en')).toBe('48.0%');
+  });
+
   it('writes a dash for a missing fraction', () => {
     expect(formatPercent(null, 'ja')).toBe('—');
   });
@@ -91,6 +99,14 @@ describe('formatters', () => {
   });
 });
 
+describe('English messages', () => {
+  it('writes one station in the singular', () => {
+    expect(en.summaryStations('1')).toBe('1 station');
+    expect(en.summaryStations('2')).toBe('2 stations');
+    expect(en.summaryStations('1,252')).toBe('1,252 stations');
+  });
+});
+
 describe('applyMessages', () => {
   it('replaces the text and the attributes named by keys', () => {
     const text = new FakeElement({i18n: 'pageTitle'});
@@ -114,8 +130,159 @@ describe('applyMessages', () => {
   });
 });
 
-describe('currentLanguage', () => {
-  it('is Japanese until English is added', () => {
-    expect(currentLanguage()).toBe('ja');
+describe('chooseLanguage', () => {
+  it('takes the language of the URL first', () => {
+    expect(chooseLanguage('?lang=en', 'ja')).toBe('en');
+    expect(chooseLanguage('?lang=ja', 'en')).toBe('ja');
+  });
+
+  it('takes the stored language next', () => {
+    expect(chooseLanguage('', 'en')).toBe('en');
+  });
+
+  it('starts in Japanese', () => {
+    expect(chooseLanguage('', null)).toBe('ja');
+  });
+
+  it('ignores unknown values', () => {
+    expect(chooseLanguage('?lang=fr', 'de')).toBe('ja');
+    expect(chooseLanguage('?lang=fr', 'en')).toBe('en');
+  });
+});
+
+describe('readStoredLanguage', () => {
+  it('falls back to null when the storage fails or is missing', () => {
+    const failing = {
+      getItem(): string | null {
+        throw new Error('storage is disabled');
+      },
+    };
+    expect(readStoredLanguage(failing)).toBeNull();
+    expect(readStoredLanguage(null)).toBeNull();
+  });
+
+  it('reads the stored language', () => {
+    expect(readStoredLanguage({getItem: () => 'en'})).toBe('en');
+  });
+});
+
+/** A page with only what I18n touches, which records the URLs it gets. */
+function fakeHost(search: string, storage: I18nHost['storage']) {
+  const urls: string[] = [];
+  const host = {
+    document: {documentElement: {lang: ''}, title: ''},
+    location: {href: `https://example.test/${search}`},
+    history: {
+      replaceState(data: unknown, unused: string, url: string) {
+        urls.push(url);
+      },
+    },
+    storage,
+  } satisfies I18nHost;
+  return {host, urls};
+}
+
+describe('I18n', () => {
+  it('starts on the chosen language without changing the URL', () => {
+    const {host, urls} = fakeHost('?lang=en', null);
+    const i18n = new I18n(host);
+    expect(i18n.language).toBe('en');
+    expect(i18n.messages).toBe(en);
+    expect(host.document.documentElement.lang).toBe('en');
+    expect(host.document.title).toBe(en.documentTitle);
+    expect(urls).toEqual([]);
+  });
+
+  it('switches the page, stores the choice, and tells the listeners', () => {
+    const stored = new Map<string, string>();
+    const {host, urls} = fakeHost('?q=1', {
+      getItem: key => stored.get(key) ?? null,
+      setItem: (key, value) => {
+        stored.set(key, value);
+      },
+    });
+    const i18n = new I18n(host);
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    i18n.set('en');
+    expect(i18n.messages).toBe(en);
+    expect(host.document.documentElement.lang).toBe('en');
+    expect(host.document.title).toBe(en.documentTitle);
+    expect(stored.get('shindo-est-lang')).toBe('en');
+    expect(urls).toEqual(['https://example.test/?q=1&lang=en']);
+    expect(calls).toBe(1);
+  });
+
+  it('still switches when storing the choice fails', () => {
+    const {host, urls} = fakeHost('', {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('the storage is full');
+      },
+    });
+    const i18n = new I18n(host);
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    i18n.set('en');
+    expect(host.document.documentElement.lang).toBe('en');
+    expect(host.document.title).toBe(en.documentTitle);
+    expect(urls).toEqual(['https://example.test/?lang=en']);
+    expect(calls).toBe(1);
+  });
+
+  it('still switches when the URL cannot change', () => {
+    const {host} = fakeHost('', null);
+    host.history.replaceState = () => {
+      throw new Error('too many changes');
+    };
+    const i18n = new I18n(host);
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    i18n.set('en');
+    expect(i18n.language).toBe('en');
+    expect(calls).toBe(1);
+  });
+
+  it('follows the URL after the browser moves in its history', () => {
+    const stored = new Map<string, string>();
+    const {host, urls} = fakeHost('?lang=ja', {
+      getItem: key => stored.get(key) ?? null,
+      setItem: (key, value) => {
+        stored.set(key, value);
+      },
+    });
+    const i18n = new I18n(host);
+    i18n.set('en');
+    stored.clear();
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    host.location.href = 'https://example.test/?lang=ja';
+    i18n.followUrl();
+    expect(i18n.language).toBe('ja');
+    expect(host.document.documentElement.lang).toBe('ja');
+    expect(calls).toBe(1);
+    expect(stored.size).toBe(0);
+    expect(urls).toEqual(['https://example.test/?lang=en']);
+  });
+
+  it('keeps the language for a URL that names none', () => {
+    const {host} = fakeHost('?lang=en', null);
+    const i18n = new I18n(host);
+    let calls = 0;
+    i18n.onChange(() => {
+      calls += 1;
+    });
+    host.location.href = 'https://example.test/#sources';
+    i18n.followUrl();
+    expect(i18n.language).toBe('en');
+    expect(calls).toBe(0);
   });
 });

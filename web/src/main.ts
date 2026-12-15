@@ -25,15 +25,16 @@ import {
 } from './hosted';
 import {
   CLASS_LABELS,
+  I18n,
+  Language,
+  MESSAGES,
   applyMessages,
-  currentLanguage,
   formatCount,
   formatListDate,
   formatOriginTime,
   formatShortTime,
 } from './i18n';
 import {COLORS, STATUS_OK} from './intensity';
-import {ja} from './locales/ja';
 import {modelUsesArv} from './manifest';
 import {
   MapGroup,
@@ -60,7 +61,7 @@ import {
 } from './page';
 import {Method, Panels, equationComputed, panelsFor} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
-import {Hypocenter, Quake, parseQuake} from './quake';
+import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
 import {Station, parseStationList} from './stations';
@@ -102,6 +103,20 @@ function create(tag: string, text = '', className = ''): HTMLElement {
   created.textContent = text;
   created.className = className;
   return created;
+}
+
+/** Returns the language the page switches to from another. */
+function otherLanguage(language: Language): Language {
+  return language === 'ja' ? 'en' : 'ja';
+}
+
+/** Returns the browser's storage, or null where it cannot be used. */
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 /** Returns the tab buttons of the maps. */
@@ -311,8 +326,6 @@ function peakText(quake: Quake, messages: Messages): string {
 
 /** The page once its data has loaded. */
 class Page {
-  private readonly messages = ja;
-  private readonly language = currentLanguage();
   private readonly phone = matchMedia(PHONE_QUERY);
   private readonly stationsByNumber: ReadonlyMap<string, Station>;
   /** The predictions of each past quake as recorded, by ID. */
@@ -323,6 +336,7 @@ class Page {
   /** The stations a scenario predicts at, chosen the first time. */
   private scenarioSiteSet: SiteSet | null = null;
   private readonly state: PageState;
+  private readonly source = sourceForm();
   private extent: Extent = 'near';
   /** The view whose quake, mode, and hypocenter were drawn last. */
   private drawnSource: Readonly<PageView> | null = null;
@@ -334,23 +348,58 @@ class Page {
     private readonly maps: Record<Method, MapLibreMap>,
     private readonly group: MapGroup,
     mapsReady: Promise<void>,
+    private readonly i18n: I18n,
   ) {
     this.stationsByNumber = new Map(
       data.stations.map(station => [station.number, station]),
     );
     this.state = new PageState(
       initialQuake(data.quakes),
-      this.language,
+      i18n.language,
       mapsReady,
       view => {
         this.draw(view);
       },
       error => {
-        showFailure(this.messages.drawFailed(errorMessage(error)));
+        showFailure(messages => messages.drawFailed(errorMessage(error)));
       },
     );
     this.watch();
+    this.showText();
+  }
+
+  /** The messages of the page's language. */
+  private get messages(): Messages {
+    return this.i18n.messages;
+  }
+
+  /** The language of the page. */
+  private get language(): Language {
+    return this.i18n.language;
+  }
+
+  /**
+   * Redraws everything in the new language once the page has switched, and
+   * keeps the quake, the station, the maps, and their view.
+   */
+  changeLanguage(): Promise<void> {
+    this.showText();
+    if (element('quake-chooser', HTMLDialogElement).open) {
+      this.showQuakeList();
+    }
+    if (this.source.dialog.open) {
+      checkSourceForm(this.source, this.messages);
+    }
+    return this.state.setLanguage(this.language);
+  }
+
+  /** Writes the text that the state does not decide in the language. */
+  private showText(): void {
     this.showSources();
+    element('source-help', HTMLElement).textContent =
+      this.messages.sourceHelpScenario(
+        formatListDate(this.data.stationListDate, this.language),
+      );
   }
 
   /** Draws the page for the first time once the maps have loaded. */
@@ -469,13 +518,9 @@ class Page {
    * predicts only when the form is sent.
    */
   private watchSourceForm(): void {
-    const source = sourceForm();
+    const source = this.source;
     const check = () => checkSourceForm(source, this.messages);
     const checkAfterTyping = debounce(check, TYPING_PAUSE_MS);
-    element('source-help', HTMLElement).textContent =
-      this.messages.sourceHelpScenario(
-        formatListDate(this.data.stationListDate, this.language),
-      );
     element('custom-source', HTMLButtonElement).addEventListener(
       'click',
       () => {
@@ -548,7 +593,7 @@ class Page {
     const row = create('button', '', 'event');
     row.setAttribute('aria-current', String(isCurrent));
     row.append(
-      create('span', quake.epicenterName, 'event-name'),
+      create('span', epicenterName(quake, this.language), 'event-name'),
       create('span', formatShortTime(quake.originTime), 'event-time'),
       create(
         'span',
@@ -571,7 +616,8 @@ class Page {
     element('quake-sources', HTMLElement).replaceChildren(
       ...[...groups.after, ...groups.during].map(quake => {
         const time = formatOriginTime(quake.originTime, this.language);
-        const item = create('li', `${time} ${quake.epicenterName}`);
+        const name = epicenterName(quake, this.language);
+        const item = create('li', `${time} ${name}`);
         item.append(create('small', quake.source));
         return item;
       }),
@@ -766,7 +812,7 @@ class Page {
       : messages.pageTitle;
     element('quake-name', HTMLElement).textContent = scenario
       ? messages.quakeChoose
-      : quake.epicenterName;
+      : epicenterName(quake, this.language);
     element('custom-source', HTMLButtonElement).setAttribute(
       'aria-pressed',
       String(scenario),
@@ -829,15 +875,48 @@ class Page {
   }
 }
 
+const i18n = new I18n({
+  document,
+  location,
+  history,
+  storage: browserStorage(),
+});
+
+/** The failure last shown, written from the messages of the page. */
+let failure: ((messages: Messages) => string) | null = null;
+
 /** Shows why the page has no data, in place of the loading line. */
-function showFailure(text: string): void {
-  const progress = element('progress', HTMLElement);
-  progress.replaceChildren(text);
-  progress.hidden = false;
+function showFailure(text: (messages: Messages) => string): void {
+  failure = text;
+  showFailureText();
+  element('progress', HTMLElement).hidden = false;
 }
 
-async function main(): Promise<void> {
-  applyMessages(document, ja);
+/** Writes the failure last shown, if any, in the page's language. */
+function showFailureText(): void {
+  if (failure !== null) {
+    element('progress', HTMLElement).replaceChildren(failure(i18n.messages));
+  }
+}
+
+/** Shows the name of the language that the toggle switches to. */
+function showLanguageToggle(language: Language): void {
+  const other = otherLanguage(language);
+  const name = element('lang-name', HTMLElement);
+  name.lang = other;
+  name.textContent = MESSAGES[other].languageName;
+}
+
+/** Writes the text of the page that does not depend on the data. */
+function showStaticText(i18n: I18n): void {
+  applyMessages(document, i18n.messages);
+  showLanguageToggle(i18n.language);
+  showLegend(element('legend', HTMLElement), CLASS_LABELS[i18n.language]);
+}
+
+/** Shows the page around the maps before its data loads. */
+function showFrame(): void {
+  showStaticText(i18n);
   document.documentElement.classList.remove('loading');
   for (const ref of UNWIRED) {
     element(ref, HTMLElement).hidden = true;
@@ -847,26 +926,60 @@ async function main(): Promise<void> {
   reserveSpace(sticky, space => {
     document.documentElement.style.setProperty('--sticky-space', `${space}px`);
   });
-  showLegend(element('legend', HTMLElement), CLASS_LABELS[currentLanguage()]);
   const equationCheck = element('show-equation', HTMLInputElement).closest(
     'label',
   );
   if (equationCheck !== null) {
     equationCheck.hidden = false;
   }
+}
+
+/** The maps of the methods, synced as one group. */
+interface Maps {
+  maps: Record<Method, MapLibreMap>;
+  group: MapGroup;
+  /** Redraws the attribution of each map in the page's language. */
+  attributions: Array<() => void>;
+  /** Settles once every map has loaded its style. */
+  ready: Promise<void>;
+}
+
+/** Creates the maps of the methods and syncs their views. */
+function createMaps(): Maps {
   const maps: Record<Method, MapLibreMap> = {
     model: createMap(element('map-model', HTMLElement)),
     equation: createMap(element('map-equation', HTMLElement)),
     observed: createMap(element('map-observed', HTMLElement)),
   };
-  const group = syncMaps(Object.values(maps));
-  for (const map of Object.values(maps)) {
-    addAttribution(map, () => ja.baseMapAttribution, '#sources');
-  }
-  const mapsReady = Promise.all(
-    Object.values(maps).map(map => whenLoaded(map)),
-  ).then(() => {});
+  const all = Object.values(maps);
+  return {
+    maps,
+    group: syncMaps(all),
+    attributions: all.map(map =>
+      addAttribution(map, () => i18n.messages.baseMapAttribution, '#sources'),
+    ),
+    ready: Promise.all(all.map(map => whenLoaded(map))).then(() => {}),
+  };
+}
+
+async function main(): Promise<void> {
+  showFrame();
+  const {maps, group, attributions, ready} = createMaps();
   let page: Page | null = null;
+  i18n.onChange(() => {
+    showStaticText(i18n);
+    showFailureText();
+    for (const draw of attributions) {
+      draw();
+    }
+    void page?.changeLanguage();
+  });
+  element('lang-toggle', HTMLButtonElement).addEventListener('click', () => {
+    i18n.set(otherLanguage(i18n.language));
+  });
+  window.addEventListener('popstate', () => {
+    i18n.followUrl();
+  });
   addZoomButtons(
     {
       zoomIn: element('zoom-in', HTMLButtonElement),
@@ -881,15 +994,15 @@ async function main(): Promise<void> {
   await init();
   const index = await loadDataIndex(indexFetcher);
   if (index === null) {
-    showFailure(ja.noData);
+    showFailure(messages => messages.noData);
     return;
   }
-  page = new Page(await loadData(index), maps, group, mapsReady);
+  page = new Page(await loadData(index), maps, group, ready, i18n);
   await page.start();
 }
 
 main().catch((error: unknown) => {
   // The page is still hidden when the failure comes before the messages.
   document.documentElement.classList.remove('loading');
-  showFailure(ja.loadFailed(errorMessage(error)));
+  showFailure(messages => messages.loadFailed(errorMessage(error)));
 });

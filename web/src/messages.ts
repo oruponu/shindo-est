@@ -25,8 +25,16 @@ export interface Messages {
   classLabels: readonly string[];
 
   // The header.
-  /** The button that switches to the other language, in that language. */
-  languageSwitch: string;
+  /**
+   * The name of the language, in that language. The button that switches
+   * languages shows the name of the other one.
+   */
+  languageName: string;
+  /**
+   * What that button does, as its tooltip. The button's name stays the
+   * language name it shows.
+   */
+  languageSwitchLabel: string;
   settingsOpen: string;
 
   // The row that chooses the quake.

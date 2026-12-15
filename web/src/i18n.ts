@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * @fileoverview Puts the text of the chosen language on the page and writes
- * numbers and times the way that language does.
+ * @fileoverview Chooses and remembers the language of the page, puts its text
+ * on the page, and writes numbers and times the way that language does.
  */
 
 import {LABELS} from './intensity';
+import {en} from './locales/en';
 import {ja} from './locales/ja';
 import {Messages, TextKey} from './messages';
 
 /** A language the page can show. */
 export type Language = 'ja' | 'en';
+
+/** The messages of each language. */
+export const MESSAGES: Record<Language, Messages> = {ja, en};
 
 /** The label of each intensity class, 0 to 9, in each language. */
 export const CLASS_LABELS: Record<Language, readonly string[]> = {
@@ -22,10 +26,134 @@ export const CLASS_LABELS: Record<Language, readonly string[]> = {
 const LOCALES: Record<Language, string> = {ja: 'ja-JP', en: 'en-US'};
 const TIME_ZONE = 'Asia/Tokyo';
 const EM_DASH = '—';
+/** The key under which the chosen language is stored. */
+const STORAGE_KEY = 'shindo-est-lang';
+const QUERY_KEY = 'lang';
 
-/** Returns the language of the page. Japanese until English is added. */
-export function currentLanguage(): Language {
-  return 'ja';
+/** Returns whether text names a language the page can show. */
+function isLanguage(text: string | null): text is Language {
+  return text === 'ja' || text === 'en';
+}
+
+/**
+ * Returns the language to show: the one the URL's query names, else the one
+ * stored, else Japanese. Values that name no language are ignored.
+ * @param search The query of the URL, as location.search gives it.
+ */
+export function chooseLanguage(
+  search: string,
+  stored: string | null,
+): Language {
+  const asked = new URLSearchParams(search).get(QUERY_KEY);
+  if (isLanguage(asked)) {
+    return asked;
+  }
+  return isLanguage(stored) ? stored : 'ja';
+}
+
+/**
+ * Returns the stored language, or null when there is none or the storage
+ * cannot be read, as when the browser blocks it.
+ */
+export function readStoredLanguage(
+  storage: Pick<Storage, 'getItem'> | null,
+): string | null {
+  try {
+    return storage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The parts of the browser that the language of the page changes. */
+export interface I18nHost {
+  document: {documentElement: {lang: string}; title: string};
+  location: {readonly href: string};
+  history: {replaceState(data: unknown, unused: string, url: string): void};
+  /** The storage of the choice, or null where the browser has none. */
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null;
+}
+
+/** Keeps the language of the page and tells the page when it changes. */
+export class I18n {
+  private current: Language;
+  private readonly listeners: Array<() => void> = [];
+
+  /** Starts on the language that the URL or the stored choice names. */
+  constructor(private readonly host: I18nHost) {
+    this.current = chooseLanguage(
+      new URL(host.location.href).search,
+      readStoredLanguage(host.storage),
+    );
+    this.showLanguage();
+  }
+
+  /** The language of the page. */
+  get language(): Language {
+    return this.current;
+  }
+
+  /** The messages of the language. */
+  get messages(): Messages {
+    return MESSAGES[this.current];
+  }
+
+  /**
+   * Switches the page to a language: its lang attribute, the title, the
+   * stored choice, and the URL, and then tells the listeners. A choice that
+   * cannot be stored, or a URL that cannot change, does not stop the switch.
+   */
+  set(language: Language): void {
+    this.current = language;
+    this.showLanguage();
+    try {
+      this.host.storage?.setItem(STORAGE_KEY, language);
+    } catch {
+      // The choice still holds for this page.
+    }
+    try {
+      const url = new URL(this.host.location.href);
+      url.searchParams.set(QUERY_KEY, language);
+      this.host.history.replaceState(null, '', url.href);
+    } catch {
+      // Browsers refuse URL changes that come too often.
+    }
+    this.notify();
+  }
+
+  /**
+   * Shows the language the URL names after the browser moves in its history,
+   * without storing it. A URL that names no language keeps the current one.
+   */
+  followUrl(): void {
+    const language = chooseLanguage(
+      new URL(this.host.location.href).search,
+      this.current,
+    );
+    if (language === this.current) {
+      return;
+    }
+    this.current = language;
+    this.showLanguage();
+    this.notify();
+  }
+
+  /** Calls a listener after each switch. */
+  onChange(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  /** Puts the language on the document and its title. */
+  private showLanguage(): void {
+    this.host.document.documentElement.lang = this.current;
+    this.host.document.title = this.messages.documentTitle;
+  }
 }
 
 /** Returns a whole number with thousands separators. */

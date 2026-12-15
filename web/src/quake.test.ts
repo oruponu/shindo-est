@@ -4,7 +4,7 @@
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 
-import {parseQuake} from './quake';
+import {epicenterName, parseQuake} from './quake';
 
 const FIXTURE = readFileSync(
   new URL('../fixtures/quake-fixture.json', import.meta.url),
@@ -117,5 +117,30 @@ describe('parseQuake', () => {
     expect(() => {
       parseQuake(fixtureWith({epicenter_name: 3}));
     }).toThrow(/epicenter_name/);
+  });
+
+  it('reads the English name, which may be left out', () => {
+    expect(parseQuake(FIXTURE).epicenterNameEn).toBeNull();
+    expect(
+      parseQuake(fixtureWith({epicenter_name_en: 'Off Fixture'}))
+        .epicenterNameEn,
+    ).toBe('Off Fixture');
+  });
+
+  it('rejects an English name that is empty or not text', () => {
+    for (const name of ['', 3]) {
+      expect(() => {
+        parseQuake(fixtureWith({epicenter_name_en: name}));
+      }).toThrow(/epicenter_name_en/);
+    }
+  });
+});
+
+describe('epicenterName', () => {
+  it('names the epicenter in the language, or in Japanese without English', () => {
+    const named = parseQuake(fixtureWith({epicenter_name_en: 'Off Fixture'}));
+    expect(epicenterName(named, 'en')).toBe('Off Fixture');
+    expect(epicenterName(named, 'ja')).toBe('Fixture');
+    expect(epicenterName(parseQuake(FIXTURE), 'en')).toBe('Fixture');
   });
 });

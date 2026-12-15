@@ -1,0 +1,159 @@
+// Copyright 2026 oruponu
+// SPDX-License-Identifier: MIT
+
+/**
+ * @fileoverview The English text of the page.
+ */
+
+import {LABELS} from '../intensity';
+import {Messages} from '../messages';
+
+/** The English messages of the page. */
+export const en: Messages = {
+  pageTitle: 'Predicted and observed intensities',
+  scenarioTitle: 'Prediction for an entered hypocenter',
+  documentTitle: 'Predicted and observed intensities | shindo-est',
+  classLabels: LABELS,
+
+  languageName: 'English',
+  languageSwitchLabel: 'Show in Japanese',
+  settingsOpen: 'Data and settings',
+
+  quakeNavLabel: 'Choose a quake',
+  quakePrevious: 'Previous quake',
+  quakeChoose: 'Choose a quake',
+  quakeNext: 'Next quake',
+  customSource: 'Enter a hypocenter',
+  quakeDepth: 'Depth ',
+  quakeObservedMax: 'Max. intensity ',
+  quakeNoRecord: 'No record',
+  trainingNotice:
+    'This quake occurred during the training period of the published model, so it cannot show the accuracy on unseen quakes.',
+
+  mapsLabel: 'Intensity maps',
+  mapTabsLabel: 'Maps to show',
+  methodModel: 'Model',
+  methodEquation: 'Attenuation relation',
+  methodObserved: 'Observed',
+  plotsLabel: 'Maps that color each station by its intensity class',
+  mapModelLabel: 'Map of the model. All maps move together.',
+  mapEquationLabel: 'Map of the attenuation relation. All maps move together.',
+  mapObservedLabel: 'Map of the observations. All maps move together.',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  resetView: 'Back to the first view',
+  baseMapAttribution: 'Base map: JMA GIS data (edited)',
+
+  showEquation: 'Show the attenuation relation',
+  legendLabel: 'Intensity legend',
+  legendTitle: 'Intensity',
+  epicenter: 'Epicenter',
+  extentLabel: 'Extent',
+  viewNear: 'Near the epicenter',
+  viewAll: 'All',
+
+  loading: 'Loading the model and the observations…',
+  loadFailed: reason => `The data could not be loaded (${reason}).`,
+  drawFailed: reason => `This quake could not be shown (${reason}).`,
+  noData: 'No data is published.',
+  summaryComparisonLabel: 'Predicted and observed intensity classes',
+  summaryCountLabel: 'Prediction for an entered hypocenter',
+  summaryCompared: count => `Stations compared: ${count}`,
+  summarySameClass: 'Same class',
+  summaryWithinOne: 'Within one class',
+  summaryMaxObserved: label => `Max. intensity (observed ${label})`,
+  summaryMax: 'Max. intensity',
+  summaryPredicted: count => `Stations predicted: ${count}`,
+  summaryFelt: 'Intensity 1 or more',
+  summaryStrong: 'Intensity 5+ or more',
+  summaryStations: count => (count === '1' ? '1 station' : `${count} stations`),
+  arvFixedModel:
+    'The model sets the site amplification (ARV) to 1.0 at every station.',
+  arvFixedBoth:
+    'Both methods set the site amplification (ARV) to 1.0 at every station.',
+  equationSkippedDeep:
+    'The hypocenter is deeper than 150 km, so the attenuation relation gives no prediction.',
+  detailsMore: 'Details',
+  methodsOpen: 'Methods',
+
+  disclaimer:
+    'This model is for verifying the method and is not intended as information for disaster prevention (its outputs are estimates based on past observations, not information from the Japan Meteorological Agency).\nUnder Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency, so the outputs may not be provided to others as forecasts.',
+  disclaimerShort:
+    'A demo for verifying the method, not information from the Japan Meteorological Agency. It is not intended as information for disaster prevention.',
+  attributionShort:
+    'The hypocenters, intensities, stations, and map are edited from data of the Japan Meteorological Agency.',
+  sourcesLink: 'Sources and licenses',
+  sourcesTitle: 'Sources and licenses',
+  sourcesQuakesTerm: 'Hypocenters, intensities, and stations',
+  sourcesQuakesBefore:
+    'Edited from data of the Japan Meteorological Agency: the ',
+  sourcesQuakesLink: 'Seismic Intensity Database',
+  sourcesQuakesBetween: ' and the ',
+  sourcesStationsLink: 'list of seismic intensity stations',
+  sourcesStationsHref:
+    'https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html',
+  sourcesQuakesAfter: '.',
+  sourcesBaseMapTerm: 'Map',
+  sourcesBaseMapBefore: 'The Japan Meteorological Agency’s ',
+  sourcesBaseMapLink: 'GIS data of forecast areas',
+  sourcesBaseMapData:
+    ' (earthquake information: subdivided areas, version of 2024-05-20, and prefectures, version of 2019-01-25), used under the ',
+  sourcesLicenseLink: 'Public Data License (Version 1.0)',
+  sourcesBaseMapEdited:
+    '. The map was simplified and edited by shindo-est, not made by the Japan Meteorological Agency, which states the following about the data (translated).',
+  sourcesApproval:
+    '“This map was prepared using the Digital Map 25000 (Spatial Data Framework), the Digital Map (Basic Geospatial Information), and the Digital Japan Basic Map (Map Information) published by the Geospatial Information Authority of Japan, with the approval of its Director-General (approval numbers: Heisei 30 Joshi No. 401, Reiwa 2 Joshi No. 125, Reiwa 3 Joshi No. 90, Reiwa 3 Joshi No. 123, Reiwa 3 Joshi No. 648, Reiwa 4 Joshi No. 437, Reiwa 5 Joshi No. 71, Reiwa 6 Joshi No. 382, and Reiwa 7 Joshi No. 395).”',
+  sourcesModelTerm: 'Model and software',
+  sourcesModelCard: 'Model card',
+  sourcesNotices: 'Third-party licenses',
+
+  close: 'Close',
+  chooserTitle: 'Choose a quake',
+  chooserFilter: 'Search by epicenter region or year',
+  chooserFound: count => `${count} found`,
+  chooserAfter:
+    'After the training period of the published model (2025 onward)',
+  chooserDuring:
+    'During the training period of the published model (2004 to 2024)',
+  chooserNone: 'No quake matches. Try another epicenter region or year.',
+  methodsTitle: 'Methods and comparison criteria',
+  methodsModel:
+    'The published model was trained on the records of quakes from 2004 to 2024. For a quake during that period, the records it was trained on may affect the results.',
+  methodsEquationBefore:
+    'The peak velocity on bedrock with an S-wave velocity of 600 m/s is computed with the coefficients for crustal quakes of ',
+  methodsEquationSource: 'Si and Midorikawa (1999)',
+  methodsEquationBetween:
+    ' and multiplied by the site amplification and 0.9 to give the peak velocity at the surface. The equation of ',
+  methodsIntensitySource: 'Midorikawa et al. (1999)',
+  methodsEquationAfter:
+    ' converts it to the instrumental intensity. There is no correction for each station or for deep quakes.',
+  methodsArv:
+    'The published model was trained with a site amplification (ARV) of 1.0 at every station. For a comparison under the same conditions, the attenuation relation also takes 1.0 at every station.',
+  methodsRangeCount: (stations, withinRange) =>
+    `Of the ${stations} stations here, ${withinRange} are within the range of the data the attenuation relation was derived from. The results outside the range are shown as well.`,
+  methodsRangeSkipped:
+    'The hypocenter is deeper than 150 km, so the attenuation relation is not computed.',
+  methodsRangeTitle: 'Range of the data the relation was derived from',
+  methodsRange:
+    'Moment magnitudes (Mw) of 5.8 to 8.3 and depths of 6 to 120 km. The hypocentral distance is limited to 300 km for Mw 7.0 or more, 200 km for 6.6 or more, 150 km for 6.3 or more, and 100 km below that. Values outside the range are extrapolated. The attenuation relation gives no prediction for quakes deeper than 150 km.',
+  methodsDistance:
+    'Mw is the JMA magnitude minus 0.171. The fault distance is the larger of 3 km and the hypocentral distance minus half the fault length estimated from Mw.',
+  methodsComparisonTitle: 'Agreement of intensity classes',
+  methodsComparison:
+    'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. “Within one class” includes the same class. A prediction below intensity 1 and an observed intensity 1 differ by one class. Stations without an observation are not counted. For an entered hypocenter, no agreement rates are computed. The maps show the stations at intensity 1 or more.',
+  settingsTitle: 'Data and settings',
+  sourceHelpScenario: stationListDate =>
+    `Predicts for the entered hypocenter at the stations in operation as of ${stationListDate}. For a depth of 150 km or less, the attenuation relation predicts as well.`,
+  sourceLatitude: 'Latitude (°)',
+  sourceLongitude: 'Longitude (°)',
+  sourceDepth: 'Depth (km)',
+  sourceMagnitude: 'Magnitude (Mj)',
+  sourceInvalid: {
+    latitude: 'Enter a latitude from -90 to 90.',
+    longitude: 'Enter a longitude from -180 to 180.',
+    depth: 'Enter a depth from 0 to 700.',
+    magnitude: 'Enter a magnitude above 0 and below 10.',
+  },
+  sourceCancel: 'Cancel',
+  sourceSubmit: 'Predict',
+};

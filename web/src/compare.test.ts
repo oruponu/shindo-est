@@ -45,6 +45,7 @@ function quake(observed: Record<string, number>, operating: string[]): Quake {
     id: '20260101120000',
     originTime: '2026-01-01T12:00:00.0+09:00',
     epicenterName: 'Test',
+    epicenterNameEn: null,
     hypocenter: {latitude: 35, longitude: 140, depth: 10, magnitude: 6},
     source: 'Test',
     operating,

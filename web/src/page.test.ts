@@ -27,6 +27,7 @@ function quake(
     id,
     originTime: '2026-01-01T12:00:00.0+09:00',
     epicenterName: id,
+    epicenterNameEn: null,
     hypocenter: {latitude: 35, longitude: 140, depth, magnitude: 6},
     source: 'Test',
     operating: Object.keys(observed),
@@ -190,6 +191,30 @@ describe('PageState', () => {
     expect(state.currentView().quake.id).toBe('a');
   });
 
+  it('keeps the new language when a draw in it fails', async () => {
+    const languages: string[] = [];
+    let failing = false;
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      Promise.resolve(),
+      view => {
+        if (failing) {
+          throw new Error('no maps');
+        }
+        languages.push(view.language);
+      },
+      () => {},
+    );
+    await state.render();
+    failing = true;
+    await state.setLanguage('en');
+    failing = false;
+    await state.select(quake('b'));
+    expect(languages).toEqual(['ja', 'en']);
+    expect(state.currentView().language).toBe('en');
+  });
+
   it('reports a failed first draw', async () => {
     const errors: unknown[] = [];
     const state = new PageState(
@@ -275,6 +300,40 @@ describe('pageResults', () => {
     await state.setShowEquation(false);
     await state.select(quake('b'));
     expect(drawn.at(-1)?.showEquation).toBe(false);
+  });
+});
+
+describe('changing the language', () => {
+  it('rerender keeps the selection', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.select(quake('b', /* depth= */ 40));
+    await state.selectStation('7654301');
+    await state.showMap('equation');
+    const before = drawn.at(-1);
+    await state.setLanguage('en');
+    const after = drawn.at(-1);
+    expect(after?.language).toBe('en');
+    expect(after).toEqual({...before, language: 'en'});
+    // The page fits the maps again only for another quake, mode, or
+    // hypocenter, so the same objects keep the camera where it is.
+    expect(after?.quake).toBe(before?.quake);
+    expect(after?.hypocenter).toBe(before?.hypocenter);
+  });
+
+  it('keeps an entered hypocenter', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.enterScenario({
+      latitude: 35,
+      longitude: 139.5,
+      depth: 30,
+      magnitude: 7,
+    });
+    const before = drawn.at(-1);
+    await state.setLanguage('en');
+    expect(drawn.at(-1)?.mode).toBe('scenario');
+    expect(drawn.at(-1)?.hypocenter).toBe(before?.hypocenter);
   });
 });
 

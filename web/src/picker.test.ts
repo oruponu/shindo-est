@@ -7,11 +7,16 @@ import {groupQuakes, matchesQuery, neighbor} from './picker';
 import {Quake} from './quake';
 
 /** Returns a quake of a year, named by its region. */
-function quake(year: number, epicenterName = `Region-${year}`): Quake {
+function quake(
+  year: number,
+  epicenterName = `Region-${year}`,
+  epicenterNameEn: string | null = null,
+): Quake {
   return {
     id: `${year}0101120000`,
     originTime: `${year}-01-01T12:00:00.0+09:00`,
     epicenterName,
+    epicenterNameEn,
     hypocenter: {latitude: 35, longitude: 140, depth: 10, magnitude: 6},
     source: 'Test',
     operating: [],
@@ -48,6 +53,12 @@ describe('matchesQuery', () => {
   it('matches the year', () => {
     expect(matchesQuery(kumamoto, '2016')).toBe(true);
     expect(matchesQuery(kumamoto, '2018')).toBe(false);
+  });
+
+  it('matches part of the English name', () => {
+    const named = quake(2016, 'Region-2016', 'Kumamoto Region');
+    expect(matchesQuery(named, 'kumamoto reg')).toBe(true);
+    expect(matchesQuery(named, 'Region-2016')).toBe(true);
   });
 
   it('matches every quake for an empty query', () => {
