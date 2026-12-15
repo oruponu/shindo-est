@@ -11,6 +11,7 @@ import './fonts';
 
 import {Map as MapLibreMap} from 'maplibre-gl';
 
+import {watchAbout} from './about';
 import {parseArvTable} from './arv';
 
 import {
@@ -1849,6 +1850,14 @@ function showStaticText(i18n: I18n): void {
 function showFrame(): void {
   showStaticText(i18n);
   document.documentElement.classList.remove('loading');
+  // The dialog opens in the same task that shows the page, so the page is
+  // never drawn without it, and after the page is visible, so that its button
+  // can take the focus.
+  watchAbout({
+    dialog: element('about', HTMLDialogElement),
+    opener: element('about-open', HTMLButtonElement),
+    storage: browserStorage(),
+  });
   const sticky = element('sticky-disclaimer', HTMLElement);
   watchDisclaimer(element('footer-disclaimer', HTMLElement), sticky);
   reserveSpace(sticky, space => {

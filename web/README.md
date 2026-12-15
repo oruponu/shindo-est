@@ -207,6 +207,14 @@ page skips the relation and compares only the model's predictions with the
 observations. The `Methods` dialog explains the methods and the comparison
 on the page.
 
+On the first visit, the page opens an `About this page` dialog explaining
+that the page is a demo for verifying the method and that its predicted
+intensities are not official information from the Japan Meteorological Agency
+and are not intended for disaster prevention. The dialog can be closed only
+by pressing its button. The browser remembers that the button was pressed, so
+the dialog does not open automatically on subsequent visits. The
+`About this page` button in the footer reopens it.
+
 `Data and settings` opens a dialog where you can set the model's prediction
 offset to 0 or +0.2 and view the data currently in use. The offset is added to
 the instrumental intensity estimated by the model's regressor, so an offset of

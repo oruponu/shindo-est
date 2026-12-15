@@ -1533,6 +1533,7 @@ header {
 }
 
 #methods p + p,
+#about .dialog-body p + p,
 #source-list p {
   margin-top: 9px;
 }

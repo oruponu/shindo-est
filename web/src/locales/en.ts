@@ -127,6 +127,7 @@ export const en: Messages = {
     'A demo for verifying the method, not information from the Japan Meteorological Agency. It is not intended as information for disaster prevention.',
   attributionShort:
     'The hypocenters, intensities, stations, and map are edited from data of the Japan Meteorological Agency.',
+  aboutOpen: 'About this page',
   sourcesLink: 'Sources and licenses',
   sourcesTitle: 'Sources and licenses',
   sourcesQuakesTerm: 'Hypocenters, intensities, and stations',
@@ -161,6 +162,14 @@ export const en: Messages = {
   chooserDuring:
     'During the training period of the published model (2004 to 2024)',
   chooserNone: 'No quake matches. Try another epicenter region or year.',
+  aboutTitle: 'About this page',
+  aboutPurpose:
+    'This page is a demo for verifying a method: it compares the seismic intensities a trained model predicts with those observed in past earthquakes.',
+  aboutEstimate:
+    'The predicted intensities are estimates based on past observations, not information from the Japan Meteorological Agency. They are not intended as information for disaster prevention.',
+  aboutForecast:
+    'Under Article 17 of the Meteorological Service Act, forecasting earthquake ground motion as a service requires a license from the Director-General of the Japan Meteorological Agency, so the outputs may not be provided to others as forecasts.',
+  aboutConfirm: 'I understand',
   methodsTitle: 'Methods and comparison criteria',
   methodsModel:
     'The published model was trained on the records of quakes from 2004 to 2024. For a quake during that period, the records it was trained on may affect the results.',
