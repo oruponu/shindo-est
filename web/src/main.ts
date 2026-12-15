@@ -13,6 +13,7 @@ import {Map as MapLibreMap} from 'maplibre-gl';
 
 import {MethodClasses} from './compare';
 import {debounce} from './debounce';
+import {StationRow, classText, stationRow, stationRows} from './details';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
 import {errorMessage} from './files';
@@ -43,7 +44,9 @@ import {
   addZoomButtons,
   createMap,
   fitView,
+  onPointClick,
   revealMaps,
+  showChosenStation,
   showEpicenter,
   showPoints,
   syncMaps,
@@ -86,7 +89,7 @@ const TYPING_PAUSE_MS = 200;
  * The controls that later stages of the page wire, hidden until then so that
  * none of them does nothing when pressed.
  */
-const UNWIRED = ['settings-toggle', 'details-toggle'];
+const UNWIRED = ['settings-toggle'];
 
 /** Returns the element of a type that the page marks with a data-ref. */
 function element<T extends HTMLElement>(ref: string, type: new () => T): T {
@@ -324,6 +327,75 @@ function peakText(quake: Quake, messages: Messages): string {
     : messages.quakeObservedMax + messages.classLabels[Math.max(...classes)];
 }
 
+/** A column of classes in the station card and table. */
+interface ClassColumn {
+  method: Method;
+  label: string;
+  /** The class that colors the label as the method's. */
+  className: string;
+}
+
+/** The classes that the station card and table show, and their columns. */
+interface StationClasses {
+  sites: SiteSet;
+  model: MethodClasses;
+  /** The equation's classes, or null where its map is not shown. */
+  equation: MethodClasses | null;
+  /** The observed classes, or null where the record is not shown. */
+  observations: ReadonlyMap<string, number> | null;
+  columns: ClassColumn[];
+  messages: Messages;
+}
+
+/** Returns the classes of the methods whose maps the page shows. */
+function stationClasses(
+  view: Readonly<PageView>,
+  prediction: Prediction,
+  panels: Panels,
+  messages: Messages,
+): StationClasses {
+  const equation = panels.maps.includes('equation')
+    ? prediction.equation
+    : null;
+  const observedShown = panels.maps.includes('observed');
+  const columns: ClassColumn[] = [
+    {method: 'model', label: messages.methodModel, className: 'learned'},
+  ];
+  if (equation !== null) {
+    columns.push({
+      method: 'equation',
+      label: messages.methodEquation,
+      className: 'relation',
+    });
+  }
+  if (observedShown) {
+    columns.push({
+      method: 'observed',
+      label: messages.methodObserved,
+      className: 'measured',
+    });
+  }
+  return {
+    sites: prediction.sites,
+    model: prediction.model,
+    equation: equation === null ? null : toMethodClasses(equation),
+    observations: observedShown ? view.quake.observations : null,
+    columns,
+    messages,
+  };
+}
+
+/** Returns whether two sets of classes fill the same table. */
+function sameClasses(a: StationClasses, b: StationClasses): boolean {
+  return (
+    a.sites === b.sites &&
+    a.model === b.model &&
+    (a.equation === null) === (b.equation === null) &&
+    a.observations === b.observations &&
+    a.messages === b.messages
+  );
+}
+
 /** The page once its data has loaded. */
 class Page {
   private readonly phone = matchMedia(PHONE_QUERY);
@@ -342,6 +414,8 @@ class Page {
   private drawnSource: Readonly<PageView> | null = null;
   /** Whether the equation's map was shown in the last draw. */
   private drawnEquation = false;
+  /** The classes the table of stations was last filled with. */
+  private tabled: StationClasses | null = null;
 
   constructor(
     private readonly data: Data,
@@ -452,6 +526,43 @@ class Page {
     this.watchChooser();
     this.watchSourceForm();
     this.watchMaps();
+    this.watchStations();
+  }
+
+  /**
+   * Wires the choice of a station: its points on the maps, the button that
+   * closes its card, and the toggle that opens the table of stations.
+   */
+  private watchStations(): void {
+    for (const map of Object.values(this.maps)) {
+      onPointClick(map, number => {
+        void this.state.selectStation(number);
+      });
+    }
+    element('station-close', HTMLButtonElement).addEventListener(
+      'click',
+      () => {
+        void this.state.selectStation(null);
+      },
+    );
+    const toggle = element('details-toggle', HTMLButtonElement);
+    toggle.addEventListener('click', () => {
+      const open = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open));
+      element('details', HTMLElement).hidden = !open;
+      if (open) {
+        const view = this.state.currentView();
+        this.showStationTable(
+          view,
+          stationClasses(
+            view,
+            this.predictionFor(view),
+            panelsFor(view.mode, view.hypocenter.depth, view.showEquation),
+            this.messages,
+          ),
+        );
+      }
+    });
   }
 
   /**
@@ -696,6 +807,11 @@ class Page {
       showEpicenter(map, hypocenter, messages.epicenter);
     }
     this.showMaps(panels, view.shownMap);
+    const classes = stationClasses(view, prediction, panels, messages);
+    this.showChosenStation(view, classes);
+    if (!element('details', HTMLElement).hidden) {
+      this.showStationTable(view, classes);
+    }
     renderSummary(
       element('summary', HTMLElement),
       panels,
@@ -839,6 +955,127 @@ class Page {
     const note = element('training-note', HTMLElement);
     note.hidden = scenario || !duringTraining(quake);
     note.textContent = note.hidden ? '' : messages.trainingNotice;
+  }
+
+  /** Rings the chosen station on every map and shows its card. */
+  private showChosenStation(
+    view: Readonly<PageView>,
+    classes: StationClasses,
+  ): void {
+    const station =
+      view.station === null
+        ? undefined
+        : this.stationsByNumber.get(view.station);
+    for (const map of Object.values(this.maps)) {
+      showChosenStation(map, station ?? null);
+    }
+    const card = element('station-card', HTMLElement);
+    card.hidden = station === undefined;
+    if (station === undefined) {
+      return;
+    }
+    const row = stationRow(
+      station,
+      classes.sites,
+      classes.model,
+      classes.equation,
+      classes.observations,
+    );
+    element('station-name', HTMLElement).textContent = row.name;
+    element('station-classes', HTMLElement).replaceChildren(
+      ...classes.columns.map(column => {
+        const item = create('span', '', 'station-class');
+        item.append(
+          create('span', column.label, column.className),
+          create('b', classText(row[column.method] ?? -1, classes.messages)),
+        );
+        return item;
+      }),
+    );
+  }
+
+  /**
+   * Fills the table of stations, or only marks the chosen station when the
+   * classes are the ones already in it. Filled again, the table keeps the
+   * focus on the station that had it.
+   */
+  private showStationTable(
+    view: Readonly<PageView>,
+    classes: StationClasses,
+  ): void {
+    const list = element('station-list', HTMLElement);
+    if (this.tabled === null || !sameClasses(this.tabled, classes)) {
+      const focused = document.activeElement;
+      const focusedNumber =
+        focused instanceof HTMLElement && list.contains(focused)
+          ? (focused.dataset.number ?? null)
+          : null;
+      list.replaceChildren(...this.stationTable(classes));
+      this.tabled = classes;
+      if (focusedNumber !== null) {
+        list
+          .querySelector<HTMLElement>(`[data-number="${focusedNumber}"]`)
+          ?.focus();
+      }
+    }
+    for (const button of list.querySelectorAll<HTMLElement>(
+      'button[data-number]',
+    )) {
+      const chosen = button.dataset.number === view.station;
+      button.setAttribute('aria-pressed', String(chosen));
+      button.closest('tr')?.classList.toggle('chosen', chosen);
+    }
+  }
+
+  /** Returns the help line and the table of stations, or a line saying none. */
+  private stationTable(classes: StationClasses): HTMLElement[] {
+    const {messages} = classes;
+    const rows = stationRows(
+      classes.sites,
+      classes.model,
+      classes.equation,
+      classes.observations,
+    );
+    if (rows.length === 0) {
+      return [create('p', messages.stationsNone, 'stations-note')];
+    }
+    const table = document.createElement('table');
+    table.setAttribute('aria-label', messages.stationsLabel);
+    const head = document.createElement('tr');
+    head.append(create('th', messages.stationsName));
+    for (const column of classes.columns) {
+      head.append(create('th', column.label, column.className));
+    }
+    table.createTHead().append(head);
+    const body = table.createTBody();
+    body.append(...rows.map(row => this.stationTableRow(row, classes)));
+    const scroll = create('div', '', 'stations');
+    scroll.append(table);
+    return [create('p', messages.stationsHelp, 'stations-note'), scroll];
+  }
+
+  /** Returns a table row whose name chooses the station or clears it. */
+  private stationTableRow(
+    row: StationRow,
+    classes: StationClasses,
+  ): HTMLTableRowElement {
+    const tableRow = document.createElement('tr');
+    const name = create('button', row.name, 'plain');
+    name.dataset.number = row.number;
+    name.addEventListener('click', () => {
+      const chosen = this.state.currentView().station === row.number;
+      void this.state.selectStation(chosen ? null : row.number);
+    });
+    const nameCell = document.createElement('th');
+    nameCell.scope = 'row';
+    nameCell.append(name);
+    tableRow.append(nameCell);
+    for (const column of classes.columns) {
+      tableRow.append(
+        create('td', classText(row[column.method] ?? -1, classes.messages)),
+      );
+    }
+    return tableRow;
   }
 
   /** Returns the view's observed classes, or none for a scenario. */

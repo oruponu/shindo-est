@@ -72,7 +72,11 @@ export const ja: Messages = {
   arvFixedBoth: '両手法とも全地点で地盤増幅度（ARV）を1.0に固定しています。',
   equationSkippedDeep:
     '震源の深さが150 kmを超えるため、距離減衰式では予測しません。',
-  detailsMore: '詳しく見る',
+  detailsStations: '観測点の一覧',
+  stationsLabel: '予測か観測が震度1以上の観測点',
+  stationsName: '観測点',
+  stationsHelp: '行を選択すると、各地図のその観測点に印を付けます。',
+  stationsNone: '震度1以上の観測点はありません。',
   methodsOpen: '計算方法',
 
   disclaimer:

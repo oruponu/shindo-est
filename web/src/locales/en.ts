@@ -73,7 +73,11 @@ export const en: Messages = {
     'Both methods set the site amplification (ARV) to 1.0 at every station.',
   equationSkippedDeep:
     'The hypocenter is deeper than 150 km, so the attenuation relation gives no prediction.',
-  detailsMore: 'Details',
+  detailsStations: 'Station list',
+  stationsLabel: 'Stations at intensity 1 or more',
+  stationsName: 'Station',
+  stationsHelp: 'Choose a row to mark the station on each map.',
+  stationsNone: 'No station is at intensity 1 or more.',
   methodsOpen: 'Methods',
 
   disclaimer:

@@ -172,6 +172,24 @@
                   <svg class="icon"><use href="#i-reset" /></svg>
                 </button>
               </div>
+              <div
+                data-ref="station-card"
+                id="station-card"
+                role="status"
+                hidden
+              >
+                <div class="station-top">
+                  <strong data-ref="station-name"></strong>
+                  <button
+                    data-ref="station-close"
+                    class="plain"
+                    data-i18n-attr="title:close aria-label:close"
+                  >
+                    <svg class="icon"><use href="#i-close" /></svg>
+                  </button>
+                </div>
+                <div data-ref="station-classes" id="station-classes"></div>
+              </div>
             </div>
           </div>
           <div id="below">
@@ -204,20 +222,22 @@
         <div data-ref="results" id="results" hidden>
           <div id="summary-row" aria-live="polite">
             <div data-ref="summary" id="summary"></div>
-            <button
-              data-ref="details-toggle"
-              id="more"
-              class="plain"
-              aria-expanded="false"
-              aria-controls="detail"
-            >
-              <span data-i18n="detailsMore"></span>
-              <svg class="icon"><use href="#i-down" /></svg>
-            </button>
           </div>
-          <div data-ref="details" id="detail" hidden></div>
           <p data-ref="equation-note" id="equation-note" hidden></p>
           <p data-ref="training-note" id="training-note" hidden></p>
+          <button
+            data-ref="details-toggle"
+            id="more"
+            class="plain"
+            aria-expanded="false"
+            aria-controls="detail"
+          >
+            <span data-i18n="detailsStations"></span>
+            <svg class="icon"><use href="#i-down" /></svg>
+          </button>
+          <div data-ref="details" id="detail" hidden>
+            <div data-ref="station-list"></div>
+          </div>
           <div class="footnotes">
             <p data-ref="arv-note" id="arv-note"></p>
             <button

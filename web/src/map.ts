@@ -34,6 +34,7 @@ const MULTIPLICATION_SIGN = String.fromCharCode(0xd7);
 const ZOOM_STEP = Math.log2(1.55);
 
 const epicenters = new WeakMap<MapLibreMap, Marker>();
+const chosenStations = new WeakMap<MapLibreMap, Marker>();
 
 /**
  * Keeps a map facing north. The maps of a group share only their center and
@@ -410,4 +411,22 @@ export function showEpicenter(
     .setLngLat([hypocenter.longitude, hypocenter.latitude])
     .addTo(map);
   epicenters.set(map, marker);
+}
+
+/** Rings the chosen station, or removes the ring for null. */
+export function showChosenStation(
+  map: MapLibreMap,
+  position: {longitude: number; latitude: number} | null,
+): void {
+  chosenStations.get(map)?.remove();
+  chosenStations.delete(map);
+  if (position === null) {
+    return;
+  }
+  const element = document.createElement('div');
+  element.className = 'chosen-station';
+  const marker = new Marker({element})
+    .setLngLat([position.longitude, position.latitude])
+    .addTo(map);
+  chosenStations.set(map, marker);
 }

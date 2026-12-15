@@ -114,7 +114,16 @@ export interface Messages {
   arvFixedBoth: string;
   /** Why the equation is not shown for a quake deeper than its limit. */
   equationSkippedDeep: string;
-  detailsMore: string;
+  /** The button that opens the table of stations. */
+  detailsStations: string;
+  /** The label of the table of stations at intensity 1 or more. */
+  stationsLabel: string;
+  /** The heading of the column of station names. */
+  stationsName: string;
+  /** How to mark a station of the table on the maps. */
+  stationsHelp: string;
+  /** The line shown when no station is at intensity 1 or more. */
+  stationsNone: string;
   methodsOpen: string;
 
   // The footer.
