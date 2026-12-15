@@ -11,6 +11,8 @@ import './fonts';
 
 import {Map as MapLibreMap} from 'maplibre-gl';
 
+import {parseArvTable} from './arv';
+
 import {
   BREAKDOWN_PARTS,
   BreakdownChoice,
@@ -28,7 +30,7 @@ import {
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
 import {PredictionColumns, predictionCsv} from './export';
-import {errorMessage} from './files';
+import {Field, errorMessage, placementsOf} from './files';
 import {
   DataIndex,
   dataFetcher,
@@ -80,8 +82,15 @@ import {
 import {Method, Panels, equationComputed, panelsFor, tabbedMap} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
-import {csvName, timeRuns} from './settings';
-import {SiteSet, quakeSites, scenarioSites, uniformArv} from './sites';
+import {
+  LoadedData,
+  PageData,
+  csvName,
+  joinLoaded,
+  siteArv,
+  timeRuns,
+} from './settings';
+import {SiteSet, quakeSites, scenarioSites} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
 import {Station, parseStationList} from './stations';
 import {renderBreakdown, renderSummary} from './summary';
@@ -107,6 +116,11 @@ const CARD_ROOM = 16;
 const PHONE_QUERY = '(max-width: 820px)';
 /** How long typing in the form pauses before it is checked. */
 const TYPING_PAUSE_MS = 200;
+
+/** Returns the stations by their numbers. */
+function byNumber(stations: Station[]): ReadonlyMap<string, Station> {
+  return new Map(stations.map(station => [station.number, station]));
+}
 
 /** Returns the element of a type that the page marks with a data-ref. */
 function element<T extends HTMLElement>(ref: string, type: new () => T): T {
@@ -215,13 +229,13 @@ function checkSourceForm(source: SourceForm, messages: Messages): SourceEntry {
   return entry;
 }
 
-/** The data served with the page, read and ready to predict with. */
-interface Data {
-  model: Model;
-  stations: Station[];
-  /** The date of the station list, as YYYY-MM-DD. */
-  stationListDate: string;
-  quakes: Quake[];
+/** The data the page predicts with. */
+type Data = PageData<Model>;
+
+/** A line in the settings dialog that tells how reading files went. */
+interface FileLine {
+  text: (messages: Messages) => string;
+  failed: boolean;
 }
 
 /**
@@ -242,7 +256,41 @@ async function loadData(index: DataIndex): Promise<Data> {
     model.free();
     throw new Error('the model takes an ARV table, which the data lacks');
   }
-  return {model, stations, stationListDate: index.stationListDate, quakes};
+  return {
+    model,
+    usesArv: false,
+    arvTable: null,
+    stations,
+    stationListDate: index.stationListDate,
+    quakes,
+  };
+}
+
+/**
+ * Reads a file that goes to a field.
+ * @throws {Error} The file could not be read. The message says why, in
+ *     English.
+ */
+async function readLoaded(
+  file: File,
+  field: Field,
+): Promise<LoadedData<Model>> {
+  switch (field) {
+    case 'model': {
+      const model = Model.fromBytes(new Uint8Array(await file.arrayBuffer()));
+      return {field, model, usesArv: modelUsesArv(model.manifest)};
+    }
+    case 'arv':
+      return {field, table: parseArvTable(await file.text())};
+    case 'station':
+      return {field, stations: parseStationList(await file.text())};
+    case 'quake':
+      return {field, quake: parseQuake(await file.text())};
+    default: {
+      const unknown: never = field;
+      throw new Error(`no reader for the field ${String(unknown)}`);
+    }
+  }
 }
 
 /** Predicts every column of the model at the sites for a hypocenter. */
@@ -421,7 +469,14 @@ function sameClasses(a: StationClasses, b: StationClasses): boolean {
 /** The page once its data has loaded. */
 class Page {
   private readonly phone = matchMedia(PHONE_QUERY);
-  private readonly stationsByNumber: ReadonlyMap<string, Station>;
+  private data: Data;
+  /** A model read that waits for an ARV table, or null. */
+  private waiting: Model | null = null;
+  /** The lines that tell how the files read last went. */
+  private fileLines: FileLine[] = [];
+  /** Settles once the data changes queued before have ended. */
+  private reads = Promise.resolve();
+  private stationsByNumber: ReadonlyMap<string, Station>;
   /** The predictions of each past quake as recorded, by ID. */
   private readonly predictions = new Map<string, Prediction>();
   /** The prediction for the last hypocenter entered by hand. */
@@ -440,6 +495,8 @@ class Page {
   private drawnSource: Readonly<PageView> | null = null;
   /** Whether the equation's map was shown in the last draw. */
   private drawnEquation = false;
+  /** Whether new data has changed the points since the last draw. */
+  private pointsChanged = false;
   /** The classes the table of stations was last filled with. */
   private tabled: StationClasses | null = null;
   /** The station whose ring the maps showed last, or null. */
@@ -451,17 +508,17 @@ class Page {
   } | null = null;
 
   constructor(
-    private readonly data: Data,
+    /** The data served with the page, which the page can go back to. */
+    private readonly publicData: Data,
     private readonly maps: Record<Method, MapLibreMap>,
     private readonly group: MapGroup,
     mapsReady: Promise<void>,
     private readonly i18n: I18n,
   ) {
-    this.stationsByNumber = new Map(
-      data.stations.map(station => [station.number, station]),
-    );
+    this.data = publicData;
+    this.stationsByNumber = byNumber(publicData.stations);
     this.state = new PageState(
-      initialQuake(data.quakes),
+      initialQuake(publicData.quakes),
       i18n.language,
       mapsReady,
       view => {
@@ -503,16 +560,50 @@ class Page {
   /** Writes the text that the state does not decide in the language. */
   private showText(): void {
     this.showSources();
-    element('settings-model', HTMLElement).textContent =
-      this.messages.settingsModel(this.data.model.modelId);
+    this.showData();
+  }
+
+  /**
+   * Shows the data in use and how the files read went in the settings
+   * dialog, and the stations that a scenario predicts at.
+   */
+  private showData(): void {
+    const messages = this.messages;
+    const {model, usesArv, arvTable, stations, stationListDate} = this.data;
+    element('settings-model', HTMLElement).textContent = messages.settingsModel(
+      model.modelId,
+    );
+    element('settings-arv', HTMLElement).textContent =
+      usesArv && arvTable !== null
+        ? messages.settingsArvTable(formatCount(arvTable.size, this.language))
+        : messages.settingsArvUniform;
+    const date =
+      stationListDate === null
+        ? null
+        : formatListDate(stationListDate, this.language);
     element('settings-stations', HTMLElement).textContent =
-      this.messages.settingsStations(
-        formatListDate(this.data.stationListDate, this.language),
-      );
+      date === null
+        ? messages.settingsStationsFile(
+            formatCount(stations.length, this.language),
+          )
+        : messages.settingsStations(date);
     element('source-help', HTMLElement).textContent =
-      this.messages.sourceHelpScenario(
-        formatListDate(this.data.stationListDate, this.language),
-      );
+      date === null
+        ? messages.sourceHelpScenarioFile
+        : messages.sourceHelpScenario(date);
+    const waiting = element('settings-waiting', HTMLElement);
+    waiting.hidden = this.waiting === null;
+    waiting.textContent =
+      this.waiting === null
+        ? ''
+        : messages.settingsWaiting(this.waiting.modelId);
+    element('file-status', HTMLElement).replaceChildren(
+      ...this.fileLines.map(line =>
+        create('p', line.text(messages), line.failed ? 'error' : ''),
+      ),
+    );
+    element('restore-data', HTMLButtonElement).hidden =
+      this.data === this.publicData && this.waiting === null;
   }
 
   /** Draws the page for the first time once the maps have loaded. */
@@ -601,6 +692,158 @@ class Page {
     element('time-runs', HTMLButtonElement).addEventListener('click', () => {
       this.timeRuns();
     });
+    const files = element('data-files', HTMLInputElement);
+    files.addEventListener('change', () => {
+      this.readFiles(Array.from(files.files ?? []));
+      // Choosing the same file again reads it again.
+      files.value = '';
+    });
+    // Files dropped anywhere on the page are read, with the dialog open to
+    // tell how that went.
+    document.body.addEventListener('dragover', event => {
+      event.preventDefault();
+    });
+    document.body.addEventListener('drop', event => {
+      event.preventDefault();
+      const dropped = Array.from(event.dataTransfer?.files ?? []);
+      if (dropped.length === 0) {
+        return;
+      }
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      element('local-data', HTMLDetailsElement).open = true;
+      this.readFiles(dropped);
+    });
+    element('restore-data', HTMLButtonElement).addEventListener('click', () => {
+      this.queueRead(() => this.restoreData());
+    });
+  }
+
+  /** Reads files and puts them to use, after the files read before. */
+  private readFiles(files: File[]): void {
+    if (files.length > 0) {
+      this.queueRead(() => this.joinFiles(files));
+    }
+  }
+
+  /**
+   * Runs a change of the data once the changes before have ended, so that
+   * none of them uses a model that another has freed.
+   */
+  private queueRead(change: () => Promise<void>): void {
+    this.reads = this.reads.then(change).catch((error: unknown) => {
+      showFailure(messages => messages.loadFailed(errorMessage(error)));
+    });
+  }
+
+  /**
+   * Reads files one after another and joins them to the data. A file that is
+   * not read leaves the data as it was; the first quake read is shown.
+   */
+  private async joinFiles(files: File[]): Promise<void> {
+    this.fileLines = [{text: messages => messages.fileReading, failed: false}];
+    this.showData();
+    const placements = await placementsOf(files);
+    const lines: FileLine[] = [];
+    let {data, waiting} = this;
+    const dropped: Model[] = [];
+    let chosen: Quake | null = null;
+    for (const [index, file] of files.entries()) {
+      const placement = placements[index];
+      const name = file.name;
+      if (placement === null) {
+        lines.push({
+          text: messages => messages.fileUnknown(name),
+          failed: true,
+        });
+        continue;
+      }
+      let loaded: LoadedData<Model>;
+      try {
+        if (typeof placement === 'object') {
+          throw new Error(placement.unread);
+        }
+        loaded = await readLoaded(file, placement);
+      } catch (error) {
+        const reason = errorMessage(error);
+        lines.push({
+          text: messages => messages.fileFailed(name, reason),
+          failed: true,
+        });
+        continue;
+      }
+      const joined = joinLoaded(data, waiting, loaded);
+      ({data, waiting} = joined);
+      dropped.push(...joined.dropped);
+      if (loaded.field === 'quake') {
+        chosen ??= loaded.quake;
+      }
+      lines.push({text: messages => messages.fileRead(name), failed: false});
+    }
+    this.fileLines = lines;
+    // A later file with the same ID replaces the quake chosen.
+    const shown =
+      chosen === null
+        ? null
+        : (data.quakes.find(quake => quake.id === chosen.id) ?? null);
+    await this.setData(data, waiting, shown);
+    for (const model of dropped) {
+      if (model !== this.publicData.model && model !== this.data.model) {
+        model.free();
+      }
+    }
+  }
+
+  /** Goes back to the public data and frees the models read from files. */
+  private restoreData(): Promise<void> {
+    const models = [this.data.model, this.waiting];
+    this.fileLines = [];
+    const restored = this.setData(
+      this.publicData,
+      /* waiting= */ null,
+      /* chosen= */ null,
+    );
+    for (const model of models) {
+      if (model !== null && model !== this.publicData.model) {
+        model.free();
+      }
+    }
+    return restored;
+  }
+
+  /**
+   * Puts data to use and, if it changed, predicts again. The page shows the
+   * quake chosen, or else the quake shown if the data still has it, or else
+   * the initial quake.
+   * @param waiting The model that waits for an ARV table, or null.
+   */
+  private setData(
+    data: Data,
+    waiting: Model | null,
+    chosen: Quake | null,
+  ): Promise<void> {
+    const changed = data !== this.data;
+    this.data = data;
+    this.waiting = waiting;
+    this.showText();
+    if (!changed) {
+      return Promise.resolve();
+    }
+    this.stationsByNumber = byNumber(data.stations);
+    this.predictions.clear();
+    this.entered = null;
+    this.scenarioSiteSet = null;
+    this.chosenPart = null;
+    this.pointsChanged = true;
+    if (element('quake-chooser', HTMLDialogElement).open) {
+      this.showQuakeList();
+    }
+    const {quake} = this.state.currentView();
+    const shown =
+      chosen ??
+      (data.quakes.includes(quake) ? null : initialQuake(data.quakes));
+    return shown === null ? this.state.render() : this.state.select(shown);
   }
 
   /** Saves the model's predictions of the view drawn as a CSV file. */
@@ -1069,11 +1312,7 @@ class Page {
     if (view.mode === 'past') {
       let prediction = this.predictions.get(quake.id);
       if (prediction === undefined) {
-        const sites = quakeSites(
-          this.data.stations,
-          uniformArv(this.data.stations),
-          quake,
-        );
+        const sites = quakeSites(this.data.stations, siteArv(this.data), quake);
         prediction = this.predictAt(hypocenter, sites, view.offset);
         this.predictions.set(quake.id, prediction);
       }
@@ -1091,11 +1330,14 @@ class Page {
     return prediction;
   }
 
-  /** Returns the stations a scenario predicts at, choosing them once. */
+  /**
+   * Returns the stations a scenario predicts at, choosing them once for the
+   * data in use.
+   */
   private scenarioSites(): SiteSet {
     this.scenarioSiteSet ??= scenarioSites(
       this.data.stations,
-      uniformArv(this.data.stations),
+      siteArv(this.data),
     );
     return this.scenarioSiteSet;
   }
@@ -1158,6 +1400,13 @@ class Page {
     element('settings-sites', HTMLElement).textContent = messages.settingsSites(
       formatCount(prediction.sites.stations.length, this.language),
     );
+    const {withoutArv} = prediction.sites;
+    const withoutArvLine = element('settings-without-arv', HTMLElement);
+    withoutArvLine.hidden = withoutArv === 0;
+    withoutArvLine.textContent =
+      withoutArv === 0
+        ? ''
+        : messages.settingsWithoutArv(formatCount(withoutArv, this.language));
     if (!element('details', HTMLElement).hidden) {
       this.showStationTable(view, classes);
     }
@@ -1214,12 +1463,17 @@ class Page {
           ? 'all'
           : 'near';
       this.fitExtent();
-    } else if (equationShown !== this.drawnEquation && this.extent === 'all') {
-      // The view of all points takes in the equation's points while shown.
+    } else if (
+      this.extent === 'all' &&
+      (equationShown !== this.drawnEquation || this.pointsChanged)
+    ) {
+      // The view of all points takes in the equation's points while shown,
+      // and the points of new data.
       this.fitExtent();
     }
     this.drawnSource = view;
     this.drawnEquation = equationShown;
+    this.pointsChanged = false;
   }
 
   /**
@@ -1268,11 +1522,14 @@ class Page {
     const note = element('equation-note', HTMLElement);
     note.textContent = equationNote(panels, messages) ?? '';
     note.hidden = note.textContent === '';
-    element('arv-note', HTMLElement).textContent = panels.rows.includes(
-      'equation',
-    )
-      ? messages.arvFixedBoth
-      : messages.arvFixedModel;
+    const both = panels.rows.includes('equation');
+    element('arv-note', HTMLElement).textContent = this.data.usesArv
+      ? both
+        ? messages.arvTableBoth
+        : messages.arvTableModel
+      : both
+        ? messages.arvFixedBoth
+        : messages.arvFixedModel;
     element('methods-range', HTMLElement).textContent =
       equationRange === null
         ? messages.methodsRangeSkipped

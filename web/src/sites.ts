@@ -32,7 +32,7 @@ export interface SiteSet {
  */
 export function scenarioSites(
   stations: Station[],
-  arv: Map<string, number>,
+  arv: ReadonlyMap<string, number>,
 ): SiteSet {
   return siteSet(
     stations.filter(station => station.inOperation),
@@ -50,7 +50,7 @@ export function scenarioSites(
  */
 export function quakeSites(
   stations: Station[],
-  arv: Map<string, number>,
+  arv: ReadonlyMap<string, number>,
   quake: Quake,
 ): SiteSet {
   const byNumber = new Map(stations.map(station => [station.number, station]));
@@ -75,7 +75,7 @@ export function uniformArv(stations: Station[]): Map<string, number> {
 /** Returns the columns of the chosen stations that have an ARV. */
 function siteSet(
   chosen: Station[],
-  arv: Map<string, number>,
+  arv: ReadonlyMap<string, number>,
   withoutPosition: number,
 ): SiteSet {
   const stations: Station[] = [];

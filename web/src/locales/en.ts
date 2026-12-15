@@ -76,6 +76,10 @@ export const en: Messages = {
     'The model sets the site amplification (ARV) to 1.0 at every station.',
   arvFixedBoth:
     'Both methods set the site amplification (ARV) to 1.0 at every station.',
+  arvTableModel:
+    'The model takes the site amplification (ARV) from the table read.',
+  arvTableBoth:
+    'Both methods take the site amplification (ARV) from the table read.',
   equationSkippedDeep:
     'The hypocenter is deeper than 150 km, so the attenuation relation gives no prediction.',
   detailsBreakdown: 'Breakdown and stations',
@@ -189,8 +193,26 @@ export const en: Messages = {
   settingsDataTitle: 'Data in use',
   settingsModel: modelId => `Model: ${modelId}`,
   settingsStations: stationListDate => `Station list: as of ${stationListDate}`,
+  settingsStationsFile: count =>
+    `Station list: the file read (${stations(count)})`,
+  settingsArvUniform: 'ARV: 1.0 at every station',
+  settingsArvTable: count => `ARV: the table read (${stations(count)})`,
+  settingsWaiting: modelId =>
+    `${modelId} takes the ARV. Read an ARV table to predict with it.`,
+  settingsLocalTitle: 'Use your own data',
+  settingsLocalHelp:
+    'Choose a model (.bin), an ARV table (.csv), a station list (.dat), or quakes (.json), or drop them on this page. The files are read only in the browser.',
+  settingsChooseFiles: 'Choose files',
+  settingsRestore: 'Back to the public data',
+  fileReading: 'Reading the files…',
+  fileRead: name => `${name}: read`,
+  fileFailed: (name, reason) => `${name}: not read, ${reason}`,
+  fileUnknown: name =>
+    `${name}: not a model, ARV table, station list, or quake file`,
   settingsResultsTitle: 'Results',
   settingsSites: count => `The model predicted at ${stations(count)}.`,
+  settingsWithoutArv: count =>
+    `Left out of both methods: ${stations(count)} missing from the ARV table.`,
   settingsSaveCsv: "Save the model's predictions as CSV",
   settingsTimeRuns: 'Time 20 runs',
   settingsTiming: 'Timing 20 runs…',
@@ -199,6 +221,8 @@ export const en: Messages = {
   settingsTimingFailed: reason => `Timing failed: ${reason}`,
   sourceHelpScenario: stationListDate =>
     `Predicts for the entered hypocenter at the stations in operation as of ${stationListDate}. For a depth of 150 km or less, the attenuation relation predicts as well.`,
+  sourceHelpScenarioFile:
+    'Predicts for the entered hypocenter at the stations in operation in the station list read. For a depth of 150 km or less, the attenuation relation predicts as well.',
   sourceLatitude: 'Latitude (°)',
   sourceLongitude: 'Longitude (°)',
   sourceDepth: 'Depth (km)',

@@ -562,11 +562,35 @@
         <section>
           <h3 data-i18n="settingsDataTitle"></h3>
           <p data-ref="settings-model"></p>
+          <p data-ref="settings-arv"></p>
           <p data-ref="settings-stations"></p>
+          <details data-ref="local-data">
+            <summary data-i18n="settingsLocalTitle"></summary>
+            <p data-i18n="settingsLocalHelp"></p>
+            <label class="browse">
+              <span data-i18n="settingsChooseFiles"></span>
+              <input
+                data-ref="data-files"
+                type="file"
+                multiple
+                accept=".bin,.csv,.dat,.json"
+              />
+            </label>
+            <div data-ref="file-status" role="status"></div>
+            <p data-ref="settings-waiting" hidden></p>
+            <button
+              data-ref="restore-data"
+              class="plain restart"
+              type="button"
+              data-i18n="settingsRestore"
+              hidden
+            ></button>
+          </details>
         </section>
         <section>
           <h3 data-i18n="settingsResultsTitle"></h3>
           <p data-ref="settings-sites"></p>
+          <p data-ref="settings-without-arv" hidden></p>
           <div class="actions">
             <button data-ref="save-csv" type="button">
               <svg class="icon"><use href="#i-save" /></svg>

@@ -70,6 +70,9 @@ export const ja: Messages = {
   summaryStations: count => `${count}地点`,
   arvFixedModel: '学習モデルは全地点で地盤増幅度（ARV）を1.0に固定しています。',
   arvFixedBoth: '両手法とも全地点で地盤増幅度（ARV）を1.0に固定しています。',
+  arvTableModel:
+    '学習モデルは、読み込んだ表の地盤増幅度（ARV）を使用しています。',
+  arvTableBoth: '両手法とも、読み込んだ表の地盤増幅度（ARV）を使用しています。',
   equationSkippedDeep:
     '震源の深さが150 kmを超えるため、距離減衰式では予測しません。',
   detailsBreakdown: '内訳と観測点',
@@ -179,8 +182,26 @@ export const ja: Messages = {
   settingsDataTitle: '使用中のデータ',
   settingsModel: modelId => `モデル：${modelId}`,
   settingsStations: stationListDate => `観測点一覧：${stationListDate}時点`,
+  settingsStationsFile: count =>
+    `観測点一覧：読み込んだファイル（${count}地点）`,
+  settingsArvUniform: 'ARV：全地点で1.0',
+  settingsArvTable: count => `ARV：読み込んだ表（${count}地点）`,
+  settingsWaiting: modelId =>
+    `${modelId}はARVを使用するモデルです。ARV表を読み込むと、このモデルで予測します。`,
+  settingsLocalTitle: '手元のデータを使用',
+  settingsLocalHelp:
+    'モデル（.bin）、ARV表（.csv）、観測点一覧（.dat）、地震（.json）を選択するか、このページにドロップしてください。ファイルはブラウザ内だけで処理します。',
+  settingsChooseFiles: 'ファイルを選択',
+  settingsRestore: '公開データに戻す',
+  fileReading: '読み込んでいます…',
+  fileRead: name => `${name}：読み込みました`,
+  fileFailed: (name, reason) => `${name}：読み込めませんでした（${reason}）`,
+  fileUnknown: name =>
+    `${name}：モデル、ARV表、観測点一覧、地震のいずれのファイルでもありません`,
   settingsResultsTitle: '計算結果',
   settingsSites: count => `学習モデルで${count}地点を予測しました。`,
+  settingsWithoutArv: count =>
+    `ARV表にない${count}地点は、両手法とも予測から除外しました。`,
   settingsSaveCsv: '学習モデルの予測をCSVで保存',
   settingsTimeRuns: '20回の計算時間を計測',
   settingsTiming: '計測しています…',
@@ -189,6 +210,8 @@ export const ja: Messages = {
   settingsTimingFailed: reason => `計測できませんでした（${reason}）`,
   sourceHelpScenario: stationListDate =>
     `指定した震源で予測します。対象は${stationListDate}時点で運用中の観測点です。深さが150 km以下なら、距離減衰式でも予測します。`,
+  sourceHelpScenarioFile:
+    '指定した震源で予測します。対象は読み込んだ観測点一覧で運用中となっている観測点です。深さが150 km以下なら、距離減衰式でも予測します。',
   sourceLatitude: '緯度（度）',
   sourceLongitude: '経度（度）',
   sourceDepth: '深さ（km）',
