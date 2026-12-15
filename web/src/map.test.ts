@@ -6,8 +6,11 @@ import {describe, expect, it} from 'vitest';
 
 import {
   Reveal,
+  fadeOtherPoints,
   keepNorthUp,
   kmPerPixel,
+  panIntoView,
+  pointClicked,
   revealMaps,
   scaleBar,
   scaleFitsBelow,
@@ -217,5 +220,97 @@ describe('scaleFitsBelow', () => {
     // 15 + 0.2 * 345 + 6 = 90.
     expect(scaleFitsBelow(345, 90)).toBe(true);
     expect(scaleFitsBelow(345, 89)).toBe(false);
+  });
+});
+
+describe('fadeOtherPoints', () => {
+  /** Stands in for a map, keeping the paint properties set on it. */
+  class PaintedMap {
+    readonly paint = new Map<string, unknown>();
+
+    setPaintProperty(layer: string, name: string, value: unknown): this {
+      this.paint.set(`${layer} ${name}`, value);
+      return this;
+    }
+
+    asMap(): MapLibreMap {
+      // fadeOtherPoints calls only setPaintProperty, which PaintedMap has.
+      return this as unknown as MapLibreMap;
+    }
+  }
+
+  /** Returns the opacity of a point of a station under a paint value. */
+  function opacityOf(value: unknown, number: string): unknown {
+    if (!Array.isArray(value)) {
+      return value;
+    }
+    // ['case', ['in', ['get', 'number'], ['literal', numbers]], 1, faded]
+    const [, [, , [, numbers]], shown, faded] = value as [
+      string,
+      [string, unknown, [string, string[]]],
+      number,
+      number,
+    ];
+    return numbers.includes(number) ? shown : faded;
+  }
+
+  it('fades the points and edges of the other stations', () => {
+    const map = new PaintedMap();
+    fadeOtherPoints(map.asMap(), new Set(['7654301']));
+    for (const name of ['circle-opacity', 'circle-stroke-opacity']) {
+      const value = map.paint.get(`points ${name}`);
+      expect(opacityOf(value, '7654301')).toBe(1);
+      expect(opacityOf(value, '7654302')).toBeLessThan(0.5);
+    }
+  });
+
+  it('shows every point in full for null', () => {
+    const map = new PaintedMap();
+    fadeOtherPoints(map.asMap(), null);
+    expect(map.paint.get('points circle-opacity')).toBe(1);
+    expect(map.paint.get('points circle-stroke-opacity')).toBe(1);
+  });
+});
+
+describe('pointClicked', () => {
+  const underClick = ['7654301', '7654302', '7654303'];
+
+  it('takes the topmost point without faded ones', () => {
+    expect(pointClicked(underClick, null)).toBe('7654301');
+  });
+
+  it('takes the topmost of the points kept in full', () => {
+    expect(pointClicked(underClick, new Set(['7654302', '7654303']))).toBe(
+      '7654302',
+    );
+  });
+
+  it('takes the topmost point when every one is faded', () => {
+    expect(pointClicked(underClick, new Set(['7654309']))).toBe('7654301');
+  });
+
+  it('takes none without a point', () => {
+    expect(pointClicked([], null)).toBeUndefined();
+  });
+});
+
+describe('panIntoView', () => {
+  const size = {width: 400, height: 300};
+  const insets = {top: 10, right: 20, bottom: 80, left: 30};
+
+  it('does not pan for a point inside the insets', () => {
+    expect(panIntoView({x: 200, y: 150}, size, insets)).toEqual([0, 0]);
+    expect(panIntoView({x: 30, y: 220}, size, insets)).toEqual([0, 0]);
+  });
+
+  it('pans just far enough to bring a point past an edge inside', () => {
+    expect(panIntoView({x: -100, y: 150}, size, insets)).toEqual([-130, 0]);
+    expect(panIntoView({x: 500, y: 150}, size, insets)).toEqual([120, 0]);
+    expect(panIntoView({x: 200, y: -50}, size, insets)).toEqual([0, -60]);
+    expect(panIntoView({x: 200, y: 260}, size, insets)).toEqual([0, 40]);
+  });
+
+  it('pans on both axes for a point past a corner', () => {
+    expect(panIntoView({x: 450, y: 400}, size, insets)).toEqual([70, 180]);
   });
 });

@@ -72,7 +72,42 @@ export const ja: Messages = {
   arvFixedBoth: '両手法とも全地点で地盤増幅度（ARV）を1.0に固定しています。',
   equationSkippedDeep:
     '震源の深さが150 kmを超えるため、距離減衰式では予測しません。',
-  detailsMore: '詳しく見る',
+  detailsBreakdown: '内訳と観測点',
+  detailsStations: '観測点一覧',
+  breakdownTab: '内訳',
+  breakdownTitle: '比較の内訳',
+  breakdownCompared: count => `観測との比較（${count}地点）`,
+  breakdownSame: '同じ階級',
+  breakdownWithinOne: '差が1階級以内',
+  breakdownWithinOneNote: '（同じ階級を含む）',
+  breakdownBelowOne: '観測は震度1以上、予測は無感',
+  breakdownPredicted: '予測した全地点',
+  breakdownFelt: '震度1以上',
+  breakdownUnrecorded: 'うち観測記録なし',
+  breakdownStrong: '震度5強以上',
+  breakdownHelp:
+    '数字を選択すると、その地点だけを観測点一覧と各地図に表示します。',
+  stationsName: '観測点',
+  stationsHelp:
+    '予測か観測が震度1以上の地点です。行を選択すると、各地図のその観測点に印を付けます。',
+  stationsLegend:
+    '「—」は、観測では記録なし、予測では計算の対象外を意味します。「無感」は震度1未満の予測です。',
+  stationsLegendScenario:
+    '「—」は計算の対象外を意味します。「無感」は震度1未満の予測です。',
+  stationsNone: '震度1以上の観測点はありません。',
+  stationsSearch: '観測点名で検索',
+  stationsNoMatch: '該当する観測点はありません。観測点名を変更してください。',
+  stationsFilter: (method, condition) =>
+    `${method}の予測が${condition}の地点だけを表示しています。`,
+  stationsFilterConditions: {
+    same: '観測と同じ階級',
+    withinOne: '観測との差が1階級以内',
+    belowOne: '無感で、観測は震度1以上',
+    felt: '震度1以上',
+    unrecorded: '震度1以上で、観測記録なし',
+    strong: '震度5強以上',
+  },
+  stationsFilterClear: 'すべて表示',
   methodsOpen: '計算方法',
 
   disclaimer:

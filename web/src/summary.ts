@@ -6,7 +6,13 @@
  * compares with the observed classes, or how many stations it predicts.
  */
 
-import {Comparison, MethodScore, ScenarioCount} from './compare';
+import {
+  BreakdownChoice,
+  BreakdownPart,
+  Comparison,
+  MethodScore,
+  ScenarioCount,
+} from './compare';
 import {Language, formatCount, formatPercent} from './i18n';
 import {Messages} from './messages';
 import {Panels} from './panels';
@@ -24,6 +30,16 @@ interface Table {
   label: string;
   headings: string[];
   rows: Array<{method: 'model' | 'equation'; cells: string[]}>;
+}
+
+/** Returns a function that makes elements with text and a class name. */
+function elementMaker(document: Document) {
+  return (tag: string, text = '', className = ''): HTMLElement => {
+    const created = document.createElement(tag);
+    created.textContent = text;
+    created.className = className;
+    return created;
+  };
 }
 
 /** Returns the label of a class, or a dash for none. */
@@ -123,13 +139,7 @@ export function renderSummary(
     panels.scoring === 'comparison' && comparison !== null
       ? comparisonTable(panels, comparison, messages, language)
       : countTable(panels, counts, messages, language);
-  const document = container.ownerDocument;
-  const element = (tag: string, text = '', className = '') => {
-    const created = document.createElement(tag);
-    created.textContent = text;
-    created.className = className;
-    return created;
-  };
+  const element = elementMaker(container.ownerDocument);
   const tableElement = element('table', '', 'comparison');
   tableElement.setAttribute('aria-label', table.label);
   const headingRow = element('tr');
@@ -152,4 +162,181 @@ export function renderSummary(
   );
   tableElement.append(head, body);
   container.replaceChildren(tableElement);
+}
+
+interface BreakdownRow {
+  part: BreakdownPart;
+  label: string;
+  /** A note set smaller after the label, or the empty string for none. */
+  note: string;
+  /** Whether the row counts a part of the row above it. */
+  sub: boolean;
+  value: (score: MethodScore | null, count: ScenarioCount | null) => number;
+}
+
+/** A group of the breakdown, which has a table of its own. */
+interface BreakdownGroup {
+  heading: string;
+  rows: BreakdownRow[];
+}
+
+/** Returns the groups of the breakdown: the compared and all predicted. */
+function breakdownGroups(
+  comparison: Comparison,
+  messages: Messages,
+  language: Language,
+): BreakdownGroup[] {
+  const row = (
+    part: BreakdownPart,
+    label: string,
+    value: BreakdownRow['value'],
+    {note = '', sub = false} = {},
+  ): BreakdownRow => ({part, label, note, sub, value});
+  return [
+    {
+      heading: messages.breakdownCompared(
+        formatCount(comparison.compared, language),
+      ),
+      rows: [
+        row('same', messages.breakdownSame, score => score?.sameCount ?? 0),
+        row(
+          'withinOne',
+          messages.breakdownWithinOne,
+          score => score?.withinOneCount ?? 0,
+          {note: messages.breakdownWithinOneNote},
+        ),
+        row(
+          'belowOne',
+          messages.breakdownBelowOne,
+          score => score?.belowOne ?? 0,
+        ),
+      ],
+    },
+    {
+      heading: messages.breakdownPredicted,
+      rows: [
+        row('felt', messages.breakdownFelt, (_, count) => count?.felt ?? 0),
+        row(
+          'unrecorded',
+          messages.breakdownUnrecorded,
+          score => score?.unrecordedFelt ?? 0,
+          {sub: true},
+        ),
+        row(
+          'strong',
+          messages.breakdownStrong,
+          (_, count) => count?.strong ?? 0,
+        ),
+      ],
+    },
+  ];
+}
+
+/**
+ * Returns the table of a group of the breakdown. A count above zero is a
+ * button that chooses its stations, pressed when they are the chosen ones.
+ */
+function breakdownTable(
+  group: BreakdownGroup,
+  panels: Panels,
+  scores: Record<'model' | 'equation', MethodScore | null>,
+  counts: Record<'model' | 'equation', ScenarioCount | null>,
+  chosen: BreakdownChoice | null,
+  messages: Messages,
+  language: Language,
+  element: ReturnType<typeof elementMaker>,
+): HTMLElement {
+  const table = element('table', '', 'breakdown');
+  table.setAttribute('aria-label', group.heading);
+  const heading = element('th', group.heading);
+  heading.setAttribute('scope', 'col');
+  const headingRow = element('tr');
+  headingRow.append(
+    heading,
+    ...panels.rows.map(method =>
+      element(
+        'th',
+        method === 'model' ? messages.methodModel : messages.methodEquation,
+        ROW_CLASSES[method],
+      ),
+    ),
+  );
+  const head = element('thead');
+  head.append(headingRow);
+  const body = element('tbody');
+  body.append(
+    ...group.rows.map(({part, label, note, sub, value}) => {
+      const rowHeading = element('th', label);
+      rowHeading.setAttribute('scope', 'row');
+      if (note !== '') {
+        rowHeading.append(element('small', note));
+      }
+      const row = element('tr', '', sub ? 'sub' : '');
+      row.append(
+        rowHeading,
+        ...panels.rows.map(method => {
+          const count = value(scores[method], counts[method]);
+          if (count === 0) {
+            return element('td', formatCount(count, language));
+          }
+          const button = element('button', formatCount(count, language));
+          button.setAttribute('type', 'button');
+          button.setAttribute('data-method', method);
+          button.setAttribute('data-part', part);
+          button.setAttribute(
+            'aria-pressed',
+            String(chosen?.method === method && chosen.part === part),
+          );
+          const cell = element('td');
+          cell.append(button);
+          return cell;
+        }),
+      );
+      return row;
+    }),
+  );
+  table.append(head, body);
+  return table;
+}
+
+/**
+ * Replaces the content of a container with the breakdown of the comparison:
+ * a table for the compared stations and one for all those predicted, each
+ * with a column per shown method. Only past quakes as recorded have one; for
+ * the others the container is emptied.
+ * @param counts The counts of each method, which give the felt and strong
+ *     stations among all those predicted.
+ * @param chosen The count whose stations are chosen, or null for none.
+ */
+export function renderBreakdown(
+  container: HTMLElement,
+  panels: Panels,
+  comparison: Comparison | null,
+  counts: Record<'model' | 'equation', ScenarioCount | null>,
+  chosen: BreakdownChoice | null,
+  messages: Messages,
+  language: Language,
+): void {
+  if (panels.scoring !== 'comparison' || comparison === null) {
+    container.replaceChildren();
+    return;
+  }
+  const scores: Record<'model' | 'equation', MethodScore | null> = {
+    model: comparison.model,
+    equation: comparison.equation,
+  };
+  const element = elementMaker(container.ownerDocument);
+  const tables = breakdownGroups(comparison, messages, language).map(group =>
+    breakdownTable(
+      group,
+      panels,
+      scores,
+      counts,
+      chosen,
+      messages,
+      language,
+      element,
+    ),
+  );
+  container.replaceChildren(...tables);
 }

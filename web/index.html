@@ -172,6 +172,24 @@
                   <svg class="icon"><use href="#i-reset" /></svg>
                 </button>
               </div>
+              <div
+                data-ref="station-card"
+                id="station-card"
+                role="status"
+                hidden
+              >
+                <div class="station-top">
+                  <strong data-ref="station-name"></strong>
+                  <button
+                    data-ref="station-close"
+                    class="plain"
+                    data-i18n-attr="title:close aria-label:close"
+                  >
+                    <svg class="icon"><use href="#i-close" /></svg>
+                  </button>
+                </div>
+                <div data-ref="station-classes" id="station-classes"></div>
+              </div>
             </div>
           </div>
           <div id="below">
@@ -204,20 +222,80 @@
         <div data-ref="results" id="results" hidden>
           <div id="summary-row" aria-live="polite">
             <div data-ref="summary" id="summary"></div>
+          </div>
+          <p data-ref="equation-note" id="equation-note" hidden></p>
+          <p data-ref="training-note" id="training-note" hidden></p>
+          <button
+            data-ref="details-toggle"
+            id="more"
+            class="plain"
+            aria-expanded="false"
+            aria-controls="detail"
+          >
+            <span data-ref="details-label"></span>
+            <svg class="icon"><use href="#i-down" /></svg>
+          </button>
+          <div
+            data-ref="detail-tabs"
+            id="detail-tabs"
+            role="group"
+            data-i18n-attr="aria-label:detailsBreakdown"
+          >
             <button
-              data-ref="details-toggle"
-              id="more"
+              data-ref="breakdown-tab"
               class="plain"
+              data-part="breakdown"
               aria-expanded="false"
               aria-controls="detail"
             >
-              <span data-i18n="detailsMore"></span>
+              <span data-i18n="breakdownTab"></span>
+              <svg class="icon"><use href="#i-down" /></svg>
+            </button>
+            <button
+              class="plain"
+              data-part="stations"
+              aria-expanded="false"
+              aria-controls="detail"
+            >
+              <span data-i18n="detailsStations"></span>
               <svg class="icon"><use href="#i-down" /></svg>
             </button>
           </div>
-          <div data-ref="details" id="detail" hidden></div>
-          <p data-ref="equation-note" id="equation-note" hidden></p>
-          <p data-ref="training-note" id="training-note" hidden></p>
+          <div data-ref="details" id="detail" data-part="breakdown" hidden>
+            <section
+              data-ref="breakdown-part"
+              id="breakdown-part"
+              aria-labelledby="breakdown-title"
+            >
+              <h2 id="breakdown-title" data-i18n="breakdownTitle"></h2>
+              <div data-ref="breakdown"></div>
+              <p class="breakdown-help" data-i18n="breakdownHelp"></p>
+            </section>
+            <section id="stations-part" aria-labelledby="stations-title">
+              <div class="part-title">
+                <h2 id="stations-title" data-i18n="detailsStations"></h2>
+                <span data-ref="stations-count" role="status"></span>
+                <input
+                  data-ref="station-search"
+                  class="station-search"
+                  type="search"
+                  autocomplete="off"
+                  data-i18n-attr="placeholder:stationsSearch aria-label:stationsSearch"
+                />
+              </div>
+              <p data-ref="station-filter" class="station-filter" hidden>
+                <span data-ref="station-filter-text"></span>
+                <button
+                  data-ref="station-filter-clear"
+                  class="plain"
+                  type="button"
+                >
+                  <span data-i18n="stationsFilterClear"></span>
+                </button>
+              </p>
+              <div data-ref="station-list"></div>
+            </section>
+          </div>
           <div class="footnotes">
             <p data-ref="arv-note" id="arv-note"></p>
             <button

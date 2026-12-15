@@ -7,6 +7,7 @@
  */
 
 import {
+  ExpressionSpecification,
   GeoJSONSource,
   LngLatLike,
   Map as MapLibreMap,
@@ -34,6 +35,7 @@ const MULTIPLICATION_SIGN = String.fromCharCode(0xd7);
 const ZOOM_STEP = Math.log2(1.55);
 
 const epicenters = new WeakMap<MapLibreMap, Marker>();
+const chosenStations = new WeakMap<MapLibreMap, Marker>();
 
 /**
  * Keeps a map facing north. The maps of a group share only their center and
@@ -191,6 +193,49 @@ export function showPoints(
   void map.getSource<GeoJSONSource>(POINTS)?.setData(points);
 }
 
+const FADED_POINT_OPACITY = 0.15;
+/** The stations whose points fadeOtherPoints keeps in full, by map. */
+const keptPoints = new WeakMap<MapLibreMap, ReadonlySet<string>>();
+
+/**
+ * Fades the points of the stations other than some, so that those stand out
+ * among the rest, or shows every point in full for null.
+ */
+export function fadeOtherPoints(
+  map: MapLibreMap,
+  numbers: ReadonlySet<string> | null,
+): void {
+  const opacity: ExpressionSpecification | number =
+    numbers === null
+      ? 1
+      : [
+          'case',
+          ['in', ['get', 'number'], ['literal', [...numbers]]],
+          1,
+          FADED_POINT_OPACITY,
+        ];
+  map.setPaintProperty(POINTS, 'circle-opacity', opacity);
+  map.setPaintProperty(POINTS, 'circle-stroke-opacity', opacity);
+  if (numbers === null) {
+    keptPoints.delete(map);
+  } else {
+    keptPoints.set(map, numbers);
+  }
+}
+
+/**
+ * Returns the station of the point that a click takes among those under it,
+ * topmost first: the topmost kept in full, as a faded point may lie over it,
+ * or else the topmost.
+ * @param kept The stations kept in full, or null when none is faded.
+ */
+export function pointClicked(
+  underClick: readonly string[],
+  kept: ReadonlySet<string> | null,
+): string | undefined {
+  return underClick.find(number => kept?.has(number) ?? true) ?? underClick[0];
+}
+
 /**
  * Calls a function with the station number of a point that is clicked, and
  * shows a pointer over the points.
@@ -200,13 +245,17 @@ export function onPointClick(
   handler: (number: string, longitude: number, latitude: number) => void,
 ): void {
   map.on('click', POINTS, event => {
-    const feature = event.features?.[0];
-    if (feature === undefined) {
+    const number = pointClicked(
+      // Every feature of the points layer comes from showPoints.
+      (event.features ?? []).map(
+        feature => (feature.properties as PointProperties).number,
+      ),
+      keptPoints.get(map) ?? null,
+    );
+    if (number === undefined) {
       return;
     }
-    // Every feature of the points layer comes from showPoints.
-    const properties = feature.properties as PointProperties;
-    handler(properties.number, event.lngLat.lng, event.lngLat.lat);
+    handler(number, event.lngLat.lng, event.lngLat.lat);
   });
   map.on('mouseenter', POINTS, () => {
     map.getCanvas().style.cursor = 'pointer';
@@ -410,4 +459,84 @@ export function showEpicenter(
     .setLngLat([hypocenter.longitude, hypocenter.latitude])
     .addTo(map);
   epicenters.set(map, marker);
+}
+
+/** Rings the chosen station, or removes the ring for null. */
+export function showChosenStation(
+  map: MapLibreMap,
+  position: {longitude: number; latitude: number} | null,
+): void {
+  chosenStations.get(map)?.remove();
+  chosenStations.delete(map);
+  if (position === null) {
+    return;
+  }
+  const element = document.createElement('div');
+  element.className = 'chosen-station';
+  const marker = new Marker({element})
+    .setLngLat([position.longitude, position.latitude])
+    .addTo(map);
+  chosenStations.set(map, marker);
+}
+
+/** The room, in pixels, to keep between a point and each edge of a map. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * Returns how far, in pixels, to pan a map so that a point at x and y comes
+ * inside its insets: zero along an axis where it is already inside, else
+ * just far enough to bring it to the inset.
+ */
+export function panIntoView(
+  point: {x: number; y: number},
+  size: {width: number; height: number},
+  insets: Insets,
+): [number, number] {
+  const along = (at: number, low: number, high: number) =>
+    at < low ? at - low : at > high ? at - high : 0;
+  return [
+    along(point.x, insets.left, size.width - insets.right),
+    along(point.y, insets.top, size.height - insets.bottom),
+  ];
+}
+
+/**
+ * Pans a map at its zoom, if needed, so that a position lies inside its
+ * insets. The maps that follow it move with it. A pan still under way stops
+ * first, so that it does not carry the position out again.
+ */
+export function panToShow(
+  map: MapLibreMap,
+  position: {longitude: number; latitude: number},
+  insets: Insets,
+): void {
+  map.stop();
+  const container = map.getContainer();
+  const [x, y] = panIntoView(
+    map.project([position.longitude, position.latitude]),
+    {width: container.clientWidth, height: container.clientHeight},
+    insets,
+  );
+  if (x !== 0 || y !== 0) {
+    map.panBy([x, y]);
+  }
+}
+
+/** Returns whether every position lies within the view of a map. */
+export function allInView(
+  map: MapLibreMap,
+  positions: Iterable<{longitude: number; latitude: number}>,
+): boolean {
+  const bounds = map.getBounds();
+  for (const {longitude, latitude} of positions) {
+    if (!bounds.contains([longitude, latitude])) {
+      return false;
+    }
+  }
+  return true;
 }

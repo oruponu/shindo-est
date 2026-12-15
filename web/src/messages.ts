@@ -7,6 +7,7 @@
  * repository that holds Japanese.
  */
 
+import {BreakdownPart} from './compare';
 import {SourceField} from './source';
 
 /**
@@ -114,7 +115,57 @@ export interface Messages {
   arvFixedBoth: string;
   /** Why the equation is not shown for a quake deeper than its limit. */
   equationSkippedDeep: string;
-  detailsMore: string;
+  /**
+   * The button that opens the breakdown and the stations of a past quake, and
+   * the label of the tabs on a phone.
+   */
+  detailsBreakdown: string;
+  /**
+   * The stations: the button that opens them for an entered hypocenter, their
+   * tab on a phone, their heading, and the label of their table.
+   */
+  detailsStations: string;
+  /** The tab of the breakdown on a phone. */
+  breakdownTab: string;
+  breakdownTitle: string;
+  /** The heading of the stations compared with the record. */
+  breakdownCompared: (count: string) => string;
+  breakdownSame: string;
+  breakdownWithinOne: string;
+  breakdownWithinOneNote: string;
+  /** Compared stations that recorded 1 or more but were predicted below 1. */
+  breakdownBelowOne: string;
+  /** The heading of all the stations predicted at. */
+  breakdownPredicted: string;
+  breakdownFelt: string;
+  /** Of the stations predicted at 1 or more, those without a record. */
+  breakdownUnrecorded: string;
+  breakdownStrong: string;
+  /** How to choose the stations of a count. */
+  breakdownHelp: string;
+  /** The heading of the column of station names. */
+  stationsName: string;
+  /** Which stations the table lists, and how to mark one on the maps. */
+  stationsHelp: string;
+  /** What a dash and class 0 mean in the table of a past quake. */
+  stationsLegend: string;
+  /** What a dash and class 0 mean in the table of an entered hypocenter. */
+  stationsLegendScenario: string;
+  /** The line shown when no station is at intensity 1 or more. */
+  stationsNone: string;
+  /** The placeholder and label of the search by station name. */
+  stationsSearch: string;
+  /** The line shown when no station name matches the search. */
+  stationsNoMatch: string;
+  /**
+   * The line above the table when a count of the breakdown chose its
+   * stations: the name of a method and a condition on its prediction.
+   */
+  stationsFilter: (method: string, condition: string) => string;
+  /** The condition of each count, on the prediction of its method. */
+  stationsFilterConditions: Readonly<Record<BreakdownPart, string>>;
+  /** The button that shows every station again. */
+  stationsFilterClear: string;
   methodsOpen: string;
 
   // The footer.

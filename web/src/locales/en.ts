@@ -73,7 +73,43 @@ export const en: Messages = {
     'Both methods set the site amplification (ARV) to 1.0 at every station.',
   equationSkippedDeep:
     'The hypocenter is deeper than 150 km, so the attenuation relation gives no prediction.',
-  detailsMore: 'Details',
+  detailsBreakdown: 'Breakdown and stations',
+  detailsStations: 'Station list',
+  breakdownTab: 'Breakdown',
+  breakdownTitle: 'Breakdown of the comparison',
+  breakdownCompared: count =>
+    `Compared with the record (${count === '1' ? '1 station' : `${count} stations`})`,
+  breakdownSame: 'Same class',
+  breakdownWithinOne: 'Within one class',
+  breakdownWithinOneNote: '(same class included)',
+  breakdownBelowOne: 'Observed 1 or more, predicted below 1',
+  breakdownPredicted: 'All predicted stations',
+  breakdownFelt: 'Intensity 1 or more',
+  breakdownUnrecorded: 'Of these, without a record',
+  breakdownStrong: 'Intensity 5+ or more',
+  breakdownHelp:
+    'Choose a number to show only its stations in the station list and on each map.',
+  stationsName: 'Station',
+  stationsHelp:
+    'Stations where a prediction or the record is 1 or more. Choose a row to mark the station on each map.',
+  stationsLegend:
+    'A dash means no record in the observed column and not computed in a method column. 0 is a prediction below 1.',
+  stationsLegendScenario:
+    'A dash means not computed. 0 is a prediction below 1.',
+  stationsNone: 'No station is at intensity 1 or more.',
+  stationsSearch: 'Search by station name',
+  stationsNoMatch: 'No station matches. Try another station name.',
+  stationsFilter: (method, condition) =>
+    `Only the stations where ${method} predicts ${condition}.`,
+  stationsFilterConditions: {
+    same: 'the observed class',
+    withinOne: 'within one class of the observed',
+    belowOne: 'below 1 and the record is 1 or more',
+    felt: 'intensity 1 or more',
+    unrecorded: 'intensity 1 or more without a record',
+    strong: 'intensity 5+ or more',
+  },
+  stationsFilterClear: 'Show all',
   methodsOpen: 'Methods',
 
   disclaimer:
