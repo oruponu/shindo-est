@@ -7,6 +7,7 @@
  */
 
 import {
+  ExpressionSpecification,
   GeoJSONSource,
   LngLatLike,
   Map as MapLibreMap,
@@ -192,6 +193,49 @@ export function showPoints(
   void map.getSource<GeoJSONSource>(POINTS)?.setData(points);
 }
 
+const FADED_POINT_OPACITY = 0.15;
+/** The stations whose points fadeOtherPoints keeps in full, by map. */
+const keptPoints = new WeakMap<MapLibreMap, ReadonlySet<string>>();
+
+/**
+ * Fades the points of the stations other than some, so that those stand out
+ * among the rest, or shows every point in full for null.
+ */
+export function fadeOtherPoints(
+  map: MapLibreMap,
+  numbers: ReadonlySet<string> | null,
+): void {
+  const opacity: ExpressionSpecification | number =
+    numbers === null
+      ? 1
+      : [
+          'case',
+          ['in', ['get', 'number'], ['literal', [...numbers]]],
+          1,
+          FADED_POINT_OPACITY,
+        ];
+  map.setPaintProperty(POINTS, 'circle-opacity', opacity);
+  map.setPaintProperty(POINTS, 'circle-stroke-opacity', opacity);
+  if (numbers === null) {
+    keptPoints.delete(map);
+  } else {
+    keptPoints.set(map, numbers);
+  }
+}
+
+/**
+ * Returns the station of the point that a click takes among those under it,
+ * topmost first: the topmost kept in full, as a faded point may lie over it,
+ * or else the topmost.
+ * @param kept The stations kept in full, or null when none is faded.
+ */
+export function pointClicked(
+  underClick: readonly string[],
+  kept: ReadonlySet<string> | null,
+): string | undefined {
+  return underClick.find(number => kept?.has(number) ?? true) ?? underClick[0];
+}
+
 /**
  * Calls a function with the station number of a point that is clicked, and
  * shows a pointer over the points.
@@ -201,13 +245,17 @@ export function onPointClick(
   handler: (number: string, longitude: number, latitude: number) => void,
 ): void {
   map.on('click', POINTS, event => {
-    const feature = event.features?.[0];
-    if (feature === undefined) {
+    const number = pointClicked(
+      // Every feature of the points layer comes from showPoints.
+      (event.features ?? []).map(
+        feature => (feature.properties as PointProperties).number,
+      ),
+      keptPoints.get(map) ?? null,
+    );
+    if (number === undefined) {
       return;
     }
-    // Every feature of the points layer comes from showPoints.
-    const properties = feature.properties as PointProperties;
-    handler(properties.number, event.lngLat.lng, event.lngLat.lat);
+    handler(number, event.lngLat.lng, event.lngLat.lat);
   });
   map.on('mouseenter', POINTS, () => {
     map.getCanvas().style.cursor = 'pointer';

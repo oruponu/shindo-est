@@ -2276,6 +2276,44 @@ footer {
   content: '';
 }
 
+/*
+ * A count that shows only its stations, underlined as it can be pressed. The
+ * padding, taken back by the margin, keeps the pressed one in place.
+ */
+.breakdown td button {
+  margin-right: -6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.breakdown td button[aria-pressed='true'] {
+  background: var(--blue);
+  color: white;
+  text-decoration: none;
+}
+
+.breakdown-help {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+/* The line above the table while it shows only the stations of a count. */
+.station-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin-bottom: 6px;
+  padding: 2px 12px;
+  border-radius: 6px;
+  background: var(--wash);
+  font-size: 13.5px;
+}
+
 /* The chosen station: its card on the maps and its ring. */
 #station-card {
   position: absolute;

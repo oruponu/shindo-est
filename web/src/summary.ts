@@ -6,7 +6,13 @@
  * compares with the observed classes, or how many stations it predicts.
  */
 
-import {Comparison, MethodScore, ScenarioCount} from './compare';
+import {
+  BreakdownChoice,
+  BreakdownPart,
+  Comparison,
+  MethodScore,
+  ScenarioCount,
+} from './compare';
 import {Language, formatCount, formatPercent} from './i18n';
 import {Messages} from './messages';
 import {Panels} from './panels';
@@ -159,6 +165,7 @@ export function renderSummary(
 }
 
 interface BreakdownRow {
+  part: BreakdownPart;
   label: string;
   /** A note set smaller after the label, or the empty string for none. */
   note: string;
@@ -180,41 +187,61 @@ function breakdownGroups(
   language: Language,
 ): BreakdownGroup[] {
   const row = (
+    part: BreakdownPart,
     label: string,
     value: BreakdownRow['value'],
     {note = '', sub = false} = {},
-  ): BreakdownRow => ({label, note, sub, value});
+  ): BreakdownRow => ({part, label, note, sub, value});
   return [
     {
       heading: messages.breakdownCompared(
         formatCount(comparison.compared, language),
       ),
       rows: [
-        row(messages.breakdownSame, score => score?.sameCount ?? 0),
-        row(messages.breakdownWithinOne, score => score?.withinOneCount ?? 0, {
-          note: messages.breakdownWithinOneNote,
-        }),
-        row(messages.breakdownBelowOne, score => score?.belowOne ?? 0),
+        row('same', messages.breakdownSame, score => score?.sameCount ?? 0),
+        row(
+          'withinOne',
+          messages.breakdownWithinOne,
+          score => score?.withinOneCount ?? 0,
+          {note: messages.breakdownWithinOneNote},
+        ),
+        row(
+          'belowOne',
+          messages.breakdownBelowOne,
+          score => score?.belowOne ?? 0,
+        ),
       ],
     },
     {
       heading: messages.breakdownPredicted,
       rows: [
-        row(messages.breakdownFelt, (_, count) => count?.felt ?? 0),
-        row(messages.breakdownUnrecorded, score => score?.unrecordedFelt ?? 0, {
-          sub: true,
-        }),
-        row(messages.breakdownStrong, (_, count) => count?.strong ?? 0),
+        row('felt', messages.breakdownFelt, (_, count) => count?.felt ?? 0),
+        row(
+          'unrecorded',
+          messages.breakdownUnrecorded,
+          score => score?.unrecordedFelt ?? 0,
+          {sub: true},
+        ),
+        row(
+          'strong',
+          messages.breakdownStrong,
+          (_, count) => count?.strong ?? 0,
+        ),
       ],
     },
   ];
 }
 
+/**
+ * Returns the table of a group of the breakdown. A count above zero is a
+ * button that chooses its stations, pressed when they are the chosen ones.
+ */
 function breakdownTable(
   group: BreakdownGroup,
   panels: Panels,
   scores: Record<'model' | 'equation', MethodScore | null>,
   counts: Record<'model' | 'equation', ScenarioCount | null>,
+  chosen: BreakdownChoice | null,
   messages: Messages,
   language: Language,
   element: ReturnType<typeof elementMaker>,
@@ -238,7 +265,7 @@ function breakdownTable(
   head.append(headingRow);
   const body = element('tbody');
   body.append(
-    ...group.rows.map(({label, note, sub, value}) => {
+    ...group.rows.map(({part, label, note, sub, value}) => {
       const rowHeading = element('th', label);
       rowHeading.setAttribute('scope', 'row');
       if (note !== '') {
@@ -247,12 +274,23 @@ function breakdownTable(
       const row = element('tr', '', sub ? 'sub' : '');
       row.append(
         rowHeading,
-        ...panels.rows.map(method =>
-          element(
-            'td',
-            formatCount(value(scores[method], counts[method]), language),
-          ),
-        ),
+        ...panels.rows.map(method => {
+          const count = value(scores[method], counts[method]);
+          if (count === 0) {
+            return element('td', formatCount(count, language));
+          }
+          const button = element('button', formatCount(count, language));
+          button.setAttribute('type', 'button');
+          button.setAttribute('data-method', method);
+          button.setAttribute('data-part', part);
+          button.setAttribute(
+            'aria-pressed',
+            String(chosen?.method === method && chosen.part === part),
+          );
+          const cell = element('td');
+          cell.append(button);
+          return cell;
+        }),
       );
       return row;
     }),
@@ -268,12 +306,14 @@ function breakdownTable(
  * the others the container is emptied.
  * @param counts The counts of each method, which give the felt and strong
  *     stations among all those predicted.
+ * @param chosen The count whose stations are chosen, or null for none.
  */
 export function renderBreakdown(
   container: HTMLElement,
   panels: Panels,
   comparison: Comparison | null,
   counts: Record<'model' | 'equation', ScenarioCount | null>,
+  chosen: BreakdownChoice | null,
   messages: Messages,
   language: Language,
 ): void {
@@ -287,7 +327,16 @@ export function renderBreakdown(
   };
   const element = elementMaker(container.ownerDocument);
   const tables = breakdownGroups(comparison, messages, language).map(group =>
-    breakdownTable(group, panels, scores, counts, messages, language, element),
+    breakdownTable(
+      group,
+      panels,
+      scores,
+      counts,
+      chosen,
+      messages,
+      language,
+      element,
+    ),
   );
   container.replaceChildren(...tables);
 }

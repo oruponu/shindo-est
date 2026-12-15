@@ -11,7 +11,12 @@ import './fonts';
 
 import {Map as MapLibreMap} from 'maplibre-gl';
 
-import {MethodClasses} from './compare';
+import {
+  BREAKDOWN_PARTS,
+  BreakdownChoice,
+  MethodClasses,
+  breakdownStations,
+} from './compare';
 import {debounce} from './debounce';
 import {
   StationRow,
@@ -49,6 +54,7 @@ import {
   addAttribution,
   addZoomButtons,
   createMap,
+  fadeOtherPoints,
   fitView,
   onPointClick,
   revealMaps,
@@ -422,6 +428,11 @@ class Page {
   private drawnEquation = false;
   /** The classes the table of stations was last filled with. */
   private tabled: StationClasses | null = null;
+  /** The count of the breakdown whose stations are shown, and those. */
+  private chosenPart: {
+    choice: BreakdownChoice;
+    stations: ReadonlySet<string>;
+  } | null = null;
 
   constructor(
     private readonly data: Data,
@@ -537,8 +548,8 @@ class Page {
 
   /**
    * Wires the choice of a station: its points on the maps, the button that
-   * closes its card, the controls that open the details, and the search of
-   * the table.
+   * closes its card, the controls that open the details, the search of the
+   * table, and the counts of the breakdown that choose its stations.
    */
   private watchStations(): void {
     for (const map of Object.values(this.maps)) {
@@ -575,6 +586,101 @@ class Page {
         this.filterStations();
       },
     );
+    element('breakdown', HTMLElement).addEventListener('click', event => {
+      const button =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>('button[data-part]')
+          : null;
+      const part = BREAKDOWN_PARTS.find(
+        known => known === button?.dataset.part,
+      );
+      const method = button?.dataset.method;
+      if (part === undefined || (method !== 'model' && method !== 'equation')) {
+        return;
+      }
+      this.choosePart({method, part});
+      // A phone turns to the table, which hides the button pressed.
+      if (button?.checkVisibility() === false) {
+        element('station-filter-clear', HTMLButtonElement).focus();
+      }
+    });
+    element('station-filter-clear', HTMLButtonElement).addEventListener(
+      'click',
+      () => {
+        this.choosePart(null);
+        // The button hides with its line.
+        element('station-search', HTMLInputElement).focus();
+      },
+    );
+  }
+
+  /**
+   * Shows only the stations of a count of the breakdown, in the table and on
+   * the maps, or every station for null or the count already chosen. A phone
+   * turns to the table to show them.
+   */
+  private choosePart(choice: BreakdownChoice | null): void {
+    const last = this.chosenPart?.choice;
+    if (
+      choice === null ||
+      (last?.method === choice.method && last.part === choice.part)
+    ) {
+      this.chosenPart = null;
+    } else {
+      const view = this.state.currentView();
+      const {sites, model, equation} = this.predictionFor(view);
+      this.chosenPart = {
+        choice,
+        stations: breakdownStations(
+          view.quake,
+          sites,
+          model,
+          equation === null ? null : toMethodClasses(equation),
+          choice.method,
+          choice.part,
+        ),
+      };
+    }
+    const chosen = this.chosenPart?.choice;
+    for (const button of element(
+      'breakdown',
+      HTMLElement,
+    ).querySelectorAll<HTMLElement>('button[data-part]')) {
+      button.setAttribute(
+        'aria-pressed',
+        String(
+          chosen?.method === button.dataset.method &&
+            chosen?.part === button.dataset.part,
+        ),
+      );
+    }
+    this.showChosenPart();
+    if (chosen !== undefined) {
+      this.showDetails(true, 'stations');
+    }
+  }
+
+  /**
+   * Shows the line of the chosen count above the table, fades the points of
+   * the other stations, and leaves only the chosen stations' rows in the
+   * table.
+   */
+  private showChosenPart(): void {
+    const chosen = this.chosenPart;
+    element('station-filter', HTMLElement).hidden = chosen === null;
+    if (chosen !== null) {
+      const {method, part} = chosen.choice;
+      const messages = this.messages;
+      element('station-filter-text', HTMLElement).textContent =
+        messages.stationsFilter(
+          method === 'model' ? messages.methodModel : messages.methodEquation,
+          messages.stationsFilterConditions[part],
+        );
+    }
+    for (const map of Object.values(this.maps)) {
+      fadeOtherPoints(map, chosen?.stations ?? null);
+    }
+    this.filterStations();
   }
 
   /**
@@ -883,10 +989,17 @@ class Page {
     const classes = stationClasses(view, prediction, panels, messages);
     if (this.isNewSource(view)) {
       // A new quake, mode, or hypocenter starts with every station in the
-      // table.
+      // table and on the maps.
       element('station-search', HTMLInputElement).value = '';
-      this.filterStations();
+      this.chosenPart = null;
+    } else if (
+      this.chosenPart !== null &&
+      !panels.rows.includes(this.chosenPart.choice.method)
+    ) {
+      // Hiding the equation takes away the counts it had.
+      this.chosenPart = null;
     }
+    this.showChosenPart();
     this.showChosenStation(view, classes);
     if (!element('details', HTMLElement).hidden) {
       this.showStationTable(view, classes);
@@ -904,6 +1017,7 @@ class Page {
       panels,
       results.comparison,
       results.counts,
+      this.chosenPart?.choice ?? null,
       messages,
       view.language,
     );
@@ -1173,17 +1287,21 @@ class Page {
 
   /**
    * Shows only the rows of the table whose station names match the search,
-   * puts the number shown beside the heading, and shows the no-match line
-   * when none is shown. Hides the search when there is no table.
+   * among the stations of the chosen count, puts the number shown beside the
+   * heading, and shows the no-match line when none is shown. Hides the search
+   * when there is no table.
    */
   private filterStations(): void {
     const list = element('station-list', HTMLElement);
     const search = element('station-search', HTMLInputElement);
+    const chosen = this.chosenPart?.stations ?? null;
     const rows = [...list.querySelectorAll<HTMLTableRowElement>('tbody tr')];
     let shown = 0;
     for (const row of rows) {
-      const name = row.querySelector('button')?.textContent ?? '';
-      row.hidden = !matchesStationName(name, search.value);
+      const name = row.querySelector<HTMLElement>('button[data-number]');
+      row.hidden =
+        !matchesStationName(name?.textContent ?? '', search.value) ||
+        (chosen !== null && !chosen.has(name?.dataset.number ?? ''));
       shown += row.hidden ? 0 : 1;
     }
     search.hidden = rows.length === 0;

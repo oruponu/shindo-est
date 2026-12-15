@@ -85,6 +85,8 @@ export const ja: Messages = {
   breakdownFelt: '震度1以上',
   breakdownUnrecorded: 'うち観測記録なし',
   breakdownStrong: '震度5強以上',
+  breakdownHelp:
+    '数字を選択すると、その地点だけを観測点一覧と各地図に表示します。',
   stationsName: '観測点',
   stationsHelp:
     '予測か観測が震度1以上の地点です。行を選択すると、各地図のその観測点に印を付けます。',
@@ -95,6 +97,17 @@ export const ja: Messages = {
   stationsNone: '震度1以上の観測点はありません。',
   stationsSearch: '観測点名で検索',
   stationsNoMatch: '該当する観測点はありません。観測点名を変更してください。',
+  stationsFilter: (method, condition) =>
+    `${method}の予測が${condition}の地点だけを表示しています。`,
+  stationsFilterConditions: {
+    same: '観測と同じ階級',
+    withinOne: '観測との差が1階級以内',
+    belowOne: '無感で、観測は震度1以上',
+    felt: '震度1以上',
+    unrecorded: '震度1以上で、観測記録なし',
+    strong: '震度5強以上',
+  },
+  stationsFilterClear: 'すべて表示',
   methodsOpen: '計算方法',
 
   disclaimer:

@@ -87,6 +87,8 @@ export const en: Messages = {
   breakdownFelt: 'Intensity 1 or more',
   breakdownUnrecorded: 'Of these, without a record',
   breakdownStrong: 'Intensity 5+ or more',
+  breakdownHelp:
+    'Choose a number to show only its stations in the station list and on each map.',
   stationsName: 'Station',
   stationsHelp:
     'Stations where a prediction or the record is 1 or more. Choose a row to mark the station on each map.',
@@ -97,6 +99,17 @@ export const en: Messages = {
   stationsNone: 'No station is at intensity 1 or more.',
   stationsSearch: 'Search by station name',
   stationsNoMatch: 'No station matches. Try another station name.',
+  stationsFilter: (method, condition) =>
+    `Only the stations where ${method} predicts ${condition}.`,
+  stationsFilterConditions: {
+    same: 'the observed class',
+    withinOne: 'within one class of the observed',
+    belowOne: 'below 1 and the record is 1 or more',
+    felt: 'intensity 1 or more',
+    unrecorded: 'intensity 1 or more without a record',
+    strong: 'intensity 5+ or more',
+  },
+  stationsFilterClear: 'Show all',
   methodsOpen: 'Methods',
 
   disclaimer:

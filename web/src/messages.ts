@@ -7,6 +7,7 @@
  * repository that holds Japanese.
  */
 
+import {BreakdownPart} from './compare';
 import {SourceField} from './source';
 
 /**
@@ -140,6 +141,8 @@ export interface Messages {
   /** Of the stations predicted at 1 or more, those without a record. */
   breakdownUnrecorded: string;
   breakdownStrong: string;
+  /** How to choose the stations of a count. */
+  breakdownHelp: string;
   /** The heading of the column of station names. */
   stationsName: string;
   /** Which stations the table lists, and how to mark one on the maps. */
@@ -154,6 +157,15 @@ export interface Messages {
   stationsSearch: string;
   /** The line shown when no station name matches the search. */
   stationsNoMatch: string;
+  /**
+   * The line above the table when a count of the breakdown chose its
+   * stations: the name of a method and a condition on its prediction.
+   */
+  stationsFilter: (method: string, condition: string) => string;
+  /** The condition of each count, on the prediction of its method. */
+  stationsFilterConditions: Readonly<Record<BreakdownPart, string>>;
+  /** The button that shows every station again. */
+  stationsFilterClear: string;
   methodsOpen: string;
 
   // The footer.

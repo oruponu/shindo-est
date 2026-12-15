@@ -3,7 +3,12 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {Comparison, MethodScore, ScenarioCount} from './compare';
+import {
+  BreakdownChoice,
+  Comparison,
+  MethodScore,
+  ScenarioCount,
+} from './compare';
 import {Language} from './i18n';
 import {ja} from './locales/ja';
 import {Messages} from './messages';
@@ -181,6 +186,7 @@ describe('renderBreakdown', () => {
     panels: Panels,
     comparison: Comparison | null,
     counts: Counts,
+    chosen: BreakdownChoice | null = null,
   ): FakeElement {
     const container = new FakeDocument().createElement('div');
     // renderBreakdown uses only the members that FakeElement has.
@@ -189,6 +195,7 @@ describe('renderBreakdown', () => {
       panels,
       comparison,
       counts,
+      chosen,
       ja,
       'ja',
     );
@@ -202,7 +209,13 @@ describe('renderBreakdown', () => {
   ): string[][] {
     return render(panels, comparison, counts)
       .all('tr')
-      .map(row => row.children.map(cell => cell.textContent));
+      .map(row =>
+        row.children.map(
+          cell =>
+            cell.textContent ||
+            cell.children.map(child => child.textContent).join(''),
+        ),
+      );
   }
 
   /** Returns a score with the counts of the breakdown. */
@@ -297,6 +310,42 @@ describe('renderBreakdown', () => {
     });
     expect(shown[0]).toEqual([ja.breakdownCompared('2,000'), ja.methodModel]);
     expect(shown[1]).toEqual([ja.breakdownSame, '1,281']);
+  });
+
+  it('lets each count above zero choose its stations', () => {
+    const container = render(panelsFor('past', 10, false), comparison, {
+      model: count(2087, 0),
+      equation: null,
+    });
+    expect(
+      container
+        .all('button')
+        .map(button => [
+          button.attributes.get('data-method'),
+          button.attributes.get('data-part'),
+          button.textContent,
+        ]),
+    ).toEqual([
+      ['model', 'same', '1,281'],
+      ['model', 'withinOne', '1,916'],
+      ['model', 'belowOne', '167'],
+      ['model', 'felt', '2,087'],
+      ['model', 'unrecorded', '304'],
+    ]);
+  });
+
+  it('marks the chosen count as pressed', () => {
+    const container = render(
+      panelsFor('past', 10, true),
+      comparison,
+      {model: count(2087, 55), equation: count(2133, 77)},
+      {method: 'equation', part: 'belowOne'},
+    );
+    const pressed = container
+      .all('button')
+      .filter(button => button.attributes.get('aria-pressed') === 'true')
+      .map(button => button.textContent);
+    expect(pressed).toEqual(['281']);
   });
 
   it('shows nothing without a comparison', () => {

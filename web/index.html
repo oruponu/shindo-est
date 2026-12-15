@@ -269,6 +269,7 @@
             >
               <h2 id="breakdown-title" data-i18n="breakdownTitle"></h2>
               <div data-ref="breakdown"></div>
+              <p class="breakdown-help" data-i18n="breakdownHelp"></p>
             </section>
             <section id="stations-part" aria-labelledby="stations-title">
               <div class="part-title">
@@ -282,6 +283,16 @@
                   data-i18n-attr="placeholder:stationsSearch aria-label:stationsSearch"
                 />
               </div>
+              <p data-ref="station-filter" class="station-filter" hidden>
+                <span data-ref="station-filter-text"></span>
+                <button
+                  data-ref="station-filter-clear"
+                  class="plain"
+                  type="button"
+                >
+                  <span data-i18n="stationsFilterClear"></span>
+                </button>
+              </p>
               <div data-ref="station-list"></div>
             </section>
           </div>
