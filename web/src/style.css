@@ -1788,14 +1788,15 @@ footer {
     grid-template-columns: 100%;
   }
 
+  /* Every tab is as tall as the tallest, so their underlines line up. */
   .caption {
     gap: 0;
     margin: 5px 0 10px;
+    align-items: stretch;
   }
 
   .key {
     padding: 7px 0;
-    gap: 6px;
     cursor: pointer;
     font-size: 14px;
     border-bottom: 2px solid var(--line);
@@ -1804,6 +1805,21 @@ footer {
 
   .key[aria-pressed='true'] {
     border-color: currentcolor;
+  }
+
+  /* The mark leads the first line, so a name that wraps stays beside it. */
+  .key {
+    display: block;
+    align-content: center;
+    text-align: center;
+  }
+
+  /* Centers the mark on the first line; vertical-align: middle sits lower. */
+  .key:before {
+    display: inline-block;
+    margin-top: calc((1lh - 8px) / 2);
+    margin-right: 6px;
+    vertical-align: top;
   }
 
   .key:before,
@@ -1888,7 +1904,10 @@ footer {
 
   .key {
     font-size: 13px;
-    gap: 5px;
+  }
+
+  .key:before {
+    margin-right: 5px;
   }
 
   .legend {
