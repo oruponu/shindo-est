@@ -154,12 +154,14 @@ header {
   padding: 13px 0 10px;
 }
 
+/* A long page title wraps, so the header's buttons stay on the page. */
 .title {
   gap: 19px;
-  white-space: nowrap;
+  min-width: 0;
 }
 
 .logo {
+  white-space: nowrap;
   font-weight: 750;
   letter-spacing: -0.035em;
   font-size: 25px;
@@ -1194,10 +1196,6 @@ pre {
     flex-shrink: 0;
   }
 
-  .title {
-    flex-shrink: 0;
-  }
-
   #summary-row {
     position: relative;
   }
@@ -1298,7 +1296,9 @@ header {
   margin-left: -10px;
 }
 
+/* The name shortens to leave room for a long hypocenter button. */
 #events #pick {
+  min-width: 0;
   font-size: 18px;
   font-weight: 700;
   max-width: 340px;
@@ -2085,6 +2085,14 @@ footer {
 
   #events #custom svg {
     display: none;
+  }
+
+  /* Beside a wrapped page title, a long label still needs two lines. */
+  #tools {
+    flex-shrink: 1;
+    white-space: normal;
+    text-align: left;
+    line-height: 1.25;
   }
 }
 
