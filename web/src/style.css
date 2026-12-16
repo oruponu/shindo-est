@@ -1953,8 +1953,11 @@ footer {
     width: 24%;
   }
 
+  /* A count of stations breaks before its unit, not into the next cell. */
   .comparison tbody td {
     font-size: 14px;
+    white-space: normal;
+    word-break: keep-all;
   }
 
   .comparison tbody th:before {
