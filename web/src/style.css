@@ -16,6 +16,8 @@
   --wash: #edf5fb;
   --edge: #b8ccdb;
   --ocean: #e5f2fb;
+  /* A magnifier drawn like the icons in index.html, in --muted. */
+  --search-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234d6679' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 5 5'/%3E%3C/svg%3E");
   --col: clamp(16px, 2.3vw, 32px);
   --font-family:
     'Noto Sans Variable', 'Noto Sans JP Variable', 'Hiragino Sans', Meiryo,
@@ -1603,7 +1605,11 @@ footer {
   border: 1px solid var(--edge);
   border-radius: 6px;
   min-height: 40px;
-  padding: 5px 12px;
+  padding: 5px 12px 5px 38px;
+  background-image: var(--search-icon);
+  background-repeat: no-repeat;
+  background-position: 12px center;
+  background-size: 17px;
 }
 
 #found {
@@ -2216,9 +2222,13 @@ footer {
   min-width: 0;
   min-height: 36px;
   margin: 0 0 8px auto;
-  padding: 5px 12px;
+  padding: 5px 12px 5px 34px;
   border: 1px solid var(--edge);
   border-radius: 6px;
+  background-image: var(--search-icon);
+  background-repeat: no-repeat;
+  background-position: 11px center;
+  background-size: 16px;
   font-size: 14px;
 }
 
