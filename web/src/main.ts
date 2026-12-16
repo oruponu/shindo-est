@@ -1786,7 +1786,11 @@ class Page {
     }
   }
 
-  /** Returns a table row whose name chooses the station or clears it. */
+  /**
+   * Returns a table row that chooses the station or clears it. The name's
+   * button serves the keyboard; its clicks reach the row's listener. A click
+   * that ends a selection of text in the row chooses nothing.
+   */
   private stationTableRow(
     row: StationRow,
     classes: StationClasses,
@@ -1794,7 +1798,16 @@ class Page {
     const tableRow = document.createElement('tr');
     const name = create('button', row.name, 'plain');
     name.dataset.number = row.number;
-    name.addEventListener('click', () => {
+    tableRow.addEventListener('click', event => {
+      const selection = getSelection();
+      if (
+        event.target !== name &&
+        selection !== null &&
+        !selection.isCollapsed &&
+        selection.containsNode(tableRow, true)
+      ) {
+        return;
+      }
       const chosen = this.state.currentView().station === row.number;
       void this.state.selectStation(chosen ? null : row.number);
     });
