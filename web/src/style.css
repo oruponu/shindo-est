@@ -2486,7 +2486,24 @@ footer {
   text-align: left;
 }
 
-.stations .chosen {
+/* A row chooses its station, so it reads as one link under the pointer. */
+.stations tbody tr {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .stations tbody tr:hover {
+    background: #f4f9fd;
+  }
+
+  .stations tbody tr:hover .plain {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+
+.stations .chosen,
+.stations .chosen:hover {
   background: var(--wash);
 }
 
