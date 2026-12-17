@@ -132,7 +132,7 @@ function byNumber(stations: Station[]): ReadonlyMap<string, Station> {
 
 /** Returns the element of a type that the page marks with a data-ref. */
 function element<T extends HTMLElement>(ref: string, type: new () => T): T {
-  const found = document.querySelector(`[data-ref="${ref}"]`);
+  const found = document.querySelector<Element>(`[data-ref="${ref}"]`);
   if (!(found instanceof type)) {
     throw new Error(`the page has no ${type.name} marked ${ref}`);
   }
@@ -515,8 +515,11 @@ class Page {
     stations: ReadonlySet<string>;
   } | null = null;
 
+  /**
+   * @param publicData The data served with the page, which the page can go
+   *     back to.
+   */
   constructor(
-    /** The data served with the page, which the page can go back to. */
     private readonly publicData: Data,
     private readonly maps: Record<Method, MapLibreMap>,
     private readonly group: MapGroup,
@@ -658,9 +661,11 @@ class Page {
         methods.showModal();
       },
     );
-    methods.querySelector('.exit')?.addEventListener('click', () => {
-      methods.close();
-    });
+    methods
+      .querySelector<HTMLElement>('.exit')
+      ?.addEventListener('click', () => {
+        methods.close();
+      });
     this.watchSettings();
     this.watchChooser();
     this.watchSourceForm();
@@ -680,9 +685,11 @@ class Page {
     });
     // The button stays hidden until there is data to show and set.
     toggle.hidden = false;
-    dialog.querySelector('.exit')?.addEventListener('click', () => {
-      dialog.close();
-    });
+    dialog
+      .querySelector<HTMLElement>('.exit')
+      ?.addEventListener('click', () => {
+        dialog.close();
+      });
     for (const input of dialog.querySelectorAll<HTMLInputElement>(
       'input[name="offset"]',
     )) {
@@ -1169,7 +1176,7 @@ class Page {
       this.showQuakeList();
       chooser.showModal();
       list
-        .querySelector('[aria-current="true"]')
+        .querySelector<HTMLElement>('[aria-current="true"]')
         ?.scrollIntoView({block: 'nearest'});
       if (!this.phone.matches) {
         filter.focus();
@@ -1183,9 +1190,11 @@ class Page {
         list.querySelector<HTMLButtonElement>('.event')?.click();
       }
     });
-    chooser.querySelector('.exit')?.addEventListener('click', () => {
-      chooser.close();
-    });
+    chooser
+      .querySelector<HTMLElement>('.exit')
+      ?.addEventListener('click', () => {
+        chooser.close();
+      });
   }
 
   /**
@@ -1222,7 +1231,7 @@ class Page {
       source.dialog.close();
       void this.state.enterScenario(entry.hypocenter);
     });
-    for (const exit of source.dialog.querySelectorAll('.exit')) {
+    for (const exit of source.dialog.querySelectorAll<HTMLElement>('.exit')) {
       exit.addEventListener('click', () => {
         source.dialog.close();
       });
@@ -1912,7 +1921,7 @@ function watchSources(): void {
     openSources,
   );
   const sources = element('sources', HTMLDialogElement);
-  sources.querySelector('.exit')?.addEventListener('click', () => {
+  sources.querySelector<HTMLElement>('.exit')?.addEventListener('click', () => {
     sources.close();
   });
 }
