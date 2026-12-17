@@ -515,8 +515,11 @@ class Page {
     stations: ReadonlySet<string>;
   } | null = null;
 
+  /**
+   * @param publicData The data served with the page, which the page can go
+   *     back to.
+   */
   constructor(
-    /** The data served with the page, which the page can go back to. */
     private readonly publicData: Data,
     private readonly maps: Record<Method, MapLibreMap>,
     private readonly group: MapGroup,
