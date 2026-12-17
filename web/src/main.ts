@@ -129,6 +129,11 @@ const STATION_ROOM = 1 / 6;
 const CARD_ROOM = 16;
 /** The widths at which the page shows one map at a time. */
 const PHONE_QUERY = '(max-width: 820px)';
+/**
+ * The maps shown while the data loads: those of the quake the page opens on,
+ * which is shallow enough for the equation.
+ */
+const LOADING_PANELS = panelsFor('past', 0, true);
 /** How long typing in the form pauses before it is checked. */
 const TYPING_PAUSE_MS = 200;
 
@@ -2004,6 +2009,14 @@ async function main(): Promise<void> {
   showFrame();
   const {maps, group, attributions, ready} = createMaps();
   let page: Page | null = null;
+  const phone = matchMedia(PHONE_QUERY);
+  const showLoadingMaps = () => {
+    if (page === null) {
+      showMaps(maps, group, LOADING_PANELS, 'model', phone.matches);
+    }
+  };
+  showLoadingMaps();
+  phone.addEventListener('change', showLoadingMaps);
   i18n.onChange(() => {
     showStaticText(i18n);
     showFailureText();
