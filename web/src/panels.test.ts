@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {equationComputed, panelsFor, tabbedMap} from './panels';
+import {equationComputed, panelsFor, shownMaps, tabbedMap} from './panels';
 
 describe('equationComputed', () => {
   it('computes the equation down to 150 km', () => {
@@ -77,5 +77,24 @@ describe('tabbedMap', () => {
     expect(tabbedMap(panelsFor('scenario', 30, true), 'observed')).toBe(
       'model',
     );
+  });
+});
+
+describe('shownMaps', () => {
+  it('shows every map of the panels on a wide screen', () => {
+    expect(shownMaps(panelsFor('past', 40, true), 'model', false)).toEqual([
+      'observed',
+      'model',
+      'equation',
+    ]);
+  });
+
+  it('shows only the tabbed map on a phone', () => {
+    expect(shownMaps(panelsFor('past', 40, true), 'observed', true)).toEqual([
+      'observed',
+    ]);
+    expect(shownMaps(panelsFor('past', 40, false), 'equation', true)).toEqual([
+      'model',
+    ]);
   });
 });

@@ -63,3 +63,15 @@ export function panelsFor(
 export function tabbedMap(panels: Panels, chosen: Method): Method {
   return panels.maps.includes(chosen) ? chosen : 'model';
 }
+
+/**
+ * Returns the maps on screen: every map of the panels, or on a phone the one
+ * chosen with the tabs.
+ */
+export function shownMaps(
+  panels: Panels,
+  chosen: Method,
+  phone: boolean,
+): Method[] {
+  return phone ? [tabbedMap(panels, chosen)] : panels.maps;
+}

@@ -82,7 +82,14 @@ import {
   initialQuake,
   pageResults,
 } from './page';
-import {Method, Panels, equationComputed, panelsFor, tabbedMap} from './panels';
+import {
+  Method,
+  Panels,
+  equationComputed,
+  panelsFor,
+  shownMaps,
+  tabbedMap,
+} from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {
@@ -122,6 +129,11 @@ const STATION_ROOM = 1 / 6;
 const CARD_ROOM = 16;
 /** The widths at which the page shows one map at a time. */
 const PHONE_QUERY = '(max-width: 820px)';
+/**
+ * The maps shown while the data loads: those of the quake the page opens on,
+ * which is shallow enough for the equation.
+ */
+const LOADING_PANELS = panelsFor('past', 0, true);
 /** How long typing in the form pauses before it is checked. */
 const TYPING_PAUSE_MS = 200;
 
@@ -168,6 +180,44 @@ function mapTabs(): HTMLButtonElement[] {
       'button[data-method]',
     ),
   ];
+}
+
+/**
+ * Shows the maps of the panels, or on a phone the one map chosen with the
+ * tabs. The tabs come first, since the number of columns follows them.
+ */
+function showMaps(
+  maps: Record<Method, MapLibreMap>,
+  group: MapGroup,
+  panels: Panels,
+  shownMap: Method,
+  phone: boolean,
+): void {
+  const tabbed = tabbedMap(panels, shownMap);
+  for (const button of mapTabs()) {
+    // Each tab's data-method in index.html names a method.
+    const method = button.dataset.method as Method;
+    button.hidden = !panels.maps.includes(method);
+    button.setAttribute('aria-pressed', String(method === tabbed));
+  }
+  const shown = shownMaps(panels, shownMap, phone);
+  const figures = [
+    ...document.querySelectorAll<HTMLElement>('#plots .plot[data-method]'),
+  ];
+  revealMaps(
+    group,
+    figures.map(figure => {
+      // Each figure's data-method in index.html names a method.
+      const method = figure.dataset.method as Method;
+      return {
+        map: maps[method],
+        visible: shown.includes(method),
+        hide: (hidden: boolean) => {
+          figure.hidden = hidden;
+        },
+      };
+    }),
+  );
 }
 
 /** Shows the classes the maps draw, below the maps. */
@@ -1423,7 +1473,7 @@ class Page {
     for (const map of Object.values(this.maps)) {
       showEpicenter(map, hypocenter, messages.epicenter);
     }
-    this.showMaps(panels, view.shownMap);
+    showMaps(this.maps, this.group, panels, view.shownMap, this.phone.matches);
     const classes = stationClasses(view, prediction, panels, messages);
     if (this.isNewSource(view)) {
       // A new quake, mode, or hypocenter starts with every station in the
@@ -1521,39 +1571,6 @@ class Page {
     this.drawnSource = view;
     this.drawnEquation = equationShown;
     this.pointsChanged = false;
-  }
-
-  /**
-   * Shows the maps of the panels, or on a phone the one map chosen with the
-   * tabs. The tabs come first, since the number of columns follows them.
-   */
-  private showMaps(panels: Panels, shownMap: Method): void {
-    const phone = this.phone.matches;
-    const tabbed = tabbedMap(panels, shownMap);
-    for (const button of mapTabs()) {
-      // Each tab's data-method in index.html names a method.
-      const method = button.dataset.method as Method;
-      button.hidden = !panels.maps.includes(method);
-      button.setAttribute('aria-pressed', String(method === tabbed));
-    }
-    const figures = [
-      ...document.querySelectorAll<HTMLElement>('#plots .plot[data-method]'),
-    ];
-    revealMaps(
-      this.group,
-      figures.map(figure => {
-        // Each figure's data-method in index.html names a method.
-        const method = figure.dataset.method as Method;
-        return {
-          map: this.maps[method],
-          visible:
-            panels.maps.includes(method) && (!phone || method === tabbed),
-          hide: (hidden: boolean) => {
-            figure.hidden = hidden;
-          },
-        };
-      }),
-    );
   }
 
   /**
@@ -1992,6 +2009,14 @@ async function main(): Promise<void> {
   showFrame();
   const {maps, group, attributions, ready} = createMaps();
   let page: Page | null = null;
+  const phone = matchMedia(PHONE_QUERY);
+  const showLoadingMaps = () => {
+    if (page === null) {
+      showMaps(maps, group, LOADING_PANELS, 'model', phone.matches);
+    }
+  };
+  showLoadingMaps();
+  phone.addEventListener('change', showLoadingMaps);
   i18n.onChange(() => {
     showStaticText(i18n);
     showFailureText();
