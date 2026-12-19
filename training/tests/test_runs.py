@@ -447,6 +447,17 @@ class CompleteTest(unittest.TestCase):
         self._write_record("{")
         self.assertFalse(runs.complete(self.directory, _INPUTS))
 
+    def test_complete_with_station_term_needs_the_terms(self):
+        self.assertFalse(
+            runs.complete(self.directory, _INPUTS, station_term=True)
+        )
+
+        (self.directory / runs.STATION_TERMS).write_text("", encoding="ascii")
+
+        self.assertTrue(
+            runs.complete(self.directory, _INPUTS, station_term=True)
+        )
+
 
 class MeasureTest(_Split):
 

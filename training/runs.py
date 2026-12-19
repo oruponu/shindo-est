@@ -280,7 +280,12 @@ def revision() -> tuple[str, bool]:
     return head, bool(status.strip())
 
 
-def complete(directory: pathlib.Path, inputs: Mapping[str, object]) -> bool:
+def complete(
+    directory: pathlib.Path,
+    inputs: Mapping[str, object],
+    *,
+    station_term: bool = False,
+) -> bool:
     """Returns whether a split was trained from the same inputs.
 
     A record that cannot be read, as after a stop while writing it, counts
@@ -289,8 +294,10 @@ def complete(directory: pathlib.Path, inputs: Mapping[str, object]) -> bool:
     Args:
         directory: The directory Trainer.train wrote to.
         inputs: The inputs the training would be made from now.
+        station_term: Whether STATION_TERMS must be there besides FILES.
     """
-    if not all((directory / name).exists() for name in FILES):
+    names = (*FILES, STATION_TERMS) if station_term else FILES
+    if not all((directory / name).exists() for name in names):
         return False
     try:
         record = json.loads((directory / RECORD).read_text(encoding="ascii"))
