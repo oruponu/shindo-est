@@ -17,6 +17,7 @@ from training import features
 from training import hurdle
 from training import runs
 from training import selection
+from training import station_term
 from training.tests import synthetic
 
 _ROUNDS = 20
@@ -47,6 +48,14 @@ class _Split(unittest.TestCase):
 
 class TrainerTest(_Split):
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # The training rows of grid_dataset all have the weight 1.
+        weight = cls.data.weight.copy()
+        weight[np.flatnonzero(~cls.data.felt)[::5]] = 1 / 0.03
+        cls.data = dataclasses.replace(cls.data, weight=weight)
+
     def setUp(self):
         super().setUp()
         self.trainer = runs.Trainer(
@@ -60,6 +69,33 @@ class TrainerTest(_Split):
 
     def _train(self, trainer):
         trainer.train(self.split, self.settings, self.out, _INPUTS)
+
+    def _saved_model(self):
+        return hurdle.Hurdle(
+            *(
+                lightgbm.Booster(model_file=self.out / name)
+                for name in ("classifier.txt", "regressor.txt")
+            )
+        )
+
+    def _feature_matrix(self, quakes, stations):
+        return selection.feature_matrix(
+            self.data,
+            quakes,
+            stations,
+            self.table,
+            features.read_slabs(),
+            threads=2,
+        )
+
+    def _assert_predicted(self, predicted, part, expected):
+        probability, regression = expected
+        np.testing.assert_array_equal(
+            getattr(predicted, f"{part}_probability"), probability
+        )
+        np.testing.assert_array_equal(
+            getattr(predicted, f"{part}_regression"), regression
+        )
 
     def test_trainer_writes_the_files_and_the_record_last(self):
         self._train(self.trainer)
@@ -115,12 +151,7 @@ class TrainerTest(_Split):
             self.data, self.split.test, self.eligible
         )
         self.assertGreater(min(len(rows), len(quakes)), 2 * batch)
-        model = hurdle.Hurdle(
-            *(
-                lightgbm.Booster(model_file=self.out / name)
-                for name in ("classifier.txt", "regressor.txt")
-            )
-        )
+        model = self._saved_model()
         predicted = runs.Predictions.load(self.out / runs.PREDICTIONS)
 
         np.testing.assert_array_equal(predicted.test_rows, rows)
@@ -131,21 +162,154 @@ class TrainerTest(_Split):
             ("candidate", quakes, stations),
         ):
             with self.subTest(part=part):
-                values = selection.feature_matrix(
-                    self.data,
-                    pair_quakes,
-                    pair_stations,
-                    self.table,
-                    features.read_slabs(),
-                    threads=2,
-                )
-                probability, regression = model.predict(values)
+                values = self._feature_matrix(pair_quakes, pair_stations)
+                self._assert_predicted(predicted, part, model.predict(values))
+
+    def _train_with_station_term(self):
+        """Trains with the station term and returns mocks of both fits."""
+        trainer = dataclasses.replace(self.trainer, station_term=True)
+        with (
+            mock.patch.object(
+                station_term, "fit", wraps=station_term.fit
+            ) as term_fit,
+            mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as model_fit,
+        ):
+            self._train(trainer)
+        return term_fit, model_fit
+
+    def _assert_fitted(self, model_fit, names, values):
+        """Checks the arguments that hurdle.fit was given."""
+        train = np.flatnonzero(self.split.train)
+        given_values, given_names, *given_columns = model_fit.call_args.args
+        self.assertEqual(given_names, names)
+        np.testing.assert_array_equal(given_values, values, strict=True)
+        for name, given in zip(
+            ("row_quake", "felt", "observed", "weight"),
+            given_columns,
+            strict=True,
+        ):
+            with self.subTest(column=name):
                 np.testing.assert_array_equal(
-                    getattr(predicted, f"{part}_probability"), probability
+                    given, getattr(self.data, name)[train], strict=True
                 )
+
+    def _term_rows(self):
+        train = np.flatnonzero(self.split.train)
+        validation = hurdle.validation_quakes(self.data.row_quake[train])
+        self.assertTrue(validation.any())
+        return train[~validation]
+
+    def test_station_term_fits_on_rows_without_validation_quakes(self):
+        term_fit, _ = self._train_with_station_term()
+
+        term_fit.assert_called_once()
+        self.assertIs(term_fit.call_args.args[0], self.data)
+        np.testing.assert_array_equal(
+            term_fit.call_args.args[1], self._term_rows()
+        )
+
+    def test_station_term_replaces_column_10(self):
+        _, model_fit = self._train_with_station_term()
+
+        terms = station_term.fit(self.data, self._term_rows())
+        train = np.flatnonzero(self.split.train)
+        row_quake = self.data.row_quake[train]
+        row_station = self.data.row_station[train]
+        expected = self._feature_matrix(row_quake, row_station)
+        log_arv = expected[:, station_term.COLUMN].copy()
+        term = np.float32(terms.of(row_quake, row_station))
+        expected[:, station_term.COLUMN] = term
+        full = np.float32(terms.values[station_term.FOLDS, row_station])
+        self.assertTrue(np.any(term != log_arv))
+        self.assertTrue(np.any(term != full))
+        self._assert_fitted(model_fit, station_term.FEATURE_NAMES, expected)
+
+    def test_station_term_predicts_tests_with_the_full_value(self):
+        # The synthetic models do not split on the term, so the features
+        # given to predict are checked as well as its output.
+        predicting = mock.patch.object(
+            hurdle.Hurdle,
+            "predict",
+            autospec=True,
+            side_effect=hurdle.Hurdle.predict,
+        )
+        batch = 97
+        with (
+            mock.patch.object(runs, "_PREDICTION_BATCH", batch),
+            predicting as predict,
+        ):
+            self._train_with_station_term()
+
+        terms = station_term.fit(self.data, self._term_rows())
+        full = np.float32(terms.values[station_term.FOLDS])
+        rows = np.flatnonzero(self.split.test)
+        quakes, stations = selection.candidates(
+            self.data, self.split.test, self.eligible
+        )
+        self.assertGreater(min(len(rows), len(quakes)), 2 * batch)
+        given = np.concatenate([call.args[1] for call in predict.mock_calls])
+        model = self._saved_model()
+        predicted = runs.Predictions.load(self.out / runs.PREDICTIONS)
+        for part, part_given, pair_quakes, pair_stations in (
+            (
+                "test",
+                given[: len(rows)],
+                self.data.row_quake[rows],
+                self.data.row_station[rows],
+            ),
+            ("candidate", given[len(rows) :], quakes, stations),
+        ):
+            with self.subTest(part=part):
+                values = self._feature_matrix(pair_quakes, pair_stations)
+                term = full[pair_stations]
+                self.assertTrue(np.any(term != values[:, station_term.COLUMN]))
+                values[:, station_term.COLUMN] = term
+                np.testing.assert_array_equal(part_given, values, strict=True)
+                self._assert_predicted(predicted, part, model.predict(values))
+
+    def test_station_term_writes_the_terms(self):
+        self._train_with_station_term()
+
+        written = station_term.Terms.load(self.out / runs.STATION_TERMS)
+        expected = station_term.fit(self.data, self._term_rows())
+        for field in dataclasses.fields(station_term.Terms):
+            with self.subTest(field=field.name):
                 np.testing.assert_array_equal(
-                    getattr(predicted, f"{part}_regression"), regression
+                    getattr(written, field.name),
+                    getattr(expected, field.name),
+                    strict=True,
                 )
+
+    def test_station_term_leaves_no_record_when_the_terms_fail(self):
+        failing = mock.patch.object(
+            station_term.Terms, "save", side_effect=OSError("full")
+        )
+
+        with failing, self.assertRaises(OSError):
+            self._train_with_station_term()
+
+        self.assertFalse((self.out / runs.RECORD).exists())
+
+    def test_training_again_without_station_term_removes_the_terms(self):
+        self._train_with_station_term()
+
+        self._train(self.trainer)
+
+        self.assertEqual(
+            sorted(path.name for path in self.out.iterdir()),
+            sorted(runs.FILES),
+        )
+
+    def test_without_station_term_nothing_changes(self):
+        with mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as model_fit:
+            self._train(self.trainer)
+
+        train = np.flatnonzero(self.split.train)
+        self.assertFalse((self.out / runs.STATION_TERMS).exists())
+        expected = self._feature_matrix(
+            self.data.row_quake[train], self.data.row_station[train]
+        )
+        self._assert_fitted(model_fit, features.FEATURE_NAMES, expected)
 
 
 class LoadTest(_Split):

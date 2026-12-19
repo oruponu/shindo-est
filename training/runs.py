@@ -4,11 +4,13 @@
 
 Trainer.train writes, for one split, the two models, the
 predictions of the test rows and of every candidate station of the test
-quakes, and the record. The record is written last and holds the inputs, so
-that complete tells a finished training from a stopped or outdated one. load
-reads the predictions back and checks that they are of the split, and
-measure turns them into the measures of training.evaluate. distances and
-markdown_table serve the reports of training.tuning and training.final.
+quakes, and the record. With station_term, the station term replaces log ARV
+and the terms are written too. The record is written last and holds the
+inputs, so that complete tells a finished training from a stopped or
+outdated one. load reads the predictions back and checks that they are of
+the split, and measure turns them into the measures of training.evaluate.
+distances and markdown_table serve the reports of training.tuning and
+training.final.
 """
 
 from collections.abc import Mapping, Sequence
@@ -30,6 +32,7 @@ from training import evaluate
 from training import features
 from training import hurdle
 from training import selection
+from training import station_term as station_terms
 
 FILES = (
     "classifier.txt",
@@ -39,6 +42,8 @@ FILES = (
 )
 RECORD = "training.json"
 PREDICTIONS = "predictions.npz"
+# Written besides FILES by a Trainer with station_term.
+STATION_TERMS = "station-term.npz"
 GROUPS = ("trained", "held_out", "all")
 # The keys of a difference: the RMSE difference and the 2.5th and 97.5th
 # percentiles of its bootstrap.
@@ -105,6 +110,8 @@ class Trainer:
         threads: The number of threads computing features.
         eligible: Whether each station may be a candidate, as
             selection.candidates takes it.
+        station_term: Whether to train on the station term in place of log
+            ARV, and write the terms to STATION_TERMS.
     """
 
     data: dataset.Dataset
@@ -112,6 +119,7 @@ class Trainer:
     slabs: shindo_est.SlabGeometry
     threads: int
     eligible: npt.NDArray[np.bool_]
+    station_term: bool = False
 
     def train(
         self,
@@ -122,22 +130,31 @@ class Trainer:
     ) -> None:
         """Trains on one split and writes FILES, the record last.
 
+        With station_term, STATION_TERMS is written too; without it, one left in
+        the directory is removed.
+
         Args:
             split: The split to train and predict.
             settings: The training settings.
-            directory: The directory to write FILES to.
+            directory: The directory to write the files to.
             inputs: What the files are made from, written to the record for
                 complete to compare.
         """
         directory.mkdir(parents=True, exist_ok=True)
         (directory / RECORD).unlink(missing_ok=True)
+        (directory / STATION_TERMS).unlink(missing_ok=True)
         started = time.monotonic()
         data = self.data
         train = np.flatnonzero(split.train)
-        values = self._features(data.row_quake[train], data.row_station[train])
+        terms = self._fit_terms(train, directory) if self.station_term else None
+        values = self._features(
+            data.row_quake[train], data.row_station[train], terms
+        )
         model = hurdle.fit(
             values,
-            features.FEATURE_NAMES,
+            station_terms.FEATURE_NAMES
+            if self.station_term
+            else features.FEATURE_NAMES,
             data.row_quake[train],
             data.felt[train],
             data.observed[train],
@@ -148,13 +165,13 @@ class Trainer:
         del values
         test = np.flatnonzero(split.test)
         test_probability, test_regression = self.predict(
-            model, data.row_quake[test], data.row_station[test]
+            model, data.row_quake[test], data.row_station[test], terms
         )
         quakes, stations = selection.candidates(
             data, split.test, self.eligible
         )
         candidate_probability, candidate_regression = self.predict(
-            model, quakes, stations
+            model, quakes, stations, terms
         )
         model.classifier.save_model(directory / "classifier.txt")
         model.regressor.save_model(directory / "regressor.txt")
@@ -194,6 +211,7 @@ class Trainer:
         model: hurdle.Hurdle,
         quakes: npt.NDArray[np.int32],
         stations: npt.NDArray[np.int32],
+        terms: station_terms.Terms | None,
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """Predicts pairs of a quake and a station a batch at a time.
 
@@ -201,6 +219,8 @@ class Trainer:
             model: The trained models.
             quakes: The quake of each pair.
             stations: The station of each pair.
+            terms: The station terms that replace log ARV in the features,
+                None to keep it.
 
         Returns:
             A tuple (probability, regression) of the felt probability and the
@@ -210,16 +230,29 @@ class Trainer:
         regression = np.empty(len(quakes))
         for start in range(0, len(quakes), _PREDICTION_BATCH):
             batch = slice(start, start + _PREDICTION_BATCH)
-            values = self._features(quakes[batch], stations[batch])
+            values = self._features(quakes[batch], stations[batch], terms)
             probability[batch], regression[batch] = model.predict(values)
         return probability, regression
+
+    def _fit_terms(
+        self, train: npt.NDArray[np.intp], directory: pathlib.Path
+    ) -> station_terms.Terms:
+        """Computes the station terms from the training rows and writes them."""
+        # The quakes hurdle.fit stops early on, which it chooses the same way,
+        # must not shape the terms either.
+        validation = hurdle.validation_quakes(self.data.row_quake[train])
+        terms = station_terms.fit(self.data, train[~validation])
+        terms.save(directory / STATION_TERMS)
+        return terms
 
     def _features(
         self,
         quakes: npt.NDArray[np.int32],
         stations: npt.NDArray[np.int32],
+        terms: station_terms.Terms | None,
     ) -> npt.NDArray[np.float32]:
-        return selection.feature_matrix(
+        """Returns the features, with the terms in place of log ARV if given."""
+        values = selection.feature_matrix(
             self.data,
             quakes,
             stations,
@@ -227,6 +260,11 @@ class Trainer:
             self.slabs,
             threads=self.threads,
         )
+        if terms is not None:
+            values[:, station_terms.COLUMN] = np.float32(
+                terms.of(quakes, stations)
+            )
+        return values
 
 
 def revision() -> tuple[str, bool]:
