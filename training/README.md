@@ -344,8 +344,8 @@ station term calculations. The evaluation saves the station terms to
 
 2. Store the threshold and the logit slope that `report` selects in the
    `hurdle` field of `PROFILES[STATION_TERM]` in `training/final.py`, and
-   commit the change. These values have not yet been selected: the field is
-   `None`, and `final` refuses to run the profile until they are set.
+   commit the change. The current values of 0.35 and 1.5 were selected using
+   this method.
 
 3. Once the no-ARV evaluation described in the previous section is complete,
    evaluate the station-term model against the no-ARV baseline:

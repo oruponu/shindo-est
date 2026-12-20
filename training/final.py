@@ -308,12 +308,16 @@ _NO_ARV_PROFILE = Profile(
 PROFILES: Mapping[str, Profile] = {
     CABINET_OFFICE: _cabinet_office(),
     NO_ARV: _NO_ARV_PROFILE,
-    # hurdle is None until tuning on the station term chooses the values.
     STATION_TERM: dataclasses.replace(
         _NO_ARV_PROFILE,
         name=STATION_TERM,
         model_id="jma-2004-2024-station-term-1",
-        hurdle=None,
+        hurdle=metrics.HurdleValues(
+            felt_probability=0.35,
+            felt_floor=0.5,
+            unfelt_ceiling=0.49,
+            logit_per_intensity=1.5,
+        ),
         default_out=(
             features.REPOSITORY / "training" / "data" / "final-station-term"
         ),

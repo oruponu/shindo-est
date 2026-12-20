@@ -63,14 +63,18 @@ class ChoiceTest(unittest.TestCase):
             evaluate.HurdleValues(0.35, 0.5, 0.49, 1.4),
         )
 
+    def test_station_term_hurdle_values_are_the_choice(self):
+        self.assertEqual(
+            final.PROFILES[final.STATION_TERM].hurdle,
+            evaluate.HurdleValues(0.35, 0.5, 0.49, 1.5),
+        )
+
     def test_station_term_profile(self):
         profile = final.PROFILES[final.STATION_TERM]
         no_arv = final.PROFILES[final.NO_ARV]
 
         self.assertEqual(profile.name, "station-term")
         self.assertEqual(profile.model_id, "jma-2004-2024-station-term-1")
-        # Tuning with the station term has not chosen the values yet.
-        self.assertIsNone(profile.hurdle)
         self.assertEqual(profile.arv_source, no_arv.arv_source)
         self.assertEqual(
             profile.training_conditions, no_arv.training_conditions
