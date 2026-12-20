@@ -13,11 +13,15 @@ measure without any row to measure is None.
 The hurdle values are chosen from the predictions of the years before the
 test: the threshold by sweep_thresholds and choose_threshold, and the logit
 per intensity by logit_slopes and choose_logit_slope.
+
+Two displays of the same rows are compared quake by quake by
+paired_comparison.
 """
 
 from collections.abc import Sequence
 import dataclasses
 import math
+from typing import Self
 
 import numpy as np
 import numpy.typing as npt
@@ -38,6 +42,9 @@ SLOPE_STEP = 0.1
 # The depths in kilometers and the magnitudes between the bins of breakdown.
 DEPTH_EDGES = (60.0, 150.0, 300.0)
 MAGNITUDE_EDGES = (5.0, 6.0, 7.0)
+# The resamples of quakes and their seed in paired_comparison.
+PAIRED_SAMPLES = 3000
+PAIRED_SEED = 42
 
 _FELT = 0.5
 _WEAK = 2.5
@@ -131,6 +138,188 @@ class SlopeBin:
     felt: float | None
     above: float | None
     slope: float | None
+
+
+@dataclasses.dataclass(frozen=True)
+class PairedComparison:
+    """Two displays of the same rows, measured on the same resamples.
+
+    The felt RMSE is over the felt rows with an instrumental intensity and
+    the ETS over all rows, as summarize measures them. A difference is this
+    display minus the other. An interval holds the 2.5th and 97.5th
+    percentiles over the resamples of whole quakes, and a value that cannot
+    be computed is None.
+
+    Attributes:
+        felt_rmse: The felt RMSE of this display.
+        other_felt_rmse: The felt RMSE of the other display.
+        felt_rmse_difference: The difference of the felt RMSE.
+        felt_rmse_interval: The interval of that difference, None if no
+            resample has a felt row with an instrumental intensity.
+        ets: The ETS of this display.
+        other_ets: The ETS of the other display.
+        ets_difference: The difference of the ETS.
+        ets_interval: The interval of that difference, None if no resample
+            has a defined one.
+        undefined_rmse: The resamples left out of felt_rmse_interval for
+            having no felt row with an instrumental intensity.
+        undefined_ets: The resamples left out of ets_interval for an
+            undefined ETS in either display.
+        samples: The number of resamples.
+        quakes: The quakes of the rows, felt or not.
+        felt_quakes: The quakes with a felt row with an instrumental
+            intensity.
+        felt_rows: The felt rows with an instrumental intensity.
+        wins: The felt quakes whose sum of squared errors is smaller in this
+            display.
+        losses: The felt quakes whose sum is larger.
+        ties: The felt quakes whose sums are equal.
+        top_quake: The value in row_quake of the felt quake where this
+            display improves most, or, when none improves, the one it
+            worsens least.
+        difference_without_top: The difference of the felt RMSE without that
+            quake, None if no felt row with an instrumental intensity is
+            left.
+    """
+
+    felt_rmse: float
+    other_felt_rmse: float
+    felt_rmse_difference: float
+    felt_rmse_interval: tuple[float, float] | None
+    ets: float | None
+    other_ets: float | None
+    ets_difference: float | None
+    ets_interval: tuple[float, float] | None
+    undefined_rmse: int
+    undefined_ets: int
+    samples: int
+    quakes: int
+    felt_quakes: int
+    felt_rows: int
+    wins: int
+    losses: int
+    ties: int
+    top_quake: int
+    difference_without_top: float | None
+
+
+@dataclasses.dataclass(frozen=True)
+class _QuakeSums:
+    """Sums over the rows of each quake, or over resamples of the quakes.
+
+    Attributes:
+        squares: The squared error of the felt rows with an instrumental
+            intensity.
+        rows: The number of those rows.
+        hits: The weight of the felt rows displayed as felt.
+        false_alarms: The weight of the unfelt rows displayed as felt.
+        misses: The weight of the felt rows displayed as unfelt.
+        total: The weight of all rows.
+    """
+
+    squares: npt.NDArray[np.float64]
+    rows: npt.NDArray[np.float64]
+    hits: npt.NDArray[np.float64]
+    false_alarms: npt.NDArray[np.float64]
+    misses: npt.NDArray[np.float64]
+    total: npt.NDArray[np.float64]
+
+    @classmethod
+    def of(
+        cls,
+        inverse: npt.NDArray[np.intp],
+        count: int,
+        felt: npt.NDArray[np.bool_],
+        known: npt.NDArray[np.bool_],
+        weights: npt.NDArray[np.float64],
+        shown: npt.NDArray[np.float64],
+        observed: npt.NDArray[np.float32],
+    ) -> Self:
+        """Sums the rows by quake.
+
+        Args:
+            inverse: The index of the quake of each row, below count.
+            count: The number of quakes.
+            felt: Whether each station recorded the quake.
+            known: Whether each row is felt with an instrumental intensity.
+            weights: The weight of each row.
+            shown: The displayed intensity of each row.
+            observed: The instrumental intensity of each row, NaN when it is
+                not known.
+
+        Returns:
+            The sums, with one value for each quake in every array.
+        """
+        predicted = shown >= _FELT
+        error = np.where(known, shown - observed, 0.0)
+
+        def by_quake(
+            values: npt.NDArray[np.float64],
+        ) -> npt.NDArray[np.float64]:
+            return np.bincount(inverse, values, count)
+
+        return cls(
+            squares=by_quake(error**2),
+            rows=by_quake(known.astype(np.float64)),
+            hits=by_quake(weights * (felt & predicted)),
+            false_alarms=by_quake(weights * (~felt & predicted)),
+            misses=by_quake(weights * (felt & ~predicted)),
+            total=by_quake(weights),
+        )
+
+    def resampled(self, draws: npt.NDArray[np.intp]) -> Self:
+        """Sums the quakes of each resample.
+
+        Args:
+            draws: The indices of the quakes drawn, one resample in each row.
+
+        Returns:
+            The sums, with one value for each row of draws in every array.
+        """
+
+        def by_draw(
+            values: npt.NDArray[np.float64],
+        ) -> npt.NDArray[np.float64]:
+            sums: npt.NDArray[np.float64] = values[draws].sum(axis=1)
+            return sums
+
+        return type(self)(
+            squares=by_draw(self.squares),
+            rows=by_draw(self.rows),
+            hits=by_draw(self.hits),
+            false_alarms=by_draw(self.false_alarms),
+            misses=by_draw(self.misses),
+            total=by_draw(self.total),
+        )
+
+    def rmse(self) -> npt.NDArray[np.float64]:
+        """Returns the felt RMSE, NaN where rows is 0."""
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rmse: npt.NDArray[np.float64] = np.where(
+                self.rows > 0, np.sqrt(self.squares / self.rows), np.nan
+            )
+        return rmse
+
+    def ets(self) -> npt.NDArray[np.float64]:
+        """Returns the ETS, NaN where it is undefined."""
+        with np.errstate(divide="ignore", invalid="ignore"):
+            # Dividing before multiplying keeps the chance equal to the hits
+            # when every row is a hit, so that the ETS is then undefined and
+            # not a rounding error.
+            chance = np.where(
+                self.total > 0,
+                (self.hits + self.false_alarms)
+                / self.total
+                * (self.hits + self.misses),
+                0.0,
+            )
+            denominator = self.hits + self.false_alarms + self.misses - chance
+            ets: npt.NDArray[np.float64] = np.where(
+                (self.total > 0) & (denominator != 0),
+                (self.hits - chance) / denominator,
+                np.nan,
+            )
+        return ets
 
 
 def display(
@@ -374,6 +563,127 @@ def bootstrap_rmse_difference(
     return rmse_a - rmse_b, float(low), float(high)
 
 
+def paired_comparison(
+    row_quake: npt.NDArray[np.int32],
+    felt: npt.NDArray[np.bool_],
+    observed: npt.NDArray[np.float32],
+    weight: npt.NDArray[np.float32],
+    shown: npt.NDArray[np.float64],
+    other_shown: npt.NDArray[np.float64],
+    *,
+    samples: int = PAIRED_SAMPLES,
+    seed: int = PAIRED_SEED,
+) -> PairedComparison | None:
+    """Compares two displays of the same rows quake by quake.
+
+    Every quake of the rows is drawn with replacement, those with only unfelt
+    rows too, keeping all rows of a quake together, since the errors of one
+    quake are not independent. A resample whose felt RMSE or ETS is undefined
+    is left out of that interval only, and counted.
+
+    Args:
+        row_quake: The quake of each row.
+        felt: Whether each station recorded the quake.
+        observed: The instrumental intensity of each row, NaN when it is not
+            known.
+        weight: The weight of each row.
+        shown: The displayed intensity of each row in the display measured.
+        other_shown: The displayed intensity of each row in the display it
+            is compared with.
+        samples: The number of resamples.
+        seed: The seed of the resampling.
+
+    Returns:
+        The comparison, or None if no row is felt with an instrumental
+        intensity.
+    """
+    known = felt & ~np.isnan(observed)
+    if not known.any():
+        return None
+    quakes, inverse = np.unique(row_quake, return_inverse=True)
+    weights = weight.astype(np.float64)
+    sums = _QuakeSums.of(
+        inverse, len(quakes), felt, known, weights, shown, observed
+    )
+    other_sums = _QuakeSums.of(
+        inverse, len(quakes), felt, known, weights, other_shown, observed
+    )
+    draws = np.random.default_rng(seed).integers(
+        0, len(quakes), size=(samples, len(quakes))
+    )
+    resampled = sums.resampled(draws)
+    other_resampled = other_sums.resampled(draws)
+    rmse_interval, undefined_rmse = _interval(
+        resampled.rmse() - other_resampled.rmse()
+    )
+    ets_interval, undefined_ets = _interval(
+        resampled.ets() - other_resampled.ets()
+    )
+
+    everything = np.arange(len(quakes))[np.newaxis]
+    whole = sums.resampled(everything)
+    other_whole = other_sums.resampled(everything)
+    rmse = float(whole.rmse()[0])
+    other_rmse = float(other_whole.rmse()[0])
+    ets = _only(whole.ets())
+    other_ets = _only(other_whole.ets())
+
+    in_felt_quake = sums.rows > 0
+    change = sums.squares - other_sums.squares
+    top = int(np.argmin(np.where(in_felt_quake, change, np.inf)))
+    others = np.flatnonzero(np.arange(len(quakes)) != top)[np.newaxis]
+    rmse_without = _only(sums.resampled(others).rmse())
+    other_rmse_without = _only(other_sums.resampled(others).rmse())
+    return PairedComparison(
+        felt_rmse=rmse,
+        other_felt_rmse=other_rmse,
+        felt_rmse_difference=rmse - other_rmse,
+        felt_rmse_interval=rmse_interval,
+        ets=ets,
+        other_ets=other_ets,
+        ets_difference=(
+            None if ets is None or other_ets is None else ets - other_ets
+        ),
+        ets_interval=ets_interval,
+        undefined_rmse=undefined_rmse,
+        undefined_ets=undefined_ets,
+        samples=samples,
+        quakes=len(quakes),
+        felt_quakes=int(in_felt_quake.sum()),
+        felt_rows=int(sums.rows.sum()),
+        wins=int((in_felt_quake & (change < 0)).sum()),
+        losses=int((in_felt_quake & (change > 0)).sum()),
+        ties=int((in_felt_quake & (change == 0)).sum()),
+        top_quake=int(quakes[top]),
+        difference_without_top=(
+            None
+            if rmse_without is None or other_rmse_without is None
+            else rmse_without - other_rmse_without
+        ),
+    )
+
+
+def frequency_bias(
+    felt: npt.NDArray[np.bool_],
+    shown: npt.NDArray[np.float64],
+    weight: npt.NDArray[np.float32],
+) -> float | None:
+    """Returns the weight of the rows displayed as felt over that of felt rows.
+
+    Args:
+        felt: Whether each station recorded the quake.
+        shown: The displayed intensity of each row.
+        weight: The weight of each row.
+
+    Returns:
+        The frequency bias, None without a felt row of positive weight.
+    """
+    weights = weight.astype(np.float64)
+    return _ratio(
+        float(weights[shown >= _FELT].sum()), float(weights[felt].sum())
+    )
+
+
 def sweep_thresholds(
     felt: npt.NDArray[np.bool_],
     weight: npt.NDArray[np.float32],
@@ -593,6 +903,29 @@ def _contingency(
         "pod": _ratio(hits, hits + misses),
         "far": _ratio(false_alarms, hits + false_alarms),
     }
+
+
+def _interval(
+    values: npt.NDArray[np.float64],
+) -> tuple[tuple[float, float] | None, int]:
+    """Returns the 2.5th and 97.5th percentiles of the defined values.
+
+    Returns:
+        A tuple (interval, left_out), where interval is None if no value is
+        defined and left_out is the number of values left out for being NaN.
+    """
+    defined = values[~np.isnan(values)]
+    left_out = values.size - defined.size
+    if defined.size == 0:
+        return None, left_out
+    low, high = np.percentile(defined, [2.5, 97.5])
+    return (float(low), float(high)), left_out
+
+
+def _only(values: npt.NDArray[np.float64]) -> float | None:
+    """Returns the one value of an array, None if it is NaN."""
+    (value,) = values
+    return None if np.isnan(value) else float(value)
 
 
 def _imbalance(score: ThresholdScore) -> float:
