@@ -310,6 +310,108 @@ and `check` also refuse models that split on `log_arv`, and `check`
 records the number of splits on `log_arv` for each model in `check.json`.
 The manifest's `arv_source` starts with `none`.
 
+## Training a model with the station term
+
+The `station-term` profile replaces the feature `log_arv` in column 10 with
+the station term *z*, which measures how much more or less shaking a station
+typically records than the stations around it. For each earthquake, the
+expected intensity at a station is the weighted mean of the intensities
+recorded at other stations within 35 km, adjusted for differences in
+attenuation due to distance from the source. The residual is the observed
+instrumental intensity minus the expected intensity. Unfelt observations are
+assigned an intensity of 0.20. *z* is the weighted mean of the clipped
+residuals, shrunk toward zero. Shrinkage is stronger when the total weight is
+low, as is often the case for stations with few observations.
+`training/station_term.py` gives the full definition.
+
+Computing station terms does not require the Cabinet Office's ARV data. As
+with the `no-arv` profile, `final` requires the uniform ARV table described in
+the previous section.
+
+To prevent data leakage, station terms are cross-fitted using five folds of
+training earthquakes: each training row uses a station term estimated from the
+other four folds. Earthquakes used for early stopping are excluded from all
+station term calculations. The evaluation saves the station terms to
+`station-term.npz` alongside the trained models.
+
+1. Tune only the `guard-weighted` variant with the station term, in a separate
+   output directory:
+
+   ```sh
+   training/.venv/bin/python -m training.tuning run --station-term --dataset training/data/dataset.npz --arv training/data/arv-uniform.csv --out training/data/tuning-station-term --variant guard-weighted
+   training/.venv/bin/python -m training.tuning report --station-term --dataset training/data/dataset.npz --arv training/data/arv-uniform.csv --out training/data/tuning-station-term
+   ```
+
+2. Store the threshold and the logit slope that `report` selects in the
+   `hurdle` field of `PROFILES[STATION_TERM]` in `training/final.py`, and
+   commit the change. These values have not yet been selected: the field is
+   `None`, and `final` refuses to run the profile until they are set.
+
+3. Once the no-ARV evaluation described in the previous section is complete,
+   evaluate the station-term model against the no-ARV baseline:
+
+   ```sh
+   training/.venv/bin/python -m training.final evaluate --profile station-term --dataset training/data/dataset.npz
+   ```
+
+   The profile reads `training/data/arv-uniform.csv` and writes to
+   `training/data/final-station-term/` unless overridden by `--arv` or
+   `--out`. `--compare DIR` specifies the `evaluation/` directory of the
+   no-ARV evaluation, `training/data/final-no-arv/evaluation` by default.
+
+   The station-term model is evaluated only once on the earthquakes from 2020
+   to 2024. To ensure that the comparison is possible, the command validates
+   the no-ARV evaluation and loads its predictions before training begins. It
+   exits with an error at that point if the no-ARV evaluation:
+
+   - is incomplete or unreadable,
+   - was generated from a different dataset or ARV table,
+   - was generated with a profile or hurdle values that differ from the
+     current `PROFILES[NO_ARV]`, or
+   - has predictions for different rows.
+
+   Specifying `--compare` for a profile that does not support comparison
+   results in an error.
+
+`results.json` and `results.md` contain the same metrics as those for the
+other profiles, with two additions. The `station_term` object in `results.json`
+describes the data behind the station terms:
+
+| Field | Description |
+| --- | --- |
+| `rows` | Number of training rows passed to `station_term.fit`, including any it skips |
+| `quakes` | Number of distinct earthquakes in those rows |
+| `first_year`, `last_year` | Earliest and latest years represented in those rows |
+| `stations` | Number of stations whose terms have a positive weight |
+| `validation_quakes` | Number of earthquakes excluded for early stopping |
+| `excluded` | Description of the excluded rows |
+
+The `comparison` object in `results.json` and the "Compared with no-arv" and
+"Regions" sections in `results.md` compare the two models earthquake by
+earthquake at offset 0. Each model uses its own profile's hurdle values, and
+the results are reported by station group and by epicentral region. Each
+difference is the station-term model's value minus the no-ARV model's, so a
+negative difference in felt RMSE or a positive difference in ETS favors the
+station-term model:
+
+- Felt RMSE and ETS are reported for both models, along with the difference
+  for each metric and its 95% bootstrap interval, estimated by resampling
+  whole earthquakes 3,000 times.
+- `wins`, `losses`, and `ties` count the earthquakes with felt observations
+  for which the station-term model has a smaller, larger, or equal sum of
+  squared errors, respectively.
+- `top_quake` is the ID of the earthquake for which the station-term model
+  achieves the largest reduction in the sum of squared errors. If no
+  earthquake shows a reduction, it identifies the earthquake with the
+  smallest increase. `difference_without_top` is the difference in felt RMSE
+  with that earthquake excluded.
+
+An undefined value, such as the felt RMSE of a region with no felt rows, is
+`null` in the JSON and `-` in the tables.
+
+`build` and `check` exit with an error for this profile until the library
+supports the station term.
+
 ## Replaying a quake
 
 `training.replay` writes a quake file for the web page (`web/`), which

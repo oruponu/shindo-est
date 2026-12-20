@@ -35,9 +35,18 @@ build, and check refuse any other table, and build and check refuse models
 that split on it. Its hurdle values come from the same rules and split as
 HURDLE, with that table.
 
+The station-term profile trains on the same uniform table, with the station
+term of training.station_term in place of log_arv. evaluate computes the
+terms from the training rows without the quakes used for early stopping, and
+writes them beside the models. It also compares the displays by quake with
+those of the finished evaluation of the profile in compare_with, the no-ARV
+one. It checks that evaluation and reads its predictions before it trains,
+and refuses one made from another dataset, ARV table, profile, or hurdle
+values. build and check do not take this profile until the library does.
+
 Usage:
     python -m training.final evaluate [--profile NAME] [--dataset PATH]
-        [--arv PATH] [--out DIR]
+        [--arv PATH] [--out DIR] [--compare DIR]
     python -m training.final build [--profile NAME] [--dataset PATH]
         [--arv PATH] [--out DIR]
     python -m training.final check --model PATH [--profile NAME]
@@ -56,6 +65,7 @@ import subprocess
 import sys
 import time
 from typing import Any, TypedDict
+import zipfile
 
 import lightgbm
 import numpy as np
@@ -70,6 +80,7 @@ from training import hurdle
 from training import runs
 from training import selection
 from training import sources
+from training import station_term as station_terms
 
 SETTINGS = hurdle.Settings(max_delta_step=20.0, weighted_regression=True)
 HURDLE = metrics.HurdleValues(
@@ -116,6 +127,45 @@ _COLUMNS = (
     ("max", "max_under_class"),
 )
 _BREAKDOWN_COLUMNS = ("low", "high", "rows", "bias", "rmse")
+# The measures of a paired comparison that the Markdown tables show, for a
+# group of stations and for a region. A region shows its own felt RMSE and
+# ETS from the summaries instead. An interval takes two cells, low and high.
+_PAIRED_GROUP_KEYS = (
+    "felt_rmse",
+    "other_felt_rmse",
+    "felt_rmse_difference",
+    "felt_rmse_interval",
+    "ets",
+    "other_ets",
+    "ets_difference",
+    "ets_interval",
+    "wins",
+    "losses",
+    "ties",
+    "top_quake",
+    "difference_without_top",
+)
+_PAIRED_REGION_KEYS = (
+    "felt_rmse_difference",
+    "felt_rmse_interval",
+    "ets_difference",
+    "ets_interval",
+    "wins",
+    "losses",
+    "ties",
+    "top_quake",
+    "difference_without_top",
+)
+_REGION_COLUMNS = (
+    "quakes",
+    "felt_rows",
+    "felt_rmse",
+    "other_felt_rmse",
+    "ets",
+    "other_ets",
+    "frequency_bias",
+    "other_frequency_bias",
+)
 _WARM_UP = 3
 _TIMED = 20
 # The values of the manifest that describe the data.
@@ -144,8 +194,18 @@ _MODEL_SOURCES = (
     " https://doi.org/10.5066/F7PV6JNV",
 )
 
+_STATION_TERM_SOURCE = (
+    "Station term z: the instrumental intensity of a station minus that"
+    f" expected from the stations within {station_terms.RADIUS_KM:g} km"
+    f" (Gaussian weight, sigma {station_terms.KERNEL_KM:g} km), residuals"
+    f" clipped and shrunk toward 0, an unfelt record taken as"
+    f" {station_terms.UNFELT_INTENSITY:g}; computed from the JMA seismic"
+    f" intensity database of {BUILD_YEARS[0]} to {BUILD_YEARS[1]}"
+)
+
 CABINET_OFFICE = "cabinet-office"
 NO_ARV = "no-arv"
+STATION_TERM = "station-term"
 DEFAULT_PROFILE = CABINET_OFFICE
 
 _logger = logging.getLogger(__name__)
@@ -179,6 +239,12 @@ class Profile:
         default_out: The directory written to without --out.
         previous_rmse: The RMSE of a previous model on all stations and on
             the held-out ones, shown beside the results, or None.
+        station_term: Whether the models train on the station term in place
+            of log_arv.
+        station_term_source: What the station term is and where it comes
+            from, for the manifest, or None. Nothing writes it yet.
+        compare_with: The name of the profile whose finished evaluation
+            this one is compared with, or None.
     """
 
     name: str
@@ -190,6 +256,9 @@ class Profile:
     uniform_arv: bool
     default_out: pathlib.Path
     previous_rmse: Mapping[str, float] | None
+    station_term: bool = False
+    station_term_source: str | None = None
+    compare_with: str | None = None
 
 
 def _cabinet_office() -> Profile:
@@ -211,31 +280,46 @@ def _cabinet_office() -> Profile:
     )
 
 
+_NO_ARV_PROFILE = Profile(
+    name=NO_ARV,
+    model_id="jma-2004-2024-no-arv-1",
+    hurdle=metrics.HurdleValues(
+        felt_probability=0.35,
+        felt_floor=0.5,
+        unfelt_ceiling=0.49,
+        logit_per_intensity=1.4,
+    ),
+    arv_source=(
+        "none (every site's ARV was 1.0 in training; the models do not use"
+        " log_arv)"
+    ),
+    training_conditions=(
+        "Quakes with a maximum intensity of 3 or more and a JMA magnitude;"
+        " stations in code_p.dat inside the first-order meshes; unfelt"
+        " stations beyond max(2 x the farthest felt distance, 50 km) sampled"
+        " at 3% with weight 1/0.03"
+    ),
+    sources=(_MODEL_SOURCES[0], _MODEL_SOURCES[2]),
+    uniform_arv=True,
+    default_out=features.REPOSITORY / "training" / "data" / "final-no-arv",
+    previous_rmse=None,
+)
+
 PROFILES: Mapping[str, Profile] = {
     CABINET_OFFICE: _cabinet_office(),
-    NO_ARV: Profile(
-        name=NO_ARV,
-        model_id="jma-2004-2024-no-arv-1",
-        hurdle=metrics.HurdleValues(
-            felt_probability=0.35,
-            felt_floor=0.5,
-            unfelt_ceiling=0.49,
-            logit_per_intensity=1.4,
+    NO_ARV: _NO_ARV_PROFILE,
+    # hurdle is None until tuning on the station term chooses the values.
+    STATION_TERM: dataclasses.replace(
+        _NO_ARV_PROFILE,
+        name=STATION_TERM,
+        model_id="jma-2004-2024-station-term-1",
+        hurdle=None,
+        default_out=(
+            features.REPOSITORY / "training" / "data" / "final-station-term"
         ),
-        arv_source=(
-            "none (every site's ARV was 1.0 in training; the models do not"
-            " use log_arv)"
-        ),
-        training_conditions=(
-            "Quakes with a maximum intensity of 3 or more and a JMA"
-            " magnitude; stations in code_p.dat inside the first-order"
-            " meshes; unfelt stations beyond max(2 x the farthest felt"
-            " distance, 50 km) sampled at 3% with weight 1/0.03"
-        ),
-        sources=(_MODEL_SOURCES[0], _MODEL_SOURCES[2]),
-        uniform_arv=True,
-        default_out=features.REPOSITORY / "training" / "data" / "final-no-arv",
-        previous_rmse=None,
+        station_term=True,
+        station_term_source=_STATION_TERM_SOURCE,
+        compare_with=NO_ARV,
     ),
 }
 
@@ -292,16 +376,34 @@ def evaluate(
     *,
     threads: int = 16,
     profile: Profile | None = None,
+    compare_directory: pathlib.Path | None = None,
 ) -> None:
     """Trains and predicts the evaluation split once, then measures it.
 
     Writes runs.FILES to out_directory/EVALUATION unless they are there from
-    the same inputs. Then measures each of runs.GROUPS of stations with the
-    profile's hurdle values and each of OFFSETS, breaks the displays of all
-    stations without an offset down by the depth, the magnitude, and the
+    the same inputs; a profile with station_term also writes
+    runs.STATION_TERMS. Then measures each of runs.GROUPS of stations with
+    the profile's hurdle values and each of OFFSETS, breaks the displays of
+    all stations without an offset down by the depth, the magnitude, and the
     epicentral distance, and writes them with the model's identifier and
     the profile's previous_rmse to RESULTS_JSON and RESULTS_MARKDOWN in the
     same directory.
+
+    A profile with station_term adds "station_term" to the results: "rows",
+    the number of rows given to station_term.fit, which are the training
+    rows without the rows of the validation quakes that hurdle.fit stops
+    early on ("excluded"); "quakes", "first_year", and "last_year" of those
+    rows; "stations", the number of stations whose terms have a weight above
+    0; and "validation_quakes", the number of quakes left out.
+
+    A profile with compare_with also compares its predictions with those of
+    the finished evaluation of that profile on the same rows and adds
+    "comparison" to the results: the profile's name, model identifier, and
+    hurdle values as "with", "model_id", and "hurdle", and for each of
+    runs.GROUPS and for each region of the evaluated quakes, the paired
+    comparison of the two displays at offset 0, each with the hurdle values
+    of its own profile. A comparison or a measure that cannot be computed
+    is None.
 
     Args:
         dataset_path: The dataset written by training.dataset.
@@ -309,6 +411,9 @@ def evaluate(
         out_directory: The directory to write to.
         threads: The number of threads computing features.
         profile: The kind of model, None for the default profile.
+        compare_directory: The EVALUATION directory of the profile to compare
+            with, None for that of its default_out. Only for a profile
+            with compare_with.
 
     Raises:
         features.StaleExtensionError: The installed extension is out of
@@ -319,44 +424,83 @@ def evaluate(
             files, its results are there without a readable record, or the
             dataset has no rows of TEST_YEARS to measure. Also when the
             profile's hurdle values are not chosen, or it needs a uniform
-            ARV table and arv_path is not one. Nothing is written then.
+            ARV table and arv_path is not one. Also when the evaluation to
+            compare with is not finished, was made from another dataset,
+            ARV table, profile, or hurdle values, or has no predictions of
+            the same rows, or when compare_directory is given for a profile
+            without compare_with. Nothing is written then, and nothing is
+            trained.
         ValueError: A file cannot be read as a dataset or an ARV table.
         subprocess.CalledProcessError: git cannot tell the commit of the
             repository.
         OSError: A file cannot be read or written.
     """
     profile = _resolve(profile)
+    if compare_directory is not None and profile.compare_with is None:
+        raise FinalRunError(
+            f"the {profile.name} profile compares with no other evaluation,"
+            " so it takes no comparison directory"
+        )
     features.check_extension()
     _refuse_the_profile(profile, arv_path)
     directory = out_directory / EVALUATION
     digests, inputs = _inputs(dataset_path, arv_path, _clean_head(), profile)
-    evaluated = runs.complete(directory, inputs)
+    other = None
+    if profile.compare_with is not None:
+        other = PROFILES[profile.compare_with]
+        if compare_directory is None:
+            compare_directory = other.default_out / EVALUATION
+        _refuse_the_comparison(compare_directory, other, inputs)
+    evaluated = runs.complete(
+        directory, inputs, station_term=profile.station_term
+    )
     if evaluated:
         _logger.info("%s: evaluated already", directory)
     else:
-        _refuse_the_record(directory, inputs)
+        _refuse_the_record(
+            directory, inputs, station_term=profile.station_term
+        )
     data = dataset.Dataset.load(dataset_path)
     table = arv.read_table(arv_path)
     split = evaluation_split(data, table)
     eligible = selection.stations_with_arv(data, table)
+    if not evaluated and not split.test.any():
+        raise FinalRunError(
+            f"the dataset has no rows of {TEST_YEARS[0]} to"
+            f" {TEST_YEARS[1]} to measure"
+        )
+    candidates = selection.candidates(data, split.test, eligible)
+    compared = None
+    if other is not None and compare_directory is not None:
+        compared = (
+            other,
+            _read_the_comparison(
+                compare_directory, digests, split, candidates
+            ),
+        )
     if not evaluated:
-        if not split.test.any():
-            raise FinalRunError(
-                f"the dataset has no rows of {TEST_YEARS[0]} to"
-                f" {TEST_YEARS[1]} to measure"
-            )
         trainer = runs.Trainer(
-            data, table, features.read_slabs(), threads, eligible
+            data,
+            table,
+            features.read_slabs(),
+            threads,
+            eligible,
+            station_term=profile.station_term,
         )
         trainer.train(split, SETTINGS, directory, inputs)
-    predicted = runs.load(
-        directory,
-        digests,
-        split,
-        selection.candidates(data, split.test, eligible),
-    )
+    predicted = runs.load(directory, digests, split, candidates)
     record = json.loads((directory / runs.RECORD).read_text(encoding="ascii"))
-    _report(directory, data, table, predicted, record, threads, profile)
+    _report(
+        directory,
+        data,
+        table,
+        predicted,
+        record,
+        threads,
+        profile,
+        split,
+        compared,
+    )
 
 
 def manifest(
@@ -461,10 +605,10 @@ def build(
             date.
         FinalRunError: The repository has changes, or the evaluation is not
             there, has not written its results, or was made from other
-            inputs than the commit. Also when the profile's hurdle values
-            are not chosen, it needs a uniform ARV table and arv_path is not
-            one, or its models must not split on log_arv and do. Nothing is
-            written then.
+            inputs than the commit. Also when the profile trains on the
+            station term, its hurdle values are not chosen, it needs a
+            uniform ARV table and arv_path is not one, or its models must
+            not split on log_arv and do. Nothing is written then.
         ValueError: A file cannot be read as a dataset or an ARV table, or
             the validation quakes leave the classifier or the regressor
             without training or validation rows.
@@ -475,6 +619,7 @@ def build(
         OSError: A file cannot be read or written.
     """
     profile = _resolve(profile)
+    _refuse_the_station_term(profile)
     features.check_extension()
     _refuse_the_profile(profile, arv_path)
     _, inputs = _inputs(dataset_path, arv_path, _clean_head(), profile)
@@ -566,12 +711,14 @@ def check(
             date.
         OSError: A file cannot be read or written, as BUILD_RECORD before a
             build.
-        FinalRunError: The profile's hurdle values are not chosen and values
-            is None, it needs a uniform ARV table and arv_path is not one,
-            or its models must not split on log_arv and do.
+        FinalRunError: The profile trains on the station term, its hurdle
+            values are not chosen and values is None, it needs a uniform ARV
+            table and arv_path is not one, or its models must not split on
+            log_arv and do.
     """
     keywords = _keyword(profile)
     profile = _resolve(profile)
+    _refuse_the_station_term(profile)
     features.check_extension()
     _refuse_the_table(profile, arv_path)
     if values is None:
@@ -642,7 +789,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     try:
         if arguments.command == "evaluate":
-            evaluate(*files, **options)
+            if arguments.compare is None:
+                evaluate(*files, **options)
+            else:
+                evaluate(*files, compare_directory=arguments.compare, **options)
             output = arguments.out / EVALUATION / RESULTS_MARKDOWN
         elif arguments.command == "build":
             build(*files, **options)
@@ -674,12 +824,22 @@ def parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     Returns:
         The arguments. Without --out, out is the profile's default_out;
         without --arv, arv is arv.UNIFORM_TABLE for a profile that needs a
-        uniform table and arv.DEFAULT_TABLE for the others.
+        uniform table and arv.DEFAULT_TABLE for the others. For evaluate
+        without --compare, compare is the EVALUATION directory under the
+        default_out of the profile in compare_with, or None without one.
     """
     arguments = _parser().parse_args(argv)
     profile = PROFILES[arguments.profile]
     if arguments.out is None:
         arguments.out = profile.default_out
+    if (
+        arguments.command == "evaluate"
+        and arguments.compare is None
+        and profile.compare_with is not None
+    ):
+        arguments.compare = (
+            PROFILES[profile.compare_with].default_out / EVALUATION
+        )
     if arguments.arv is None:
         arguments.arv = (
             arv.UNIFORM_TABLE if profile.uniform_arv else arv.DEFAULT_TABLE
@@ -701,6 +861,7 @@ def _parser() -> argparse.ArgumentParser:
         "check", help="check a model file against the built models"
     )
     check_parser.add_argument("--model", type=pathlib.Path, required=True)
+    evaluate_parser.add_argument("--compare", type=pathlib.Path)
     for command in (evaluate_parser, build_parser, check_parser):
         command.add_argument(
             "--dataset", type=pathlib.Path, default=dataset.DEFAULT_DATASET
@@ -760,25 +921,31 @@ def _inputs(
 
 
 def _refuse_the_record(
-    directory: pathlib.Path, inputs: Mapping[str, object]
+    directory: pathlib.Path,
+    inputs: Mapping[str, object],
+    *,
+    station_term: bool = False,
 ) -> None:
     """Raises FinalRunError if directory holds the record of an evaluation.
 
     Called when the evaluation is not complete from inputs, so a record
-    there names other inputs or lacks some of runs.FILES. Training again
-    would remove it, and with it the guard against measuring the quakes from
-    2020 on again with other inputs. A record that is not there or cannot be
-    read, as after a stop while writing it, leaves nothing to guard unless
+    there names other inputs or lacks some of runs.FILES, or lacks
+    runs.STATION_TERMS with station_term. Training again would remove it,
+    and with it the guard against measuring the quakes from 2020 on again
+    with other inputs. A record that is not there or cannot be read, as
+    after a stop while writing it, leaves nothing to guard unless
     RESULTS_JSON or RESULTS_MARKDOWN is there: those are written only after
     the record, so the quakes have been measured.
 
     Args:
         directory: The directory evaluate writes to.
         inputs: Every input of the evaluation, as _inputs returns them.
+        station_term: Whether the evaluation trains on the station term, so
+            that runs.STATION_TERMS must be there too.
 
     Raises:
         FinalRunError: The record was made from other inputs or lacks some
-            of runs.FILES, or results are there without a readable record.
+            of the files, or results are there without a readable record.
     """
     try:
         record = json.loads(
@@ -806,12 +973,132 @@ def _refuse_the_record(
             f" from 2020 on are measured once, so remove {directory} to"
             " measure again"
         )
-    missing = [name for name in runs.FILES if not (directory / name).exists()]
+    names = (*runs.FILES, runs.STATION_TERMS) if station_term else runs.FILES
+    missing = [name for name in names if not (directory / name).exists()]
     files = ", ".join(missing)
     raise FinalRunError(
         f"{directory} misses {files} of an evaluation from the same inputs;"
         f" remove {directory} to evaluate again"
     )
+
+
+def _refuse_the_station_term(profile: Profile) -> None:
+    """Raises FinalRunError if the profile trains on the station term.
+
+    Raises:
+        FinalRunError: The profile has station_term, which the model file and
+            the library cannot take yet.
+    """
+    if profile.station_term:
+        raise FinalRunError(
+            f"the {profile.name} models cannot be built or checked yet; they"
+            " wait for the shindo-est library to take the station term"
+        )
+
+
+def _refuse_the_comparison(
+    directory: pathlib.Path, other: Profile, inputs: Mapping[str, object]
+) -> None:
+    """Raises FinalRunError unless directory is a finished evaluation to use.
+
+    The evaluation must have a readable record and results, and have been
+    made from the same dataset and ARV table, as the profile other, and with
+    the hurdle values of other. The commit, the settings, the slab grids,
+    and the version of shindo_est may differ.
+
+    Args:
+        directory: The EVALUATION directory of the evaluation to compare
+            with.
+        other: The profile of that evaluation.
+        inputs: Every input of this evaluation, as _inputs returns them.
+
+    Raises:
+        FinalRunError: The record or the results are not readable, or the
+            record names other inputs, or the hurdle values of other are
+            not chosen.
+    """
+    try:
+        record = json.loads(
+            (directory / runs.RECORD).read_text(encoding="ascii")
+        )
+        json.loads((directory / RESULTS_JSON).read_text(encoding="ascii"))
+    except (OSError, ValueError) as error:
+        raise FinalRunError(
+            f"{directory} holds no readable finished evaluation of"
+            f" {other.name} to compare with ({error}); run evaluate"
+            f" --profile {other.name} first"
+        ) from error
+    expected = {
+        "dataset": inputs["dataset"],
+        "arv": inputs["arv"],
+        "profile": None if other.name == DEFAULT_PROFILE else other.name,
+        "hurdle": dataclasses.asdict(_chosen(other)),
+    }
+    recorded = record.get("inputs") if isinstance(record, dict) else None
+    if not isinstance(recorded, dict):
+        recorded = {}
+    changed = [
+        key for key, value in expected.items() if recorded.get(key) != value
+    ]
+    if changed:
+        keys = ", ".join(changed)
+        raise FinalRunError(
+            f"{directory} was made from other inputs ({keys}) than those"
+            f" expected of the {other.name} evaluation to compare with"
+        )
+
+
+def _read_the_comparison(
+    directory: pathlib.Path,
+    digests: Mapping[str, str],
+    split: selection.Split,
+    candidates: tuple[npt.NDArray[np.int32], npt.NDArray[np.int32]],
+) -> runs.Predictions:
+    """Reads the predictions of the evaluation to compare with.
+
+    Args:
+        directory: The EVALUATION directory of that evaluation.
+        digests: The SHA-256 of the dataset and the ARV table.
+        split: The split that this evaluation measures.
+        candidates: The candidate quakes and stations of the split.
+
+    Returns:
+        The predictions of that evaluation for the test rows and the
+        candidates of the split.
+
+    Raises:
+        FinalRunError: The predictions are not there, cannot be read, are not
+            of the rows and the candidates of the split, or do not hold one
+            finite float64 for each test row.
+    """
+    try:
+        predicted = runs.load(directory, digests, split, candidates)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,  # From Predictions.load when the file holds a single array.
+        EOFError,
+        zipfile.BadZipFile,
+    ) as error:
+        raise FinalRunError(
+            f"{directory} has no predictions to compare with: {error}"
+        ) from error
+    for name, values in (
+        ("test_probability", predicted.test_probability),
+        ("test_regression", predicted.test_regression),
+    ):
+        if (
+            not isinstance(values, np.ndarray)
+            or values.dtype != np.float64
+            or values.shape != predicted.test_rows.shape
+            or not np.isfinite(values).all()
+        ):
+            raise FinalRunError(
+                f"{directory} has no predictions to compare with: {name} does"
+                " not hold one finite float64 for each test row"
+            )
+    return predicted
 
 
 def _clean_head() -> str:
@@ -1343,6 +1630,8 @@ def _report(
     record: _Json,
     threads: int,
     profile: Profile,
+    split: selection.Split,
+    compared: tuple[Profile, runs.Predictions] | None,
 ) -> None:
     """Measures the predictions and writes RESULTS_JSON and RESULTS_MARKDOWN.
 
@@ -1355,6 +1644,9 @@ def _report(
             trees, the train rows, and the test rows of the run.
         threads: The number of threads computing the distances.
         profile: The kind of model, whose hurdle values are chosen.
+        split: The split that the predictions are of.
+        compared: The profile that this one is compared with and its
+            predictions of the same rows, or None.
     """
     values = _chosen(profile)
     measures: _Json = {}
@@ -1376,12 +1668,163 @@ def _report(
     }
     if profile.previous_rmse is not None:
         results["previous_rmse"] = dict(profile.previous_rmse)
+    if profile.station_term:
+        results["station_term"] = _station_term_summary(data, split, directory)
+    if compared is not None:
+        results["comparison"] = _compare(
+            data, predicted, values, *compared
+        )
     (directory / RESULTS_JSON).write_text(
         json.dumps(results, indent=2) + "\n", encoding="ascii"
     )
     (directory / RESULTS_MARKDOWN).write_text(
         _markdown(results), encoding="ascii"
     )
+
+
+def _station_term_summary(
+    data: dataset.Dataset, split: selection.Split, directory: pathlib.Path
+) -> _Json:
+    """Describes the rows that the station terms were computed from.
+
+    The rows are the split's train without the validation quakes, as
+    runs.Trainer leaves them out.
+
+    Args:
+        data: The dataset.
+        split: The split that the models were trained on.
+        directory: The directory that holds runs.STATION_TERMS.
+
+    Returns:
+        The "station_term" of the results, as evaluate describes it.
+    """
+    train = np.flatnonzero(split.train)
+    validation = hurdle.validation_quakes(data.row_quake[train])
+    rows = train[~validation]
+    quakes = np.unique(data.row_quake[rows])
+    years = data.quake_year[quakes]
+    terms = station_terms.Terms.load(directory / runs.STATION_TERMS)
+    return {
+        "rows": len(rows),
+        "quakes": len(quakes),
+        "first_year": int(years.min()),
+        "last_year": int(years.max()),
+        "stations": int((terms.weight > 0).sum()),
+        "validation_quakes": len(np.unique(data.row_quake[train[validation]])),
+        "excluded": "validation quakes of the training rows",
+    }
+
+
+def _compare(
+    data: dataset.Dataset,
+    predicted: runs.Predictions,
+    values: metrics.HurdleValues,
+    other: Profile,
+    other_predicted: runs.Predictions,
+) -> _Json:
+    """Compares the displays of two models on the same test rows.
+
+    Each model is displayed at offset 0 with the hurdle values of its own
+    profile.
+
+    Args:
+        data: The dataset.
+        predicted: The predictions of the model measured.
+        values: The hurdle values of the model measured.
+        other: The profile of the model it is compared with.
+        other_predicted: The predictions of that model, of the same test
+            rows.
+
+    Returns:
+        The name, model identifier, and hurdle values of other, and the
+        paired comparison of each of runs.GROUPS under "groups". Under
+        "regions", for each of dataset.REGIONS with test rows, the number of
+        quakes and felt rows, the felt RMSE, ETS, and frequency bias of each
+        model, and their paired comparison.
+
+    Raises:
+        FinalRunError: The hurdle values of other are not chosen.
+    """
+    other_values = _chosen(other)
+    rows = predicted.test_rows
+    quakes = data.row_quake[rows]
+    felt = data.felt[rows]
+    observed = data.observed[rows]
+    weight = data.weight[rows]
+    shown = metrics.display(
+        predicted.test_probability, predicted.test_regression, values
+    )
+    other_shown = metrics.display(
+        other_predicted.test_probability,
+        other_predicted.test_regression,
+        other_values,
+    )
+
+    def paired(chosen: npt.NDArray[np.bool_]) -> _Json | None:
+        """Returns the paired comparison of the chosen rows, None without one.
+
+        Its top_quake is the ID of the quake, not the index in the dataset.
+        """
+        comparison = metrics.paired_comparison(
+            quakes[chosen],
+            felt[chosen],
+            observed[chosen],
+            weight[chosen],
+            shown[chosen],
+            other_shown[chosen],
+        )
+        if comparison is None:
+            return None
+        paired_values = dataclasses.asdict(comparison)
+        paired_values["top_quake"] = str(data.quake_id[comparison.top_quake])
+        return paired_values
+
+    groups = {
+        group: paired(chosen[data.row_station[rows]])
+        for group, chosen in runs.groups(data).items()
+    }
+    regions: _Json = {}
+    for region in dataset.REGIONS:
+        chosen = data.quake_region[quakes] == region
+        if not chosen.any():
+            continue
+        measured, other_measured = (
+            metrics.summarize(
+                quakes[chosen],
+                felt[chosen],
+                observed[chosen],
+                weight[chosen],
+                model.test_probability[chosen],
+                model.test_regression[chosen],
+                model_values,
+            )
+            for model, model_values in (
+                (predicted, values),
+                (other_predicted, other_values),
+            )
+        )
+        regions[region] = {
+            "quakes": measured["quakes"],
+            "felt_rows": measured["felt_rows"],
+            "felt_rmse": measured["felt_rmse"],
+            "other_felt_rmse": other_measured["felt_rmse"],
+            "ets": measured["ets"],
+            "other_ets": other_measured["ets"],
+            "frequency_bias": metrics.frequency_bias(
+                felt[chosen], shown[chosen], weight[chosen]
+            ),
+            "other_frequency_bias": metrics.frequency_bias(
+                felt[chosen], other_shown[chosen], weight[chosen]
+            ),
+            "paired": paired(chosen),
+        }
+    return {
+        "with": other.name,
+        "model_id": other.model_id,
+        "hurdle": dataclasses.asdict(other_values),
+        "groups": groups,
+        "regions": regions,
+    }
 
 
 def _breakdown(
@@ -1468,7 +1911,70 @@ def _markdown(results: _Json) -> str:
             _BREAKDOWN_COLUMNS,
             [tuple(part[key] for key in _BREAKDOWN_COLUMNS) for part in parts],
         )
+    if "comparison" in results:
+        lines += _comparison_markdown(results["comparison"])
     return "\n".join(lines)
+
+
+def _comparison_markdown(comparison: _Json) -> list[str]:
+    """Returns the tables of a comparison with another model.
+
+    Args:
+        comparison: The "comparison" of the results, which may hold None for
+            what cannot be computed.
+    """
+    name = comparison["with"]
+    lines = [f"## Compared with {name}", ""]
+    lines += runs.markdown_table(
+        ("Stations", *_labels(_PAIRED_GROUP_KEYS)),
+        [
+            (group, *_cells(paired, _PAIRED_GROUP_KEYS))
+            for group, paired in comparison["groups"].items()
+        ],
+    )
+    lines += ["## Regions", ""]
+    lines += runs.markdown_table(
+        ("Region", *_REGION_COLUMNS, *_labels(_PAIRED_REGION_KEYS)),
+        [
+            (
+                region,
+                *(measured[key] for key in _REGION_COLUMNS),
+                *_cells(measured["paired"], _PAIRED_REGION_KEYS),
+            )
+            for region, measured in comparison["regions"].items()
+        ],
+    )
+    return lines
+
+
+def _labels(keys: Sequence[str]) -> tuple[str, ...]:
+    """Returns the column of each cell that _cells gives for keys."""
+    labels: list[str] = []
+    for key in keys:
+        if key.endswith("_interval"):
+            labels.append(key.replace("interval", "low"))
+            labels.append(key.replace("interval", "high"))
+        else:
+            labels.append(key)
+    return tuple(labels)
+
+
+def _cells(paired: _Json | None, keys: Sequence[str]) -> tuple[object, ...]:
+    """Returns the cells of a paired comparison, None where not computed.
+
+    Args:
+        paired: The paired comparison, None if it could not be made.
+        keys: The measures to show, from _PAIRED_GROUP_KEYS.
+    """
+    cells: list[object] = []
+    for key in keys:
+        interval = key.endswith("_interval")
+        value = None if paired is None else paired[key]
+        if interval:
+            cells += (None, None) if value is None else value
+        else:
+            cells.append(value)
+    return tuple(cells)
 
 
 if __name__ == "__main__":

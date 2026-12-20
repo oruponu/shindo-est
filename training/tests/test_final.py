@@ -4,6 +4,7 @@
 
 import contextlib
 import dataclasses
+import gc
 import io
 import json
 import pathlib
@@ -11,6 +12,8 @@ import shutil
 import tempfile
 import unittest
 from unittest import mock
+import warnings
+import zipfile
 
 import lightgbm
 import numpy as np
@@ -24,6 +27,7 @@ from training import hurdle
 from training import runs
 from training import selection
 from training import sources
+from training import station_term
 from training.tests import synthetic
 
 _SETTINGS = dataclasses.replace(final.SETTINGS, max_rounds=20)
@@ -58,6 +62,34 @@ class ChoiceTest(unittest.TestCase):
             final.PROFILES[final.NO_ARV].hurdle,
             evaluate.HurdleValues(0.35, 0.5, 0.49, 1.4),
         )
+
+    def test_station_term_profile(self):
+        profile = final.PROFILES[final.STATION_TERM]
+        no_arv = final.PROFILES[final.NO_ARV]
+
+        self.assertEqual(profile.name, "station-term")
+        self.assertEqual(profile.model_id, "jma-2004-2024-station-term-1")
+        # Tuning with the station term has not chosen the values yet.
+        self.assertIsNone(profile.hurdle)
+        self.assertEqual(profile.arv_source, no_arv.arv_source)
+        self.assertEqual(
+            profile.training_conditions, no_arv.training_conditions
+        )
+        self.assertEqual(profile.sources, no_arv.sources)
+        self.assertTrue(profile.uniform_arv)
+        self.assertEqual(
+            profile.default_out,
+            features.REPOSITORY / "training" / "data" / "final-station-term",
+        )
+        self.assertIsNone(profile.previous_rmse)
+        self.assertTrue(profile.station_term)
+        self.assertEqual(profile.compare_with, final.NO_ARV)
+        for text in ("35 km", "16 km", "0.2", "2004", "2024"):
+            self.assertIn(text, profile.station_term_source)
+        for other in (no_arv, final.PROFILES[final.DEFAULT_PROFILE]):
+            self.assertFalse(other.station_term)
+            self.assertIsNone(other.station_term_source)
+            self.assertIsNone(other.compare_with)
 
 
 class _Directory(unittest.TestCase):
@@ -1134,6 +1166,35 @@ class MainTest(_Directory):
             profile=final.PROFILES[final.NO_ARV],
         )
 
+    def test_main_passes_the_comparison(self):
+        self.evaluation.mkdir(parents=True)
+        (self.evaluation / "results.md").write_text("# station-term\n")
+        data = features.REPOSITORY / "training" / "data"
+        arguments = ["evaluate", "--profile=station-term", *self._arguments()]
+
+        with (
+            mock.patch.object(final, "evaluate") as run,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            final.main(arguments)
+            final.main([*arguments, "--compare=other"])
+
+        profile = final.PROFILES[final.STATION_TERM]
+        first, second = run.call_args_list
+        self.assertEqual(
+            first.args, (self.dataset_path, self.arv_path, self.out)
+        )
+        self.assertEqual(
+            first.kwargs,
+            {
+                "profile": profile,
+                "compare_directory": data / "final-no-arv" / "evaluation",
+            },
+        )
+        self.assertEqual(
+            second.kwargs["compare_directory"], pathlib.Path("other")
+        )
+
     def test_profile_defaults(self):
         data = features.REPOSITORY / "training" / "data"
         for options, out, table in (
@@ -1233,6 +1294,38 @@ class ProfileTest(unittest.TestCase):
     def test_no_arv_manifest_needs_chosen_hurdle_values(self):
         with self.assertRaisesRegex(final.FinalRunError, "not chosen yet"):
             final.manifest(profile=_NO_ARV_UNCHOSEN)
+
+    def test_parse_arguments_station_term(self):
+        data = features.REPOSITORY / "training" / "data"
+
+        arguments = final.parse_arguments(
+            ["evaluate", "--profile=station-term"]
+        )
+
+        self.assertEqual(
+            (arguments.arv, arguments.out, arguments.compare),
+            (
+                data / "arv-uniform.csv",
+                data / "final-station-term",
+                data / "final-no-arv" / "evaluation",
+            ),
+        )
+        arguments = final.parse_arguments(
+            ["evaluate", "--profile=station-term", "--compare=other"]
+        )
+        self.assertEqual(arguments.compare, pathlib.Path("other"))
+        for options in ([], ["--profile=no-arv"]):
+            self.assertIsNone(
+                final.parse_arguments(["evaluate", *options]).compare
+            )
+        for options in (["build"], ["check", "--model=model.bin"]):
+            with self.subTest(command=options[0]):
+                with (
+                    contextlib.redirect_stderr(io.StringIO()) as stderr,
+                    self.assertRaises(SystemExit),
+                ):
+                    final.parse_arguments([*options, "--compare=other"])
+                self.assertIn("--compare=other", stderr.getvalue())
 
 
 class NoArvTest(_Directory):
@@ -1360,6 +1453,785 @@ class NoArvTest(_Directory):
         markdown = (self.evaluation / "results.md").read_text()
         self.assertIn("jma-2004-2024-no-arv-1", markdown)
         self.assertNotIn("## Previous model", markdown)
+
+
+def _table(markdown, title):
+    """Returns the rows of the table under a heading, by column label."""
+    lines = markdown.splitlines()
+    start = lines.index(f"## {title}") + 2
+    header = [cell.strip() for cell in lines[start].strip("|").split("|")]
+    rows = []
+    for line in lines[start + 2 :]:
+        if not line:
+            break
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        rows.append(dict(zip(header, cells, strict=True)))
+    return rows
+
+
+class StationTermTest(_Directory):
+    """Tests of the station-term profile against a finished no-ARV one.
+
+    Both profiles take the hurdle values of this module and the dataset with
+    an ARV of 1.0. The no-ARV evaluation is in out/no-arv.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.uniform_path = self.directory / "arv-uniform.csv"
+        arv.write_table(self.uniform_path, dict.fromkeys(self.table, 1.0))
+        patch = mock.patch.dict(
+            final.PROFILES,
+            {
+                final.NO_ARV: dataclasses.replace(
+                    final.PROFILES[final.NO_ARV],
+                    hurdle=_NO_ARV_CHOSEN.hurdle,
+                ),
+                final.STATION_TERM: dataclasses.replace(
+                    final.PROFILES[final.STATION_TERM], hurdle=_HURDLE
+                ),
+            },
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.no_arv = self.out / "no-arv"
+        self.compare = self.no_arv / "evaluation"
+        self._no_arv(self.dataset_path, self.no_arv)
+
+    def _no_arv(self, dataset_path, out):
+        final.evaluate(
+            dataset_path,
+            self.uniform_path,
+            out,
+            threads=2,
+            profile=final.PROFILES[final.NO_ARV],
+        )
+
+    def _station_term(
+        self, dataset_path=None, out=None, compare=None, **options
+    ):
+        final.evaluate(
+            self.dataset_path if dataset_path is None else dataset_path,
+            self.uniform_path,
+            self.out if out is None else out,
+            threads=2,
+            profile=final.PROFILES[final.STATION_TERM],
+            compare_directory=self.compare if compare is None else compare,
+            **options,
+        )
+
+    def _split(self):
+        return final.evaluation_split(
+            self.data, dict.fromkeys(self.table, 1.0)
+        )
+
+    def _in_two_regions(self):
+        """Moves two evaluated quakes to Hokkaido and a training one to Tohoku.
+
+        Tohoku then has no evaluated quake.
+
+        Returns:
+            A tuple (data, moved) of the dataset and the quakes moved to
+            Hokkaido.
+        """
+        moved = np.flatnonzero(self.data.quake_year >= 2022)[:2]
+        region = self.data.quake_region.astype("<U8")
+        region[moved] = "hokkaido"
+        region[np.flatnonzero(self.data.quake_year < 2020)[0]] = "tohoku"
+        return dataclasses.replace(self.data, quake_region=region), moved
+
+    def _evaluate_both(self, data):
+        """Evaluates both profiles on another dataset.
+
+        Returns:
+            A tuple (evaluation, compare) of the directories of the
+            station-term and the no-ARV evaluation.
+        """
+        path = self.directory / "other.npz"
+        data.save(path)
+        out, other_out = self.out / "other", self.out / "other-no-arv"
+        compare = other_out / "evaluation"
+        self._no_arv(path, other_out)
+        self._station_term(dataset_path=path, out=out, compare=compare)
+        return out / "evaluation", compare
+
+    def _expected_pair(self, data, evaluation, compare, chosen):
+        """Compares the saved predictions on the chosen test rows.
+
+        Args:
+            data: The dataset.
+            evaluation: The directory of the station-term evaluation.
+            compare: The directory of the no-ARV evaluation.
+            chosen: Whether each test row is compared, a boolean array.
+
+        Returns:
+            The comparison as the results should hold it.
+        """
+        predicted = runs.Predictions.load(evaluation / "predictions.npz")
+        other = runs.Predictions.load(compare / "predictions.npz")
+        rows = predicted.test_rows[chosen]
+        paired = evaluate.paired_comparison(
+            data.row_quake[rows],
+            data.felt[rows],
+            data.observed[rows],
+            data.weight[rows],
+            evaluate.display(
+                predicted.test_probability, predicted.test_regression, _HURDLE
+            )[chosen],
+            evaluate.display(
+                other.test_probability,
+                other.test_regression,
+                _NO_ARV_CHOSEN.hurdle,
+            )[chosen],
+        )
+        expected = dataclasses.asdict(paired)
+        expected["top_quake"] = str(data.quake_id[paired.top_quake])
+        return json.loads(json.dumps(expected))
+
+    def _refused(self, pattern):
+        """Runs the evaluation, which must refuse before it changes a file."""
+        existed = self.evaluation.exists()
+        before = self._digests()
+        with (
+            mock.patch.object(runs.Trainer, "train") as train,
+            self.assertRaisesRegex(final.FinalRunError, pattern),
+        ):
+            self._station_term()
+
+        train.assert_not_called()
+        self.assertEqual(self.evaluation.exists(), existed)
+        self.assertEqual(self._digests(), before)
+
+    def _assert_refuses_damaged_predictions(self, cases):
+        """Checks that the evaluation refuses each damaged comparison.
+
+        Args:
+            cases: By name, a function that takes the path of the predictions
+                to compare with and damages the file. The file is put back
+                after each.
+        """
+        path = self.compare / "predictions.npz"
+        original = path.read_bytes()
+        for name, damage in cases.items():
+            with self.subTest(damage=name):
+                damage(path)
+
+                # np.load leaves a file it cannot read as a zip open.
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", ResourceWarning)
+                    self._refused("predictions")
+                    gc.collect()
+
+                path.write_bytes(original)
+
+    def _digests(self):
+        """Returns the SHA-256 of every file of the test, by path."""
+        return {
+            str(path.relative_to(self.directory)): sources.file_sha256(path)
+            for path in self.directory.rglob("*")
+            if path.is_file()
+        }
+
+    def _assert_shown(self, row, label, values):
+        """Checks every cell of a row of results.md against the JSON.
+
+        Args:
+            row: The cells of the row, by column label.
+            label: The label of the column that names the row.
+            values: The values of the JSON by key. A column without one
+                should show "-".
+        """
+        self.assertLessEqual(
+            {"felt_rmse", "other_ets", "felt_rmse_low", "ets_high", "wins"},
+            set(row),
+        )
+        for column, cell in row.items():
+            if column == label:
+                continue
+            measure, _, end = column.rpartition("_")
+            if end in ("low", "high"):
+                value = values.get(f"{measure}_interval")
+                if value is not None:
+                    value = value[("low", "high").index(end)]
+            else:
+                value = values.get(column)
+            if value is None:
+                expected = "-"
+            elif isinstance(value, float):
+                expected = f"{value:.3f}"
+            else:
+                expected = str(value)
+            self.assertEqual(cell, expected, (row[label], column))
+
+    def test_evaluate_fits_the_terms_on_the_training_rows(self):
+        with mock.patch.object(
+            station_term, "fit", wraps=station_term.fit
+        ) as fit:
+            self._station_term()
+
+        fit.assert_called_once()
+        rows = fit.call_args.args[1]
+        train = np.flatnonzero(self._split().train)
+        validation = hurdle.validation_quakes(self.data.row_quake[train])
+        self.assertTrue(validation.any())
+        self.assertTrue(np.isin(rows, train).all())
+        self.assertFalse(np.isin(rows, train[validation]).any())
+        np.testing.assert_array_equal(rows, train[~validation])
+        years = self.data.quake_year[self.data.row_quake[rows]]
+        self.assertLess(years.max(), 2020)
+        self.assertTrue((self.evaluation / "station-term.npz").exists())
+
+    def test_evaluate_passes_the_option_to_the_trainer(self):
+        with mock.patch.object(
+            runs, "complete", wraps=runs.complete
+        ) as complete:
+            self._station_term()
+
+        self.assertEqual(complete.call_args.kwargs, {"station_term": True})
+        self.assertTrue((self.evaluation / "station-term.npz").exists())
+
+    def test_evaluate_refuses_to_train_over_lost_terms(self):
+        self._station_term()
+        (self.evaluation / "station-term.npz").unlink()
+        before = self._files()
+
+        with (
+            mock.patch.object(runs.Trainer, "train") as train,
+            self.assertRaisesRegex(final.FinalRunError, "station-term.npz"),
+        ):
+            self._station_term()
+
+        train.assert_not_called()
+        self.assertEqual(self._files(), before)
+
+    def test_evaluate_reports_again_from_the_same_inputs(self):
+        self._station_term()
+        before = self._files()
+        for name in ("results.json", "results.md"):
+            (self.evaluation / name).unlink()
+
+        with mock.patch.object(runs.Trainer, "train") as train:
+            self._station_term()
+
+        train.assert_not_called()
+        self.assertEqual(self._files(), before)
+
+    def test_evaluate_refuses_a_missing_comparison(self):
+        for name in (None, "training.json", "results.json"):
+            with self.subTest(missing=name):
+                backup = self.directory / "backup"
+                shutil.copytree(self.compare, backup)
+                if name is None:
+                    shutil.rmtree(self.compare)
+                else:
+                    (self.compare / name).unlink()
+
+                self._refused("no-arv")
+
+                shutil.rmtree(self.compare, ignore_errors=True)
+                shutil.move(backup, self.compare)
+
+    def test_evaluate_refuses_a_broken_comparison(self):
+        for name, text in (
+            ("training.json", '{"settings":'),
+            ("training.json", "[]"),
+            ("training.json", '{"inputs": null}'),
+            ("results.json", '{"settings":'),
+        ):
+            with self.subTest(name=name, text=text):
+                path = self.compare / name
+                original = path.read_text()
+                path.write_text(text)
+
+                self._refused("no-arv")
+
+                path.write_text(original)
+
+    def test_evaluate_compares_across_commits_and_settings(self):
+        settings = dataclasses.replace(_SETTINGS, max_rounds=19)
+        for name, patch in (
+            (
+                "commit",
+                mock.patch.object(
+                    runs, "revision", return_value=("b" * 40, False)
+                ),
+            ),
+            ("settings", mock.patch.object(final, "SETTINGS", settings)),
+        ):
+            with self.subTest(changed=name), patch:
+                out = self.out / name
+
+                self._station_term(out=out)
+
+                results = json.loads(
+                    (out / "evaluation" / "results.json").read_text()
+                )
+                self.assertEqual(results["comparison"]["with"], "no-arv")
+
+    def test_evaluate_refuses_unreadable_comparison_predictions(self):
+        path = self.compare / "predictions.npz"
+        original = path.read_bytes()
+        shifted = runs.Predictions.load(path)
+
+        def drop_a_row(target):
+            dataclasses.replace(
+                shifted,
+                test_rows=shifted.test_rows[1:],
+                test_probability=shifted.test_probability[1:],
+                test_regression=shifted.test_regression[1:],
+            ).save(target)
+
+        def reverse_the_stations(target):
+            dataclasses.replace(
+                shifted, candidate_station=shifted.candidate_station[::-1]
+            ).save(target)
+
+        def save_an_array(target):
+            with target.open("wb") as file:
+                np.save(file, shifted.test_rows)
+
+        def leave_out_an_array(target):
+            arrays = dataclasses.asdict(shifted)
+            del arrays["test_regression"]
+            np.savez(target, **arrays)
+
+        def break_an_array(target):
+            leave_out_an_array(target)
+            with zipfile.ZipFile(target, "a") as file:
+                file.writestr("test_regression.npy", b"not an array")
+
+        self._assert_refuses_damaged_predictions(
+            {
+                "missing": lambda target: target.unlink(),
+                "garbage": lambda target: target.write_bytes(b"not an npz"),
+                "truncated": lambda target: target.write_bytes(original[:200]),
+                "other test rows": drop_a_row,
+                "other candidates": reverse_the_stations,
+                "an array": save_an_array,
+                "no test_regression": leave_out_an_array,
+                "broken test_regression": break_an_array,
+            }
+        )
+
+    def test_evaluate_refuses_bad_values_in_comparison_predictions(self):
+        predicted = runs.Predictions.load(self.compare / "predictions.npz")
+
+        def change(name, values):
+            changed = dataclasses.replace(predicted, **{name: values})
+            return changed.save
+
+        cases = {}
+        for name in ("test_probability", "test_regression"):
+            values = getattr(predicted, name)
+            cases[f"short {name}"] = change(name, values[1:])
+            cases[f"long {name}"] = change(name, np.append(values, 0.5))
+            cases[f"two-dimensional {name}"] = change(name, values[:, None])
+            for number in (np.nan, np.inf, -np.inf):
+                not_finite = values.copy()
+                not_finite[-1] = number
+                cases[f"{number} in {name}"] = change(name, not_finite)
+            for kind in ("f4", "i8", "U32", "datetime64[s]"):
+                cases[f"{kind} {name}"] = change(
+                    name, np.zeros(len(values), np.int64).astype(kind)
+                )
+        self._assert_refuses_damaged_predictions(cases)
+
+    def test_evaluate_refuses_a_comparison_from_other_inputs(self):
+        path = self.compare / "training.json"
+        original = path.read_text()
+        record = json.loads(original)
+        hurdle_values = record["inputs"]["hurdle"]
+        changes = [
+            ("dataset", "0" * 64),
+            ("arv", "0" * 64),
+            ("profile", "cabinet-office"),
+        ]
+        for name, value in hurdle_values.items():
+            changes.append(("hurdle", {**hurdle_values, name: value + 0.1}))
+        for key, value in changes:
+            with self.subTest(key=key, value=value):
+                changed = json.loads(original)
+                changed["inputs"][key] = value
+                path.write_text(json.dumps(changed))
+
+                self._refused(rf"other inputs \({key}\)")
+
+                path.write_text(original)
+
+        with self.subTest(key="no profile"):
+            del record["inputs"]["profile"]
+            path.write_text(json.dumps(record))
+
+            self._refused(r"other inputs \(profile\)")
+
+    def test_evaluate_refuses_a_comparison_with_other_hurdle_values(self):
+        profiles = {
+            final.NO_ARV: dataclasses.replace(
+                final.PROFILES[final.NO_ARV], hurdle=_HURDLE
+            )
+        }
+        with mock.patch.dict(final.PROFILES, profiles):
+            self._refused("hurdle")
+
+    def test_evaluate_checks_the_comparison_when_it_reports_again(self):
+        self._station_term()
+        path = self.compare / "training.json"
+        original = path.read_text()
+        record = json.loads(original)
+        record["inputs"]["hurdle"]["felt_floor"] = 0.6
+
+        with self.subTest(changed="hurdle"):
+            path.write_text(json.dumps(record))
+
+            self._refused(r"other inputs \(hurdle\)")
+
+            path.write_text(original)
+
+        self._assert_refuses_damaged_predictions(
+            {"garbage": lambda target: target.write_bytes(b"not an npz")}
+        )
+
+        with self.subTest(missing="results.json"):
+            (self.compare / "results.json").unlink()
+
+            self._refused("no-arv")
+
+    def test_evaluate_needs_the_comparison_only_for_its_profile(self):
+        for profile in (
+            final.PROFILES[final.NO_ARV],
+            final.PROFILES[final.DEFAULT_PROFILE],
+        ):
+            with self.subTest(profile=profile.name):
+                out = self.directory / f"refused-{profile.name}"
+
+                with self.assertRaisesRegex(final.FinalRunError, "compare"):
+                    final.evaluate(
+                        self.dataset_path,
+                        self.uniform_path,
+                        out,
+                        threads=2,
+                        profile=profile,
+                        compare_directory=self.compare,
+                    )
+
+                self.assertFalse(out.exists())
+
+    def test_evaluate_uses_the_default_comparison(self):
+        no_arv = final.PROFILES[final.NO_ARV]
+        with mock.patch.dict(
+            final.PROFILES,
+            {
+                final.NO_ARV: dataclasses.replace(
+                    no_arv, default_out=self.no_arv
+                )
+            },
+        ):
+            final.evaluate(
+                self.dataset_path,
+                self.uniform_path,
+                self.out,
+                threads=2,
+                profile=final.PROFILES[final.STATION_TERM],
+            )
+
+        self.assertEqual(self._results()["comparison"]["with"], "no-arv")
+
+    def test_results_compare_with_no_arv(self):
+        self._station_term()
+
+        results = self._results()
+        other = json.loads((self.compare / "results.json").read_text())
+        comparison = results["comparison"]
+        self.assertEqual(comparison["with"], "no-arv")
+        self.assertEqual(comparison["model_id"], "jma-2004-2024-no-arv-1")
+        self.assertEqual(
+            comparison["hurdle"], dataclasses.asdict(_NO_ARV_CHOSEN.hurdle)
+        )
+        self.assertEqual(results["hurdle"], dataclasses.asdict(_HURDLE))
+        self.assertEqual(list(comparison["groups"]), list(runs.GROUPS))
+        measures = results["measures"]["0.0"]["all"]["summary"]
+        other_measures = other["measures"]["0.0"]["all"]["summary"]
+        everyone = comparison["groups"]["all"]
+        self.assertAlmostEqual(everyone["felt_rmse"], measures["felt_rmse"])
+        self.assertAlmostEqual(
+            everyone["other_felt_rmse"], other_measures["felt_rmse"]
+        )
+        self.assertNotAlmostEqual(
+            everyone["felt_rmse"], everyone["other_felt_rmse"]
+        )
+        row_station = self.data.row_station[self._split().test]
+        for group, stations in runs.groups(self.data).items():
+            paired = comparison["groups"][group]
+            expected = self._expected_pair(
+                self.data,
+                self.evaluation,
+                self.compare,
+                stations[row_station],
+            )
+            self.assertEqual(paired, expected, group)
+            summary = results["measures"]["0.0"][group]["summary"]
+            other_summary = other["measures"]["0.0"][group]["summary"]
+            self.assertEqual(paired["felt_rows"], summary["felt_rows"], group)
+            self.assertAlmostEqual(paired["felt_rmse"], summary["felt_rmse"])
+            self.assertAlmostEqual(
+                paired["other_felt_rmse"], other_summary["felt_rmse"]
+            )
+        self.assertEqual(everyone["samples"], 3000)
+        self.assertEqual(everyone["felt_rows"], measures["felt_rows"])
+        markdown = (self.evaluation / "results.md").read_text()
+        rows = _table(markdown, "Compared with no-arv")
+        self.assertEqual([row["Stations"] for row in rows], list(runs.GROUPS))
+        rmse, other_rmse = measures["felt_rmse"], other_measures["felt_rmse"]
+        self.assertEqual(rows[2]["felt_rmse"], f"{rmse:.3f}")
+        self.assertEqual(rows[2]["other_felt_rmse"], f"{other_rmse:.3f}")
+        for row in rows:
+            paired = comparison["groups"][row["Stations"]]
+            self._assert_shown(row, "Stations", paired)
+        self.assertIn("## Regions", markdown)
+
+    def test_results_compare_each_region(self):
+        data, _ = self._in_two_regions()
+
+        evaluation, compare = self._evaluate_both(data)
+
+        results = json.loads((evaluation / "results.json").read_text())
+        regions = results["comparison"]["regions"]
+        self.assertEqual(list(regions), ["hokkaido", "kanto"])
+        predicted = runs.Predictions.load(evaluation / "predictions.npz")
+        other = runs.Predictions.load(compare / "predictions.npz")
+        rows = predicted.test_rows
+        row_region = data.quake_region[data.row_quake[rows]]
+        for name, region in regions.items():
+            chosen = row_region == name
+            paired = self._expected_pair(data, evaluation, compare, chosen)
+            self.assertGreater(region["felt_rows"], 0, name)
+            self.assertEqual(region["paired"], paired, name)
+            for key in ("quakes", "felt_rows"):
+                self.assertEqual(region[key], paired[key], (name, key))
+            for key in ("felt_rmse", "other_felt_rmse", "ets", "other_ets"):
+                self.assertAlmostEqual(region[key], paired[key], msg=key)
+            felt, weight = data.felt[rows], data.weight[rows]
+            for key, model, values in (
+                ("frequency_bias", predicted, _HURDLE),
+                ("other_frequency_bias", other, _NO_ARV_CHOSEN.hurdle),
+            ):
+                shown = evaluate.display(
+                    model.test_probability, model.test_regression, values
+                )
+                self.assertAlmostEqual(
+                    region[key],
+                    evaluate.frequency_bias(
+                        felt[chosen], shown[chosen], weight[chosen]
+                    ),
+                    msg=key,
+                )
+        table = _table((evaluation / "results.md").read_text(), "Regions")
+        self.assertEqual([row["Region"] for row in table], list(regions))
+        for row in table:
+            region = regions[row["Region"]]
+            self._assert_shown(row, "Region", {**region["paired"], **region})
+
+    def test_results_record_the_quakes_of_the_terms(self):
+        with mock.patch.object(
+            station_term, "fit", wraps=station_term.fit
+        ) as fit:
+            self._station_term()
+
+        rows = fit.call_args.args[1]
+        train = np.flatnonzero(self._split().train)
+        quakes = self.data.row_quake
+        years = self.data.quake_year[quakes[rows]]
+        terms = station_term.Terms.load(
+            self.evaluation / "station-term.npz"
+        )
+        section = self._results()["station_term"]
+        self.assertEqual(
+            section,
+            {
+                "rows": len(rows),
+                "quakes": len(np.unique(quakes[rows])),
+                "first_year": int(years.min()),
+                "last_year": int(years.max()),
+                "stations": int((terms.weight > 0).sum()),
+                "validation_quakes": (
+                    len(np.unique(quakes[train]))
+                    - len(np.unique(quakes[rows]))
+                ),
+                "excluded": "validation quakes of the training rows",
+            },
+        )
+        self.assertGreater(section["validation_quakes"], 0)
+        self.assertGreater(section["stations"], 0)
+
+    def test_results_survive_a_region_without_felt_rows(self):
+        data, moved = self._in_two_regions()
+        in_moved = np.isin(data.row_quake, moved)
+        data = dataclasses.replace(
+            data,
+            felt=data.felt & ~in_moved,
+            observed=np.where(in_moved, np.nan, data.observed).astype(
+                np.float32
+            ),
+        )
+
+        evaluation, _ = self._evaluate_both(data)
+
+        results = json.loads((evaluation / "results.json").read_text())
+        regions = results["comparison"]["regions"]
+        self.assertEqual(set(regions), {"hokkaido", "kanto"})
+        empty = regions["hokkaido"]
+        self.assertEqual(empty["felt_rows"], 0)
+        self.assertEqual(empty["quakes"], len(moved))
+        for key in (
+            "felt_rmse",
+            "other_felt_rmse",
+            "frequency_bias",
+            "other_frequency_bias",
+            "paired",
+        ):
+            self.assertIsNone(empty[key], key)
+        self.assertIsNotNone(regions["kanto"]["paired"])
+        table = _table((evaluation / "results.md").read_text(), "Regions")
+        row = next(row for row in table if row["Region"] == "hokkaido")
+        self._assert_shown(row, "Region", empty)
+
+    def test_results_survive_a_group_without_intensities(self):
+        held_out = runs.groups(self.data)["held_out"][self.data.row_station]
+        data = dataclasses.replace(
+            self.data,
+            observed=np.where(held_out, np.nan, self.data.observed).astype(
+                np.float32
+            ),
+        )
+
+        evaluation, _ = self._evaluate_both(data)
+
+        results = json.loads((evaluation / "results.json").read_text())
+        groups = results["comparison"]["groups"]
+        empty = [group for group, paired in groups.items() if paired is None]
+        self.assertEqual(empty, ["held_out"])
+        rows = _table(
+            (evaluation / "results.md").read_text(), "Compared with no-arv"
+        )
+        self.assertEqual([row["Stations"] for row in rows], list(runs.GROUPS))
+        for row in rows:
+            paired = groups[row["Stations"]]
+            shown = {} if paired is None else paired
+            self._assert_shown(row, "Stations", shown)
+
+    def test_results_survive_an_undefined_ets(self):
+        real = evaluate.paired_comparison
+
+        def undefined(*arguments, **keywords):
+            paired = real(*arguments, **keywords)
+            if paired is None:
+                return None
+            return dataclasses.replace(
+                paired,
+                ets=None,
+                other_ets=None,
+                ets_difference=None,
+                ets_interval=None,
+                undefined_ets=paired.samples,
+            )
+
+        with mock.patch.object(
+            evaluate, "paired_comparison", side_effect=undefined
+        ):
+            self._station_term()
+
+        comparison = self._results()["comparison"]
+        everyone = comparison["groups"]["all"]
+        for key in (
+            "ets",
+            "other_ets",
+            "ets_difference",
+            "ets_interval",
+        ):
+            self.assertIsNone(everyone[key], key)
+        self.assertEqual(everyone["undefined_ets"], 3000)
+        markdown = (self.evaluation / "results.md").read_text()
+        rows = _table(markdown, "Compared with no-arv")
+        row = rows[2]
+        self.assertEqual(row["Stations"], "all")
+        for column in ("ets", "other_ets", "ets_difference", "ets_low"):
+            self.assertEqual(row[column], "-", column)
+        self.assertNotEqual(row["felt_rmse"], "-")
+
+    def test_station_term_build_and_check_refuse(self):
+        profile = final.PROFILES[final.STATION_TERM]
+        out = self.directory / "refused"
+        with (
+            mock.patch.object(final, "_clean_head") as head,
+            mock.patch.object(final, "_inputs") as inputs,
+            mock.patch.object(features, "check_extension") as extension,
+        ):
+            with self.assertRaisesRegex(final.FinalRunError, "library"):
+                final.build(
+                    self.dataset_path,
+                    self.uniform_path,
+                    out,
+                    threads=2,
+                    profile=profile,
+                )
+            with self.assertRaisesRegex(final.FinalRunError, "library"):
+                final.check(
+                    self.directory / "model.bin",
+                    self.dataset_path,
+                    self.uniform_path,
+                    out,
+                    threads=2,
+                    profile=profile,
+                )
+
+        head.assert_not_called()
+        inputs.assert_not_called()
+        extension.assert_not_called()
+        self.assertFalse(out.exists())
+
+    def test_other_profiles_keep_their_inputs_and_results(self):
+        final.evaluate(
+            self.dataset_path, self.arv_path, self.out / "default", threads=2
+        )
+        self._station_term()
+
+        inputs = {
+            "dataset",
+            "arv",
+            "slabs",
+            "shindo_est",
+            "head",
+            "settings",
+            "hurdle",
+        }
+        measured = {
+            "model_id",
+            "settings",
+            "hurdle",
+            "trees",
+            "train_rows",
+            "test_rows",
+            "measures",
+            "breakdown",
+        }
+        for out, input_keys, result_keys in (
+            (self.out / "default", inputs, measured | {"previous_rmse"}),
+            (self.no_arv, inputs | {"profile"}, measured),
+            (
+                self.out,
+                inputs | {"profile"},
+                measured | {"station_term", "comparison"},
+            ),
+        ):
+            with self.subTest(out=out.name):
+                evaluation = out / "evaluation"
+                record = json.loads((evaluation / "training.json").read_text())
+                results = json.loads((evaluation / "results.json").read_text())
+
+                self.assertEqual(set(record["inputs"]), input_keys)
+                self.assertEqual(set(results), result_keys)
+        record = json.loads((self.evaluation / "training.json").read_text())
+        self.assertEqual(record["inputs"]["profile"], "station-term")
 
 
 if __name__ == "__main__":
