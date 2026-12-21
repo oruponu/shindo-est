@@ -32,13 +32,13 @@ CI builds and tests the Windows `gnullvm` libraries and packs the .NET binding a
 
 ## Command line
 
-The `shindo-est-cli` crate provides the `shindo-est` command for packing and inspecting model files and answering prediction requests:
+The `shindo-est-cli` crate provides the `shindo-est` command for packing and inspecting model files and for processing prediction requests:
 
 ```sh
 cargo build --release -p shindo-est-cli
 ```
 
-`shindo-est predict` loads a model file once, then answers requests until standard input reaches EOF. Each request is a single-line JSON object. The command writes a single-line JSON answer for each request, in order, and flushes standard output after each answer. This lets another program keep the command running and send requests as it needs them:
+`shindo-est predict` loads a model file once and then reads requests from standard input until it reaches EOF. Each request is a single-line JSON object. The command writes a single-line JSON response for each request, in the order received, and flushes standard output after each response. This lets another program keep the process running and send requests as needed:
 
 ```sh
 echo '{"id": 1, "hypocenter": {"latitude": 35.02, "longitude": 140.02, "depth": 80.0, "magnitude": 6.5}, "sites": [{"latitude": 35.02, "longitude": 140.02, "arv": 1.0}]}' \
@@ -49,7 +49,7 @@ echo '{"id": 1, "hypocenter": {"latitude": 35.02, "longitude": 140.02, "depth": 
 {"id":1,"model_id":"synthetic-fixture","offset":0.0,"results":[{"status":"ok","class":"4","instrumental":3.9000000000000004,"probability":0.9088770389851438,"regression":3.9000000000000004}]}
 ```
 
-[docs/cli.md](docs/cli.md) documents the commands, the request and answer formats, and the error codes.
+See [docs/cli.md](docs/cli.md) for details on the commands, request and response formats, and error codes.
 
 ## C ABI
 
