@@ -468,6 +468,7 @@ fn main() {
         model(classifier.clone(), Objective::Binary),
         model(regressor, Objective::Regression),
         slabs.clone(),
+        None,
     )
     .expect("the bundle should be valid");
     let bytes = bundle.to_bytes();

@@ -316,6 +316,7 @@ fn packing_the_fixture_sources_gives_the_committed_file() {
         sources.classifier,
         sources.regressor,
         sources.slabs,
+        None,
     )
     .expect("the sources should make a model file");
     assert!(

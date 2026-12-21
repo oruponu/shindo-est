@@ -365,7 +365,7 @@ fn site_input_of(model: &Model) -> SiteInput {
 
 /// Checks that a model has `objective` and takes the features predictions
 /// compute with `site_input`.
-fn check_model(
+pub(crate) fn check_model(
     model: &Model,
     objective: Objective,
     site_input: SiteInput,
@@ -906,6 +906,22 @@ mod tests {
                 "{of_classifier:?}, {of_regressor:?}"
             );
         }
+    }
+
+    #[test]
+    fn checks_the_objective_before_the_features() {
+        let regressor = model(
+            one_leaf(FEATURE_COUNT, 1.0),
+            Objective::Binary,
+            feature_names(SiteInput::StationTerm),
+        );
+        assert_eq!(
+            new_predictor(classifier(1.0), regressor).map(|_| ()),
+            Err(ModelError::WrongObjective {
+                expected: Objective::Regression,
+                found: Objective::Binary,
+            })
+        );
     }
 
     #[test]

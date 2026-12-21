@@ -29,6 +29,7 @@ pub(crate) fn run(paths: &PackPaths) -> Result<String, Box<dyn Error>> {
         load(&paths.classifier, lightgbm_text::parse)?,
         load(&paths.regressor, lightgbm_text::parse)?,
         slabs,
+        None,
     )
     .map_err(|error| FileError::new(out, error.into()))?;
     let bytes = bundle.to_bytes();

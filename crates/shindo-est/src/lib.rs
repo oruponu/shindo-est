@@ -81,6 +81,7 @@ pub mod manifest;
 pub mod model;
 pub mod predict;
 pub mod slab;
+pub mod station_terms;
 pub mod validate;
 
 pub use bundle::{FormatError, ModelBundle, ReadError};
@@ -92,4 +93,5 @@ pub use manifest::{Manifest, ManifestError};
 pub use model::{Model, ModelError, Objective};
 pub use predict::{Options, PointResult, PointStatus, Predictor};
 pub use slab::{SlabError, SlabGeometry, SlabGrid};
+pub use station_terms::{StationTerms, StationTermsError};
 pub use validate::InputError;
