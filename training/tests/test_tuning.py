@@ -21,6 +21,7 @@ from training import hurdle
 from training import runs
 from training import selection
 from training import sources
+from training import station_term
 from training import tuning
 from training.tests import synthetic
 
@@ -103,17 +104,24 @@ class _Directory(unittest.TestCase):
         arv.write_table(self.arv_path, self.table)
         self.out = self.directory / "out"
 
-    def _run(self, variants=tuple(_VARIANTS)):
+    def _run(self, variants=tuple(_VARIANTS), term=False):
         tuning.run(
             self.dataset_path,
             self.arv_path,
             self.out,
             variants=variants,
             threads=2,
+            station_term=term,
         )
 
-    def _report(self):
-        tuning.report(self.out, self.dataset_path, self.arv_path, threads=2)
+    def _report(self, term=False):
+        tuning.report(
+            self.out,
+            self.dataset_path,
+            self.arv_path,
+            threads=2,
+            station_term=term,
+        )
         return json.loads((self.out / "results.json").read_text())
 
     def _saved(self, name):
@@ -223,6 +231,64 @@ class RunTest(_Directory):
                     inputs["slabs"],
                     [sources.file_sha256(path) for path in features.SLAB_GRIDS],
                 )
+
+    def test_run_without_station_term_keeps_the_inputs(self):
+        self._run(variants=(tuning.REFERENCE,))
+
+        inputs = self._record(tuning.REFERENCE)["inputs"]
+        self.assertEqual(
+            set(inputs),
+            {
+                "dataset",
+                "arv",
+                "slabs",
+                "shindo_est",
+                "head",
+                "dirty",
+                "split",
+                "train_rows_sha256",
+                "variant",
+                "parameters",
+            },
+        )
+        terms = self.out / tuning.REFERENCE / runs.STATION_TERMS
+        self.assertFalse(terms.exists())
+
+    def test_run_with_station_term_trains_on_it(self):
+        with mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as fit:
+            self._run(term=True)
+
+        self.assertEqual(fit.call_count, len(_VARIANTS))
+        for call in fit.call_args_list:
+            self.assertEqual(tuple(call.args[1]), station_term.FEATURE_NAMES)
+        for name in _VARIANTS:
+            with self.subTest(name=name):
+                inputs = self._record(name)["inputs"]
+                self.assertIs(inputs["station_term"], True)
+                terms = self.out / name / runs.STATION_TERMS
+                self.assertTrue(terms.exists())
+
+    def test_run_with_station_term_resumes(self):
+        terms = self.out / tuning.REFERENCE / runs.STATION_TERMS
+        clean = mock.patch.object(
+            runs, "revision", return_value=("a" * 40, False)
+        )
+        with clean, mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as fit:
+            for step, term, trained in (
+                ("without the term", False, 1),
+                ("with the term", True, 2),
+                ("with the term again", True, 2),
+                ("the terms are lost", True, 3),
+                ("without the term again", False, 4),
+            ):
+                with self.subTest(step=step):
+                    if step == "the terms are lost":
+                        terms.unlink()
+
+                    self._run(variants=(tuning.REFERENCE,), term=term)
+
+                    self.assertEqual(fit.call_count, trained)
+                    self.assertEqual(terms.exists(), term)
 
     def test_run_resumes_and_retrains_changed_settings(self):
         changed = {
@@ -525,6 +591,27 @@ class ReportTest(_Directory):
                 )
 
 
+class StationTermReportTest(_Directory):
+
+    def test_report_reads_variants_trained_with_the_term(self):
+        self._run(term=True)
+
+        self._report(term=True)
+
+        self.assertTrue((self.out / "results.json").exists())
+
+    def test_report_refuses_records_of_the_other_kind(self):
+        self._run(variants=(tuning.BASELINE,))
+        self._run(variants=(tuning.REFERENCE,), term=True)
+
+        for term in (False, True):
+            with self.subTest(term=term):
+                with self.assertRaisesRegex(
+                    ValueError, "trained with other station_term$"
+                ):
+                    self._report(term=term)
+
+
 class PartialReportTest(_Directory):
 
     def test_report_needs_a_trained_variant(self):
@@ -580,6 +667,37 @@ class MainTest(_Directory):
         self.assertEqual(
             run.call_args.kwargs["variants"], ["baseline", "guard"]
         )
+
+    def test_main_passes_station_term(self):
+        for command, flags, expected in (
+            ("run", ["--station-term"], True),
+            ("report", ["--station-term"], True),
+            ("run", [], False),
+            ("report", [], False),
+        ):
+            with self.subTest(command=command, flags=flags):
+                patch = mock.patch.object(tuning, command)
+                with patch as mocked, contextlib.redirect_stdout(io.StringIO()):
+                    tuning.main([command, *self._arguments(), *flags])
+
+                self.assertIs(
+                    mocked.call_args.kwargs["station_term"], expected
+                )
+
+    def test_main_keeps_the_station_term_in_its_own_directory(self):
+        self.assertNotEqual(tuning.STATION_TERM_OUT, tuning.DEFAULT_OUT)
+        for command, out_at in (("run", 2), ("report", 0)):
+            for flags, expected in (
+                ([], tuning.DEFAULT_OUT),
+                (["--station-term"], tuning.STATION_TERM_OUT),
+                (["--station-term", f"--out={self.out}"], self.out),
+            ):
+                with self.subTest(command=command, flags=flags):
+                    patch = mock.patch.object(tuning, command, return_value="")
+                    with patch as mocked:
+                        tuning.main([command, *flags])
+
+                    self.assertEqual(mocked.call_args.args[out_at], expected)
 
     def test_main_reports_errors(self):
         with self.assertLogs(tuning.__name__, "ERROR"):

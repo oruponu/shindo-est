@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Tests the displayed intensity and the measures of a prediction."""
 
+import dataclasses
 import math
 import unittest
 
@@ -619,6 +620,425 @@ class BootstrapTest(unittest.TestCase):
 
         self.assertEqual(low, 0.0)
         self.assertGreater(high, 0.3)
+
+
+def _compare(row_quake, felt, observed, shown, other, weight=None, **keywords):
+    """Compares two displays given directly."""
+    if weight is None:
+        weight = [1] * len(shown)
+    return evaluate.paired_comparison(
+        row_quake=np.array(row_quake, dtype=np.int32),
+        felt=np.array(felt, dtype=np.bool_),
+        observed=np.array(observed, dtype=np.float32),
+        weight=np.array(weight, dtype=np.float32),
+        shown=np.array(shown, dtype=np.float64),
+        other_shown=np.array(other, dtype=np.float64),
+        **keywords,
+    )
+
+
+class PairedComparisonTest(unittest.TestCase):
+
+    def test_paired_comparison_of_the_same_display(self):
+        shown = [1.0, 2.0, 0.2, 3.0, 0.2, 1.5]
+
+        comparison = _compare(
+            [0, 0, 1, 1, 2, 2],
+            [True, True, False, True, False, True],
+            [1.0, 2.5, np.nan, 3.0, np.nan, 1.0],
+            shown,
+            shown,
+        )
+
+        self.assertEqual(comparison.felt_rmse_difference, 0.0)
+        self.assertEqual(comparison.felt_rmse_interval, (0.0, 0.0))
+        self.assertEqual(comparison.ets_difference, 0.0)
+        self.assertEqual(comparison.ets_interval, (0.0, 0.0))
+        self.assertEqual(comparison.wins, 0)
+        self.assertEqual(comparison.losses, 0)
+        self.assertEqual(comparison.ties, comparison.felt_quakes)
+        self.assertEqual(comparison.felt_quakes, 3)
+
+    def test_paired_comparison_counts_the_better_quakes(self):
+        # The last row of quake 30 is felt but has no instrumental intensity,
+        # so it must not count as a felt row.
+        comparison = _compare(
+            [10, 10, 20, 20, 30, 30, 30],
+            [True] * 7,
+            [2.0, 2.0, 3.0, 3.0, 4.0, 4.0, np.nan],
+            [2.0, 2.0, 3.0, 3.0, 4.5, 4.5, 1.0],
+            [2.0, 2.0, 3.5, 3.5, 4.5, 4.5, 2.0],
+        )
+
+        self.assertEqual(comparison.quakes, 3)
+        self.assertEqual(comparison.felt_quakes, 3)
+        self.assertEqual(comparison.felt_rows, 6)
+        self.assertEqual(comparison.wins, 1)
+        self.assertEqual(comparison.losses, 0)
+        self.assertEqual(comparison.ties, 2)
+        self.assertEqual(comparison.top_quake, 20)
+        self.assertEqual(comparison.difference_without_top, 0.0)
+        self.assertLess(comparison.felt_rmse_difference, 0)
+        self.assertAlmostEqual(
+            comparison.felt_rmse,
+            math.sqrt(0.25 * 2 / 6),
+        )
+        self.assertAlmostEqual(
+            comparison.other_felt_rmse,
+            math.sqrt(0.25 * 4 / 6),
+        )
+
+    def test_paired_comparison_names_the_least_bad_quake(self):
+        comparison = _compare(
+            [5, 5, 7, 7, 9, 9],
+            [True] * 6,
+            [2.0] * 6,
+            [3.0, 3.0, 2.5, 2.5, 4.0, 4.0],
+            [2.0, 2.0, 2.2, 2.2, 2.0, 2.0],
+        )
+
+        self.assertEqual(comparison.wins, 0)
+        self.assertEqual(comparison.losses, 3)
+        self.assertEqual(comparison.ties, 0)
+        self.assertEqual(comparison.top_quake, 7)
+        self.assertGreater(comparison.felt_rmse_difference, 0)
+        self.assertGreater(comparison.difference_without_top, 0)
+
+    def test_paired_comparison_leaves_out_the_top_quake(self):
+        row_quake = np.array([4, 6, 6, 8, 8, 8])
+        observed = np.full(6, 2.0)
+        shown = observed + [0.5, 0.25, 0.0, 1.0, 0.5, 0.0]
+        other = observed + [0.75, 1.0, 1.5, 0.25, 0.0, 0.5]
+        kept = row_quake != 6
+
+        comparison = _compare(row_quake, [True] * 6, observed, shown, other)
+
+        self.assertEqual(comparison.top_quake, 6)
+        self.assertAlmostEqual(
+            comparison.difference_without_top,
+            np.sqrt(np.mean((shown - observed)[kept] ** 2))
+            - np.sqrt(np.mean((other - observed)[kept] ** 2)),
+        )
+
+    def test_paired_comparison_ranks_the_quakes_by_their_sums(self):
+        # The squared error falls by 1 in each of the two rows of quake 10, and
+        # by 1.5625 in the only row of quake 20.
+        comparison = _compare(
+            [10, 10, 20],
+            [True] * 3,
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [2.0, 2.0, 2.25],
+        )
+
+        self.assertEqual(comparison.top_quake, 10)
+
+    def test_paired_comparison_with_one_felt_quake(self):
+        alone = _compare([3], [True], [2.0], [2.5], [3.0])
+        among_unfelt = _compare(
+            [1, 3, 5],
+            [False, True, False],
+            [np.nan, 2.0, np.nan],
+            [0.2, 2.5, 0.2],
+            [0.2, 3.0, 0.2],
+        )
+
+        for comparison in (alone, among_unfelt):
+            self.assertEqual(comparison.felt_quakes, 1)
+            self.assertEqual(comparison.top_quake, 3)
+            self.assertEqual(comparison.felt_rmse_difference, -0.5)
+            self.assertEqual(comparison.felt_rmse_interval, (-0.5, -0.5))
+            self.assertIsNone(comparison.difference_without_top)
+
+    def test_paired_comparison_rmse_ignores_the_weights(self):
+        comparison = _compare(
+            [0, 1],
+            [True, True],
+            [2.0, 2.0],
+            [2.0, 4.0],
+            [2.0, 3.0],
+            [1, 3],
+        )
+
+        self.assertAlmostEqual(comparison.felt_rmse, math.sqrt(2))
+        self.assertAlmostEqual(comparison.other_felt_rmse, math.sqrt(0.5))
+
+    def test_paired_comparison_ets(self):
+        row_quake = [0, 0, 1, 1, 2, 2, 3]
+        felt = [True, True, False, False, True, False, True]
+        observed = [1.0, 1.0, np.nan, np.nan, 1.0, np.nan, 2.0]
+        weight = [1, 1, 3, 5, 1, 2, 1]
+        # The other display shows the unfelt rows 2 and 3 as felt, row 3 at
+        # exactly 0.5, which counts as felt.
+        shown = [1.0, 1.0, 0.2, 0.2, 0.5, 0.2, 2.0]
+        other = [1.0, 1.0, 1.0, 0.5, 0.5, 0.2, 2.0]
+
+        comparison = _compare(
+            row_quake, felt, observed, shown, other, weight
+        )
+
+        for ets, display in (
+            (comparison.ets, shown),
+            (comparison.other_ets, other),
+        ):
+            expected = _summary(
+                felt, observed, display, weight, row_quake
+            )["ets"]
+            self.assertAlmostEqual(ets, expected)
+        self.assertGreater(comparison.ets, comparison.other_ets)
+        self.assertAlmostEqual(
+            comparison.ets_difference, comparison.ets - comparison.other_ets
+        )
+        self.assertGreater(comparison.ets_difference, 0)
+        self.assertGreater(comparison.ets_interval[1], 0)
+
+    def test_paired_comparison_with_an_unknown_intensity(self):
+        # The station of quake 20 felt it, but its intensity is not known, so
+        # the row counts in the ETS, as a miss in shown, but not in the felt
+        # RMSE or the wins.
+        comparison = _compare(
+            [10, 20, 30],
+            [True, True, False],
+            [1.0, np.nan, np.nan],
+            [1.0, 0.2, 0.2],
+            [1.5, 1.0, 0.2],
+        )
+
+        self.assertAlmostEqual(comparison.ets, 0.25)
+        self.assertAlmostEqual(comparison.other_ets, 1.0)
+        self.assertEqual(comparison.quakes, 3)
+        self.assertEqual(comparison.felt_quakes, 1)
+        self.assertEqual(comparison.felt_rows, 1)
+        self.assertEqual(
+            (comparison.wins, comparison.losses, comparison.ties), (1, 0, 0)
+        )
+
+    def test_paired_comparison_resamples_the_ets(self):
+        # Quake 0 alone is all hits in shown, whose ETS is then undefined,
+        # but not in other. Quake 1 alone has no felt row and false alarms in
+        # both, so the ETS is defined and the felt RMSE is not.
+        row_quake = np.array([0, 0, 1, 1, 2, 2, 2])
+        felt = np.array([True, True, False, False, True, True, False])
+        observed = [1.0, 1.0, np.nan, np.nan, 1.0, 2.0, np.nan]
+        weight = np.where(felt, 1.0, 1 / 0.03).astype(np.float32)
+        shown = np.array([1.0, 1.0, 1.0, 0.2, 1.0, 0.2, 0.2])
+        other = np.array([1.0, 0.2, 1.0, 1.0, 1.0, 2.0, 1.0])
+        draws = np.random.default_rng(42).integers(0, 3, size=(3000, 3))
+
+        def ets(display, rows):
+            weights = weight[rows].astype(np.float64)
+            predicted = display[rows] >= 0.5
+            hits = weights[felt[rows] & predicted].sum()
+            chance = (
+                weights[predicted].sum()
+                * weights[felt[rows]].sum()
+                / weights.sum()
+            )
+            either = weights[felt[rows] | predicted].sum()
+            if either == chance:
+                return np.nan
+            return (hits - chance) / (either - chance)
+
+        resamples = [
+            np.concatenate([np.flatnonzero(row_quake == i) for i in draw])
+            for draw in draws
+        ]
+        differences = np.array(
+            [ets(shown, rows) - ets(other, rows) for rows in resamples]
+        )
+        undefined = np.isnan(differences)
+
+        comparison = _compare(
+            row_quake, felt, observed, shown, other, weight
+        )
+        swapped = _compare(
+            row_quake,
+            felt,
+            observed,
+            shown=other,
+            other=shown,
+            weight=weight,
+        )
+
+        low, high = np.percentile(differences[~undefined], [2.5, 97.5])
+        self.assertLess(low, high)
+        self.assertAlmostEqual(comparison.ets_interval[0], low)
+        self.assertAlmostEqual(comparison.ets_interval[1], high)
+        self.assertEqual(undefined.sum(), (draws == 0).all(axis=1).sum())
+        self.assertEqual(comparison.undefined_ets, undefined.sum())
+        self.assertEqual(
+            comparison.undefined_rmse, (draws == 1).all(axis=1).sum()
+        )
+        self.assertAlmostEqual(swapped.ets_interval[0], -high)
+        self.assertAlmostEqual(swapped.ets_interval[1], -low)
+        self.assertEqual(swapped.undefined_ets, undefined.sum())
+
+    def test_paired_comparison_resamples_whole_quakes(self):
+        rng = np.random.default_rng(7)
+        sizes = [1, 2, 5, 9]
+        row_quake = np.repeat(np.arange(4), sizes)
+        observed = rng.uniform(1.0, 5.0, size=len(row_quake)).astype(
+            np.float32
+        )
+        shown = observed + rng.normal(scale=0.5, size=len(row_quake))
+        other = observed + rng.normal(scale=0.7, size=len(row_quake))
+        shown_squares = np.bincount(row_quake, (shown - observed) ** 2)
+        other_squares = np.bincount(row_quake, (other - observed) ** 2)
+        draws = np.random.default_rng(42).integers(0, 4, size=(3000, 4))
+        rows = np.array(sizes, dtype=np.float64)[draws].sum(axis=1)
+        differences = (
+            np.sqrt(shown_squares[draws].sum(axis=1) / rows)
+            - np.sqrt(other_squares[draws].sum(axis=1) / rows)
+        )
+
+        comparison = _compare(
+            row_quake, [True] * len(row_quake), observed, shown, other
+        )
+        again = _compare(
+            row_quake, [True] * len(row_quake), observed, shown, other
+        )
+
+        low, high = np.percentile(differences, [2.5, 97.5])
+        self.assertAlmostEqual(comparison.felt_rmse_interval[0], low)
+        self.assertAlmostEqual(comparison.felt_rmse_interval[1], high)
+        self.assertEqual(comparison, again)
+        self.assertEqual(comparison.samples, 3000)
+        self.assertEqual(comparison.undefined_rmse, 0)
+
+    def test_paired_comparison_resamples_quakes_without_felt_rows(self):
+        # A resample of quake 2 alone has no felt row to measure.
+        row_quake = [0, 0, 1, 1, 1, 2, 2, 2]
+        felt = [True, True, True, True, True, False, False, False]
+        observed = [2.0, 2.0, 3.0, 3.0, 3.0] + [np.nan] * 3
+        shown = [2.5, 2.5, 3.0, 3.0, 3.5, 0.2, 0.2, 0.2]
+        other = [3.0, 3.0, 3.5, 3.5, 3.5, 0.2, 0.2, 0.2]
+        error = np.array(shown) - np.array(observed)
+        other_error = np.array(other) - np.array(observed)
+        known = np.array(felt)
+        draws = np.random.default_rng(42).integers(0, 3, size=(3000, 3))
+
+        def squares(values):
+            return np.bincount(
+                [0, 0, 1, 1, 1, 2, 2, 2],
+                np.where(known, values, 0.0) ** 2,
+            )
+
+        rows = np.array([2.0, 3.0, 0.0])[draws].sum(axis=1)
+        defined = rows > 0
+        shown_squares = squares(error)[draws].sum(axis=1)
+        other_squares = squares(other_error)[draws].sum(axis=1)
+        differences = (
+            np.sqrt(shown_squares[defined] / rows[defined])
+            - np.sqrt(other_squares[defined] / rows[defined])
+        )
+
+        comparison = _compare(row_quake, felt, observed, shown, other)
+
+        low, high = np.percentile(differences, [2.5, 97.5])
+        self.assertEqual(comparison.quakes, 3)
+        self.assertEqual(comparison.felt_quakes, 2)
+        self.assertEqual(
+            (comparison.wins, comparison.losses, comparison.ties), (2, 0, 0)
+        )
+        self.assertGreater(comparison.undefined_rmse, 0)
+        self.assertEqual(comparison.undefined_rmse, int((~defined).sum()))
+        self.assertAlmostEqual(comparison.felt_rmse_interval[0], low)
+        self.assertAlmostEqual(comparison.felt_rmse_interval[1], high)
+
+    def test_paired_comparison_follows_the_seed(self):
+        rng = np.random.default_rng(3)
+        row_quake = np.repeat(np.arange(20), 3)
+        observed = rng.uniform(1.0, 5.0, size=60).astype(np.float32)
+        shown = observed + rng.normal(scale=0.5, size=60)
+        other = observed + rng.normal(scale=0.7, size=60)
+        squares = np.bincount(row_quake, (shown - observed) ** 2)
+        other_squares = np.bincount(row_quake, (other - observed) ** 2)
+        draws = np.random.default_rng(42).integers(0, 20, size=(3000, 20))
+        differences = (
+            np.sqrt(squares[draws].sum(axis=1) / 60)
+            - np.sqrt(other_squares[draws].sum(axis=1) / 60)
+        )
+
+        comparison = _compare(row_quake, [True] * 60, observed, shown, other)
+        reseeded = _compare(
+            row_quake, [True] * 60, observed, shown, other, seed=1
+        )
+
+        low, high = np.percentile(differences, [2.5, 97.5])
+        self.assertAlmostEqual(comparison.felt_rmse_interval[0], low)
+        self.assertAlmostEqual(comparison.felt_rmse_interval[1], high)
+        self.assertNotEqual(
+            comparison.felt_rmse_interval, reseeded.felt_rmse_interval
+        )
+
+    def test_paired_comparison_without_felt_rows(self):
+        self.assertIsNone(
+            _compare(
+                [0, 0, 1],
+                [False, False, True],
+                [np.nan, np.nan, np.nan],
+                [0.2, 0.2, 1.0],
+                [0.2, 1.0, 1.0],
+            )
+        )
+        self.assertIsNone(
+            _compare([0, 1], [False, False], [np.nan] * 2, [0.2] * 2, [0.2] * 2)
+        )
+
+    def test_paired_comparison_with_undefined_ets(self):
+        # Every row is a hit in both displays, so the chance equals the hits
+        # and the ETS is 0 / 0. With these weights, total * total / total is
+        # not the total in floating point, which must not make the ETS defined.
+        comparison = _compare(
+            [0, 0, 1, 1],
+            [True] * 4,
+            [1.0, 2.0, 3.0, 4.0],
+            [1.0, 2.0, 3.0, 4.5],
+            [1.5, 2.0, 3.0, 4.0],
+            [1.2, 2.7, 0.8, 1.9],
+        )
+
+        self.assertIsNone(comparison.ets)
+        self.assertIsNone(comparison.other_ets)
+        self.assertIsNone(comparison.ets_difference)
+        self.assertIsNone(comparison.ets_interval)
+        self.assertEqual(comparison.undefined_ets, comparison.samples)
+        self.assertEqual(comparison.undefined_rmse, 0)
+        self.assertIsNotNone(comparison.felt_rmse)
+        self.assertIsNotNone(comparison.felt_rmse_interval)
+
+    def test_paired_comparison_gives_plain_values(self):
+        comparison = _compare(
+            [0, 0, 1],
+            [True, False, True],
+            [1.0, np.nan, 2.0],
+            [1.0, 0.2, 2.5],
+            [1.5, 1.0, 2.0],
+            samples=50,
+        )
+
+        self.assertEqual(comparison.samples, 50)
+        for value in dataclasses.astuple(comparison):
+            self.assertIsInstance(
+                value, (int, float, tuple, type(None)), value
+            )
+            self.assertNotIsInstance(value, np.generic)
+        for bound in comparison.felt_rmse_interval:
+            self.assertIs(type(bound), float)
+
+    def test_frequency_bias(self):
+        felt = np.array([True, True, False, True])
+        shown = np.array([1.0, 0.2, 0.5, 1.0])
+        weight = np.array([1, 2, 3, 4], dtype=np.float32)
+
+        self.assertEqual(
+            evaluate.frequency_bias(felt, shown, weight), 8 / 7
+        )
+        self.assertIsNone(
+            evaluate.frequency_bias(
+                np.zeros(4, dtype=np.bool_), shown, weight
+            )
+        )
 
 
 if __name__ == "__main__":

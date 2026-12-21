@@ -10,18 +10,22 @@ same, and always while the repository has changes.
 Nothing after selection.LAST_YEAR is trained on or predicted.
 
 report checks that each variant was trained from the inputs of now: the
-files, the training rows, the version of shindo_est, and the settings of
-VARIANTS. It then measures each variant on the stations trained
-on, the held-out stations, and all stations with the previous hurdle values,
-and compares it with REFERENCE. From the test rows of all stations it
-chooses the threshold and the logit per intensity of each variant's
-classifier.
+files, the training rows, the version of shindo_est, the settings of
+VARIANTS, and whether the station term was used. It then measures each variant
+on the stations trained on, the held-out stations, and all stations with the
+previous hurdle values, and compares it with REFERENCE. From the test rows of
+all stations it chooses the threshold and the logit per intensity of each
+variant's classifier.
+
+With --station-term, run trains on the station term in place of log ARV, and
+report fails if a variant was not trained so. Without --out, both then use
+STATION_TERM_OUT instead of DEFAULT_OUT.
 
 Usage:
     python -m training.tuning run [--dataset PATH] [--arv PATH] [--out DIR]
-        [--variant NAME ...]
+        [--variant NAME ...] [--station-term]
     python -m training.tuning report [--dataset PATH] [--arv PATH]
-        [--out DIR]
+        [--out DIR] [--station-term]
 """
 
 import argparse
@@ -49,6 +53,9 @@ from training import selection
 from training import sources
 
 DEFAULT_OUT = features.REPOSITORY / "training" / "data" / "tuning"
+# The default with --station-term, so that run never trains over the variants
+# in DEFAULT_OUT.
+STATION_TERM_OUT = DEFAULT_OUT.with_name("tuning-station-term")
 BASELINE = "baseline"
 REFERENCE = "guard"
 RESULTS_JSON = "results.json"
@@ -139,10 +146,14 @@ def run(
     *,
     variants: Sequence[str] = DEFAULT_VARIANTS,
     threads: int = 16,
+    station_term: bool = False,
 ) -> None:
     """Trains and predicts each variant on the year split.
 
-    Writes runs.FILES to out_directory/<variant>.
+    Writes runs.FILES to out_directory/<variant>. With station_term, the
+    station term replaces log ARV in the features, and runs.STATION_TERMS is
+    written too. Give it a directory of its own, such as STATION_TERM_OUT, as
+    report reads one kind of variant.
 
     Args:
         dataset_path: The dataset written by training.dataset.
@@ -150,6 +161,7 @@ def run(
         out_directory: The directory to write to.
         variants: The names of the variants to train, from VARIANTS.
         threads: The number of threads computing features.
+        station_term: Whether to train on the station term.
 
     Raises:
         features.StaleExtensionError: The installed extension is out of
@@ -175,6 +187,7 @@ def run(
         features.read_slabs(),
         threads,
         selection.stations_with_arv(data, table),
+        station_term=station_term,
     )
     head, dirty = runs.revision()
     common = {
@@ -196,7 +209,11 @@ def run(
             "variant": name,
             "parameters": settings.parameters(),
         }
-        if not dirty and runs.complete(directory, inputs):
+        if station_term:
+            inputs["station_term"] = True
+        if not dirty and runs.complete(
+            directory, inputs, station_term=station_term
+        ):
             _logger.info("%s: trained already", name)
             continue
         _logger.info("%s: training", name)
@@ -209,6 +226,7 @@ def report(
     arv_path: pathlib.Path,
     *,
     threads: int = 16,
+    station_term: bool = False,
 ) -> str:
     """Measures the trained variants and chooses their hurdle values.
 
@@ -225,6 +243,7 @@ def report(
         dataset_path: The dataset given to run.
         arv_path: The ARV table given to run.
         threads: The number of threads computing the epicentral distances.
+        station_term: Whether the variants were trained on the station term.
 
     Returns:
         The Markdown written to RESULTS_MARKDOWN.
@@ -235,7 +254,7 @@ def report(
         ValueError: Nothing has been trained, a file cannot be read as a
             dataset or an ARV table, a variant was not trained from the
             inputs of now (the files, the training rows, the version of
-            shindo_est, and the settings of VARIANTS), its
+            shindo_est, the settings of VARIANTS, and station_term), its
             predictions are not of the test rows and the candidates of the
             split, or its threshold cannot be chosen.
         OSError: A file cannot be read or written.
@@ -262,7 +281,9 @@ def report(
     ]
     train_digest = _rows_digest(year.train)
     records = {
-        name: _record(directory, name, slab_digests, train_digest)
+        name: _record(
+            directory, name, slab_digests, train_digest, station_term
+        )
         for name, directory in directories.items()
     }
     epi = runs.distances(
@@ -312,7 +333,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         command.add_argument(
             "--arv", type=pathlib.Path, default=arv.DEFAULT_TABLE
         )
-        command.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
+        command.add_argument("--out", type=pathlib.Path)
+        command.add_argument("--station-term", action="store_true")
     run_parser.add_argument(
         "--variant",
         action="extend",
@@ -320,6 +342,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=list(VARIANTS),
     )
     arguments = parser.parse_args(argv)
+    if arguments.out is None:
+        arguments.out = (
+            STATION_TERM_OUT if arguments.station_term else DEFAULT_OUT
+        )
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         if arguments.command == "run":
@@ -328,9 +354,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 arguments.arv,
                 arguments.out,
                 variants=arguments.variant or DEFAULT_VARIANTS,
+                station_term=arguments.station_term,
             )
         else:
-            markdown = report(arguments.out, arguments.dataset, arguments.arv)
+            markdown = report(
+                arguments.out,
+                arguments.dataset,
+                arguments.arv,
+                station_term=arguments.station_term,
+            )
             print(markdown, end="")
     except (
         features.StaleExtensionError,
@@ -348,6 +380,7 @@ def _record(
     name: str,
     slab_digests: Sequence[str],
     train_digest: str,
+    station_term: bool,
 ) -> _Json:
     """Reads the record of a variant and checks what it was trained with.
 
@@ -357,6 +390,8 @@ def _record(
         slab_digests: The SHA-256 of each of features.SLAB_GRIDS now, in
             their order.
         train_digest: The digest of the training rows of the split now.
+        station_term: Whether the variant should be trained on the station
+            term. A record without the key was trained without it.
 
     Returns:
         The record, read from runs.RECORD in directory.
@@ -364,8 +399,8 @@ def _record(
     Raises:
         ValueError: The record names other slab grids than those of
             slab_digests, other training rows than those of train_digest,
-            another version of shindo_est, another variant, or other
-            settings than VARIANTS gives it now.
+            another version of shindo_est, another variant, other settings
+            than VARIANTS gives it now, or another station_term.
     """
     record: _Json = json.loads(
         (directory / runs.RECORD).read_text(encoding="ascii")
@@ -381,6 +416,8 @@ def _record(
     changed = [
         key for key, value in expected.items() if inputs.get(key) != value
     ]
+    if inputs.get("station_term", False) != station_term:
+        changed.append("station_term")
     if changed:
         names = ", ".join(changed)
         raise ValueError(f"{directory}: trained with other {names}")
