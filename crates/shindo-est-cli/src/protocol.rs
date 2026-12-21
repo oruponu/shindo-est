@@ -165,7 +165,7 @@ fn read(line: &[u8]) -> Result<Request<'_>, Rejection<'_>> {
             latitude: site.latitude,
             longitude: site.longitude,
             arv: site.arv,
-            station_term: 0.0,
+            station_term: site.station_term,
         });
     }
     Ok(Request {
@@ -231,6 +231,8 @@ struct SiteBody {
     longitude: f64,
     #[serde(deserialize_with = "number_or_null")]
     arv: f64,
+    #[serde(default, deserialize_with = "number_or_null")]
+    station_term: f64,
 }
 
 #[derive(Default, Deserialize)]
@@ -240,8 +242,9 @@ struct OptionsBody {
     offset: f64,
 }
 
-/// Reads a number, or `null` as NaN. A field read with it is still required,
-/// as serde reports a missing field that has `deserialize_with`.
+/// Reads a number, or `null` as NaN. A field read with it is still required
+/// unless it has a `default`, as serde reports a missing field that has
+/// `deserialize_with`.
 fn number_or_null<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
     let number: Option<f64> = Deserialize::deserialize(deserializer)?;
     Ok(number.unwrap_or(f64::NAN))
@@ -567,12 +570,49 @@ mod tests {
         let value = answer_value(&request(HYPOCENTER, no_arv));
         assert_eq!(statuses(&value), ["invalid_input: invalid_arv"], "{value}");
 
+        let no_station_term =
+            r#"[{"latitude": 35.02, "longitude": 140.02, "arv": 1.0, "station_term": null}]"#;
+        let value = answer_value(&request(HYPOCENTER, no_station_term));
+        assert_eq!(
+            statuses(&value),
+            ["invalid_input: invalid_station_term"],
+            "{value}"
+        );
+
+        let neither =
+            r#"[{"latitude": 35.02, "longitude": 140.02, "arv": null, "station_term": null}]"#;
+        let value = answer_value(&request(HYPOCENTER, neither));
+        assert_eq!(statuses(&value), ["invalid_input: invalid_arv"], "{value}");
+
         let no_latitude =
             r#"{"latitude": null, "longitude": 140.02, "depth": 80.0, "magnitude": 6.5}"#;
         assert_eq!(
             error_code(&request(no_latitude, SITES)),
             "invalid_hypocenter_latitude"
         );
+    }
+
+    #[test]
+    fn reads_station_terms_as_given_and_a_missing_one_as_0() {
+        for (key, expected) in [
+            ("", 0.0_f64),
+            (r#", "station_term": 0.4"#, 0.4),
+            (r#", "station_term": -0.3"#, -0.3),
+            (r#", "station_term": -0.0"#, -0.0),
+            (r#", "station_term": 1e300"#, 1e300),
+        ] {
+            let sites = format!(r#"[{{"latitude": 35.02, "longitude": 140.02, "arv": 1.0{key}}}]"#);
+            let line = request(HYPOCENTER, &sites);
+
+            let Ok(read) = super::read(line.as_bytes()) else {
+                panic!("{line} is a request");
+            };
+
+            let [site] = &read.sites[..] else {
+                panic!("{line} has one site");
+            };
+            assert_eq!(site.station_term.to_bits(), expected.to_bits(), "{line}");
+        }
     }
 
     #[test]
@@ -616,6 +656,9 @@ mod tests {
             r#"{"latitude": 35.02, "longitude": 140.02, "depth": "10", "magnitude": 6.5}"#;
         let site = r#"{"latitude": 35.02, "longitude": 140.02, "arv": 1.0}"#;
         let extra_site = r#"[{"latitude": 35.02, "longitude": 140.02, "arv": 1.0, "vs30": 400}]"#;
+        let text_station_term =
+            r#"[{"latitude": 35.02, "longitude": 140.02, "arv": 1.0, "station_term": "0.1"}]"#;
+        let without_arv = r#"[{"latitude": 35.02, "longitude": 140.02, "station_term": 0.1}]"#;
         let lines = [
             request(without_depth, SITES),
             request(misspelled, SITES),
@@ -623,6 +666,8 @@ mod tests {
             request(text_depth, SITES),
             request(HYPOCENTER, site),
             request(HYPOCENTER, extra_site),
+            request(HYPOCENTER, text_station_term),
+            request(HYPOCENTER, without_arv),
             request("[35.02, 140.02, 80.0, 6.5]", SITES),
             request(HYPOCENTER, "[[35.02, 140.02, 1.0]]"),
             format!(r#"{{"id": 7, "hypocenter": {HYPOCENTER}, "sites": [], "foo": 1}}"#),

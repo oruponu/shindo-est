@@ -1,15 +1,20 @@
-//! Reads `tests/fixtures/bundle/expected.csv` for the tests of the C ABI and
-//! the command line, which include this file with
+//! Reads the `expected.csv` files of `tests/fixtures/bundle` and
+//! `tests/fixtures/station-term-bundle` for the tests of the C ABI and the
+//! command line, which include this file with
 //! `#[path = "../../../tests/rust/expected_csv.rs"] mod expected_csv;`.
 //!
-//! The file is written by the core's `model_bundle` test: a header, then one
+//! The files are written by the core's `model_bundle` test: a header, then one
 //! row per site for each call, holding the call's hypocenter and offset, the
 //! site, its features, and the prediction. This reader keeps what a binding
 //! that does not return features can compare.
 
-/// The text of `expected.csv`, included at build time so that tests under
-/// Miri, which cannot open files, can read it too.
+/// The text of `expected.csv` in `tests/fixtures/bundle`, included at build
+/// time so that tests under Miri, which cannot open files, can read it too.
 pub const TEXT: &str = include_str!("../fixtures/bundle/expected.csv");
+
+/// The text of `expected.csv` in `tests/fixtures/station-term-bundle`, whose
+/// models take the station term.
+pub const STATION_TERM_TEXT: &str = include_str!("../fixtures/station-term-bundle/expected.csv");
 
 /// One call of `expected.csv`: a hypocenter and offset with its sites.
 pub struct Call {
@@ -25,6 +30,9 @@ pub struct Row {
     pub site_latitude: f64,
     pub site_longitude: f64,
     pub site_arv: f64,
+    /// The station term, or 0 in a file without the column, whose models do
+    /// not take it.
+    pub site_station_term: f64,
     /// The status as the C ABI gives it: 0 ok, 1 out of scope, 2 invalid
     /// input.
     pub status: i32,
@@ -69,6 +77,15 @@ impl Fields<'_> {
         })
     }
 
+    /// Returns the number in `column`, or `default` when the header lacks it.
+    fn number_or(&self, column: &str, default: f64) -> f64 {
+        if self.header.contains(&column) {
+            self.number(column)
+        } else {
+            default
+        }
+    }
+
     fn integer(&self, column: &str) -> i32 {
         let text = self.text(column);
         text.parse().unwrap_or_else(|error| {
@@ -82,9 +99,9 @@ impl Fields<'_> {
 
 /// Reads the calls of `text`, in order. Consecutive rows whose hypocenter
 /// and offset have the same bits belong to one call. While reading a row,
-/// panics, naming the line and the column, when a column is missing or
-/// repeated in the header or a value cannot be read; a file without rows
-/// gives no calls.
+/// panics, naming the line and the column, when a column it reads is repeated
+/// in the header, has a value that cannot be read, or, other than
+/// `site_station_term`, is missing. A file without rows gives no calls.
 #[must_use]
 pub fn parse(text: &str) -> Vec<Call> {
     // lines() also removes the CR of a CRLF line ending.
@@ -116,6 +133,7 @@ pub fn parse(text: &str) -> Vec<Call> {
             site_latitude: fields.number("site_latitude"),
             site_longitude: fields.number("site_longitude"),
             site_arv: fields.number("site_arv"),
+            site_station_term: fields.number_or("site_station_term", 0.0),
             status: fields.integer("status"),
             intensity_class: fields.integer("intensity_class"),
             instrumental: fields.number("instrumental"),

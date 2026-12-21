@@ -11,6 +11,7 @@ use shindo_est_ffi::{
 };
 
 #[path = "../../../tests/rust/expected_csv.rs"]
+#[expect(dead_code, reason = "the C ABI does not take station terms")]
 mod expected_csv;
 
 use expected_csv::{Call, Row};

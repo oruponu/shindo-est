@@ -10,15 +10,19 @@ use std::path::PathBuf;
 /// How to call the command, printed for `--help` and after a usage error.
 pub(crate) const USAGE: &str = "\
 usage: shindo-est info <model>
-       shindo-est pack <manifest> <classifier> <regressor> <kuril> <izu_bonin> <out>
+       shindo-est pack [--station-terms <station_terms>]
+                       <manifest> <classifier> <regressor> <kuril> <izu_bonin> <out>
        shindo-est predict --model <model> [--max-threads <n>]
        shindo-est --help | --version";
+
+/// The option of `pack`, which goes before its paths.
+const STATION_TERMS_OPTION: &str = "--station-terms";
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Command {
     /// Packs the text files of a model into a model file.
     Pack(PackPaths),
-    /// Prints the manifest of a model file.
+    /// Prints the manifest of a model file and the number of its station terms.
     Info {
         model: PathBuf,
     },
@@ -35,6 +39,9 @@ pub(crate) enum Command {
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct PackPaths {
+    /// The table of station terms, as `number,station_term` lines, for models
+    /// that take the station term.
+    pub station_terms: Option<PathBuf>,
     /// The manifest, in its text form.
     pub manifest: PathBuf,
     /// The felt classifier, in `LightGBM`'s text format.
@@ -78,24 +85,50 @@ pub(crate) fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Com
             let [model] = take_paths(rest, "info")?;
             Ok(Command::Info { model })
         }
-        Some("pack") => {
-            let [manifest, classifier, regressor, kuril, izu_bonin, out] =
-                take_paths(rest, "pack")?;
-            Ok(Command::Pack(PackPaths {
-                manifest,
-                classifier,
-                regressor,
-                kuril,
-                izu_bonin,
-                out,
-            }))
-        }
+        Some("pack") => parse_pack(rest),
         Some("predict") => parse_predict(rest),
         _ => Err(UsageError(format!(
             "unknown command {:?}",
             command.to_string_lossy()
         ))),
     }
+}
+
+/// Parses the arguments of `pack`: `--station-terms` with its value at most
+/// once, and then the paths. The option is an error anywhere else, so that it
+/// is not taken for a path.
+fn parse_pack(arguments: Vec<OsString>) -> Result<Command, UsageError> {
+    let mut arguments = arguments.into_iter().peekable();
+    let mut station_terms = None;
+    if arguments
+        .next_if(|argument| argument == STATION_TERMS_OPTION)
+        .is_some()
+    {
+        let Some(value) = arguments.next() else {
+            return Err(UsageError(format!("{STATION_TERMS_OPTION} needs a value")));
+        };
+        station_terms = Some(value);
+    }
+    let rest: Vec<OsString> = arguments.collect();
+    if station_terms
+        .iter()
+        .chain(&rest)
+        .any(|argument| argument == STATION_TERMS_OPTION)
+    {
+        return Err(UsageError(format!(
+            "{STATION_TERMS_OPTION} goes only directly after pack, at most once"
+        )));
+    }
+    let [manifest, classifier, regressor, kuril, izu_bonin, out] = take_paths(rest, "pack")?;
+    Ok(Command::Pack(PackPaths {
+        station_terms: station_terms.map(PathBuf::from),
+        manifest,
+        classifier,
+        regressor,
+        kuril,
+        izu_bonin,
+        out,
+    }))
 }
 
 /// Parses the options of `predict`, which come in any order: `--model` once,
@@ -168,6 +201,7 @@ mod tests {
         assert_eq!(
             command,
             Ok(Command::Pack(PackPaths {
+                station_terms: None,
                 manifest: PathBuf::from("m"),
                 classifier: PathBuf::from("c"),
                 regressor: PathBuf::from("r"),
@@ -181,6 +215,90 @@ mod tests {
             &["pack", "m", "c", "r", "k", "i", "o", "x"],
         ] {
             assert!(parse_words(words).is_err(), "{words:?}");
+        }
+    }
+
+    #[test]
+    fn parses_pack_with_station_terms() {
+        let command = parse_words(&["pack", "--station-terms", "t", "m", "c", "r", "k", "i", "o"]);
+
+        assert_eq!(
+            command,
+            Ok(Command::Pack(PackPaths {
+                station_terms: Some(PathBuf::from("t")),
+                manifest: PathBuf::from("m"),
+                classifier: PathBuf::from("c"),
+                regressor: PathBuf::from("r"),
+                kuril: PathBuf::from("k"),
+                izu_bonin: PathBuf::from("i"),
+                out: PathBuf::from("o"),
+            }))
+        );
+        for (words, message) in [
+            (
+                &["pack", "--station-terms"][..],
+                "--station-terms needs a value",
+            ),
+            (
+                &["pack", "--station-terms", "t", "m", "c", "r", "k", "i"],
+                "pack takes 6 paths, not 5",
+            ),
+        ] {
+            let error = parse_words(words).expect_err("the words do not follow the usage");
+            assert_eq!(error.to_string(), message, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_station_terms_elsewhere_in_pack() {
+        for words in [
+            &["pack", "m", "c", "r", "k", "i", "o", "--station-terms", "t"][..],
+            &[
+                "pack",
+                "--station-terms",
+                "t",
+                "--station-terms",
+                "u",
+                "m",
+                "c",
+                "r",
+                "k",
+                "i",
+                "o",
+            ],
+            // Among six words, which would otherwise be six paths.
+            &["pack", "m", "c", "r", "k", "--station-terms", "t"],
+            &["pack", "m", "c", "r", "k", "i", "--station-terms"],
+            &[
+                "pack",
+                "--station-terms",
+                "t",
+                "m",
+                "c",
+                "r",
+                "k",
+                "--station-terms",
+                "u",
+            ],
+            // As its own value.
+            &[
+                "pack",
+                "--station-terms",
+                "--station-terms",
+                "m",
+                "c",
+                "r",
+                "k",
+                "i",
+                "o",
+            ],
+        ] {
+            let error = parse_words(words).expect_err("the option is out of place");
+            assert_eq!(
+                error.to_string(),
+                "--station-terms goes only directly after pack, at most once",
+                "{words:?}"
+            );
         }
     }
 

@@ -1,4 +1,5 @@
-//! The `info` command: prints the manifest of a model file.
+//! The `info` command: prints the manifest of a model file and the number of
+//! its station terms.
 
 use std::error::Error;
 use std::fs::File;
@@ -9,8 +10,17 @@ use shindo_est::ModelBundle;
 use crate::report::FileError;
 
 /// Reads the model file at `model` and returns its manifest in canonical form.
+/// If the file has a table of station terms, a line with the number of its rows
+/// follows.
 pub(crate) fn run(model: &Path) -> Result<String, Box<dyn Error>> {
-    Ok(load(model)?.manifest().to_string())
+    use std::fmt::Write;
+
+    let bundle = load(model)?;
+    let mut text = bundle.manifest().to_string();
+    if let Some(terms) = bundle.station_terms() {
+        writeln!(text, "station_term_count={}", terms.len())?;
+    }
+    Ok(text)
 }
 
 /// Reads the model file at `model`, naming the file in an error. Stops at the

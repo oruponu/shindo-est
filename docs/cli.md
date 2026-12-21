@@ -18,23 +18,49 @@ Windows).
 
 ```text
 shindo-est info <model>
-shindo-est pack <manifest> <classifier> <regressor> <kuril> <izu_bonin> <out>
+shindo-est pack [--station-terms <station_terms>]
+                <manifest> <classifier> <regressor> <kuril> <izu_bonin> <out>
 shindo-est predict --model <model> [--max-threads <n>]
 shindo-est --help | --version
 ```
 
-- `info` prints the manifest of a model file.
+- `info` prints the manifest of a model file. For a model file with a table of
+  station terms, the line `station_term_count=<n>` follows, where `<n>` is the
+  number of rows in the table. This line is not part of the manifest.
 - `pack` packs a manifest, the classifier and the regressor in LightGBM's text
   format, and the Kuril and Izu-Bonin grids as `lon,lat,depth,thickness` CSV
   files into a model file (see [model-format.md](model-format.md)). It checks
   that the packed bytes can be read as a model file before writing them, and
   replaces `<out>` only after the new file has been written, read back, and
-  verified to match the packed bytes.
+  verified to match the packed bytes. `--station-terms` gives the table of
+  station terms as a CSV file (see
+  [Table of station terms](#table-of-station-terms)). If the manifest has
+  `feature_version` 2, the option is required; otherwise, it is an error. It
+  must come directly after `pack`, at most once.
 - `predict` loads the model file once and answers requests, one per line,
   until standard input reaches EOF. `--max-threads` sets the maximum number of
   threads used to process each request. It accepts an integer of at least 1.
   The default is the number of logical CPUs. The thread limit does not affect
   the answers.
+
+### Table of station terms
+
+The first line of the CSV file is the header `number,station_term`. Each line
+after it gives one station, in any order:
+
+```text
+number,station_term
+0990003,0.125
+9990001,0.4
+```
+
+- A station number is 1 to 32 ASCII letters and digits. It is case-sensitive
+  and keeps its leading zeros. No number may appear twice.
+- A station term is a finite number.
+- The table has 1 to 65,536 stations. Empty lines after the header are skipped.
+- The file is UTF-8 without a byte order mark. Lines end with LF or CRLF.
+- Spaces and quotation marks are not removed, so a line that has them is an
+  error.
 
 ### Exit codes
 
@@ -57,7 +83,8 @@ command running and send a request whenever it needs one.
   No answer is produced.
 - A line longer than 16 MiB (16,777,216 bytes, excluding the line break)
   produces a `request_too_large` error answer. The next line is processed as
-  usual. A request for 4,400 sites is typically 0.2 to 0.3 MB.
+  usual. A request for 4,400 sites is typically 0.2 to 0.3 MB, and about
+  0.1 MB more with station terms.
 - An invalid line gets an error answer, and the next line is processed as
   usual.
 
@@ -76,14 +103,24 @@ command running and send a request whenever it needs one.
 | `sites` | An array of sites, which may be empty. |
 | `sites[].latitude`, `sites[].longitude` | Degrees. |
 | `sites[].arv` | Amplification of peak ground velocity relative to engineering bedrock. |
+| `sites[].station_term` | Optional, 0 by default. How much higher or lower the instrumental intensity at the site typically is than around it. |
 | `options` | Optional. |
 | `options.offset` | Optional, 0 by default. An amount added to the instrumental intensity. |
 
-All listed keys in `hypocenter` and each site are required. Unknown keys are
-not allowed in the request, `hypocenter`, `options`, or site objects; the
-value of `id` may be any JSON. The request, `hypocenter`, and each entry in
-`sites` must be JSON objects, not arrays of values, as must `options` when
-present.
+All listed keys in `hypocenter` are required, as are those in each site other
+than `station_term`. Unknown keys are not allowed in the request,
+`hypocenter`, `options`, or site objects; the value of `id` may be any JSON.
+The request, `hypocenter`, and each entry in `sites` must be JSON objects, not
+arrays of values, as must `options` when present.
+
+No model uses both the ARV and the station term of a site (see
+[model-format.md](model-format.md)), but both must be valid for every model:
+the ARV must be positive even for a model that uses station terms, and the
+station term must be a finite number even for a model that does not. `predict`
+does not take station numbers and does not look up station terms in the model
+file. The caller supplies the station term of each site, or 0 when it is
+unknown. Unlike a missing `station_term`, `null` does not mean 0; it makes the
+site invalid.
 
 ### Numbers
 
@@ -128,13 +165,16 @@ If `status` is not `ok`, `class`, `instrumental`, `probability`, and
 | `invalid_input` | `invalid_latitude` | The site's latitude is `null` or not within -90 to 90. |
 | `invalid_input` | `invalid_longitude` | The site's longitude is `null` or not within -180 to 180. |
 | `invalid_input` | `invalid_arv` | The site's ARV is `null` or not positive. |
+| `invalid_input` | `invalid_station_term` | The site's station term is `null`. |
 | `out_of_scope` | `unknown_depth` | The depth is `null`. |
 | `out_of_scope` | `unknown_magnitude` | The magnitude is `null`. |
 | `out_of_scope` | `non_positive_magnitude` | The magnitude is at or below 0. |
 | `out_of_scope` | `out_of_scope` | Another reason, added in a later version. |
 
-A site with an invalid latitude, longitude, or ARV is `invalid_input` even
-when the request is out of scope. All other sites in an out-of-scope request
+The latitude, longitude, ARV, and station term of a site are checked in this
+order, and `reason` names the first invalid one. A site with an invalid value
+is `invalid_input` even when the request is out of scope, and whether or not
+the model uses that value. All other sites in an out-of-scope request
 have status `out_of_scope` with the same reason: the first applicable one
 among `unknown_depth`, `unknown_magnitude`, and `non_positive_magnitude`, in
 that order.
