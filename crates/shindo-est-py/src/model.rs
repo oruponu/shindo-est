@@ -179,6 +179,7 @@ impl Model {
                 latitude,
                 longitude,
                 arv,
+                station_term: 0.0,
             });
         }
         let hypocenter = hypocenter.to_core();

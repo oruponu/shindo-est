@@ -9,10 +9,9 @@
 //! # Examples
 //!
 //! ```
-//! use shindo_est::features::FEATURE_NAMES;
 //! use shindo_est::{
 //!     HurdleParams, Hypocenter, IntensityClass, Options, PointResult, PointStatus, Predictor,
-//!     Site, SlabGeometry, SlabGrid, lightgbm_text,
+//!     Site, SiteInput, SlabGeometry, SlabGrid, lightgbm_text,
 //! };
 //!
 //! // A one-tree model in LightGBM's text format that always gives `leaf`.
@@ -22,7 +21,7 @@
 //!          objective={objective}\nfeature_names={}\n\nTree=0\nnum_leaves=1\nnum_cat=0\n\
 //!          is_linear=0\nsplit_feature=\nthreshold=\ndecision_type=\nleft_child=\n\
 //!          right_child=\nleaf_value={leaf}\nshrinkage=1\n\n\nend of trees\n",
-//!         FEATURE_NAMES.join(" ")
+//!         SiteInput::Arv.feature_names().join(" ")
 //!     )
 //! }
 //!
@@ -50,6 +49,7 @@
 //!     latitude: 35.7,
 //!     longitude: 139.8,
 //!     arv: 1.2,
+//!     station_term: 0.0,
 //! }];
 //! let results = predictor.predict(&hypocenter, &sites, &Options::default())?;
 //!
@@ -84,6 +84,7 @@ pub mod slab;
 pub mod validate;
 
 pub use bundle::{FormatError, ModelBundle, ReadError};
+pub use features::SiteInput;
 pub use hurdle::HurdleParams;
 pub use input::{Hypocenter, Site};
 pub use intensity::IntensityClass;

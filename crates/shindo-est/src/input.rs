@@ -23,4 +23,8 @@ pub struct Site {
     /// Amplification of peak ground velocity relative to engineering bedrock.
     /// Must be finite and positive.
     pub arv: f64,
+    /// Difference of the instrumental intensity from that of the surrounding
+    /// stations, looked up by station number, or 0 for a site where it is
+    /// unknown. Must be finite.
+    pub station_term: f64,
 }

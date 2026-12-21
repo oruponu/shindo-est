@@ -14,31 +14,37 @@ pub(crate) const SITES: [Site; 6] = [
         latitude: 35.02,
         longitude: 140.02,
         arv: 1.0,
+        station_term: 0.0,
     },
     Site {
         latitude: 35.02,
         longitude: 140.17,
         arv: 2.0,
+        station_term: 0.0,
     },
     Site {
         latitude: 35.12,
         longitude: 140.12,
         arv: 1.0,
+        station_term: 0.0,
     },
     Site {
         latitude: 34.9,
         longitude: 140.1,
         arv: 1.0,
+        station_term: 0.0,
     },
     Site {
         latitude: 40.0,
         longitude: 135.0,
         arv: 1.0,
+        station_term: 0.0,
     },
     Site {
         latitude: 35.02,
         longitude: 140.02,
         arv: 0.0,
+        station_term: 0.0,
     },
 ];
 

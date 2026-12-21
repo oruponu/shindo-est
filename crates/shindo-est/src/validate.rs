@@ -38,6 +38,8 @@ pub enum SiteField {
     Longitude,
     /// [`Site::arv`].
     Arv,
+    /// [`Site::station_term`].
+    StationTerm,
 }
 
 impl fmt::Display for SiteField {
@@ -52,6 +54,7 @@ impl fmt::Display for SiteField {
                 "the site longitude must be within -{MAX_LONGITUDE}..={MAX_LONGITUDE}"
             ),
             Self::Arv => f.write_str("the site ARV must be finite and positive"),
+            Self::StationTerm => f.write_str("the site station term must be finite"),
         }
     }
 }
@@ -157,12 +160,13 @@ pub fn check_call(hypocenter: &Hypocenter, offset: f64) -> Result<Scope, InputEr
 }
 
 /// Checks that a site has a latitude within -90 to 90, a longitude within
-/// -180 to 180, and a finite, positive ARV.
+/// -180 to 180, a finite, positive ARV, and a finite station term. Both the ARV
+/// and the station term must be valid, even though a model takes only one.
 ///
 /// # Errors
 ///
-/// Returns the first invalid field, checking the latitude, the longitude, and
-/// the ARV in this order. NaN is invalid in each.
+/// Returns the first invalid field, checking the latitude, the longitude, the
+/// ARV, and the station term in this order. NaN is invalid in each.
 pub fn check_site(site: &Site) -> Result<(), SiteField> {
     if !latitude_is_valid(site.latitude) {
         return Err(SiteField::Latitude);
@@ -172,6 +176,9 @@ pub fn check_site(site: &Site) -> Result<(), SiteField> {
     }
     if !(site.arv.is_finite() && site.arv > 0.0) {
         return Err(SiteField::Arv);
+    }
+    if !site.station_term.is_finite() {
+        return Err(SiteField::StationTerm);
     }
     Ok(())
 }
@@ -207,6 +214,7 @@ mod tests {
         latitude: 35.0,
         longitude: 139.0,
         arv: 1.5,
+        station_term: 0.0,
     };
 
     fn check(hypocenter: Hypocenter) -> Result<Scope, InputError> {
@@ -475,12 +483,13 @@ mod tests {
     }
 
     /// Sites with what `check_site` returns for them.
-    const CHECKED_SITES: [(Site, Result<(), SiteField>); 5] = [
+    const CHECKED_SITES: [(Site, Result<(), SiteField>); 6] = [
         (
             Site {
                 latitude: 91.0,
                 longitude: 200.0,
                 arv: 0.0,
+                station_term: f64::NAN,
             },
             Err(SiteField::Latitude),
         ),
@@ -489,6 +498,7 @@ mod tests {
                 latitude: 35.0,
                 longitude: 200.0,
                 arv: 0.0,
+                station_term: f64::NAN,
             },
             Err(SiteField::Longitude),
         ),
@@ -497,6 +507,7 @@ mod tests {
                 latitude: 35.0,
                 longitude: 139.0,
                 arv: 0.0,
+                station_term: f64::NAN,
             },
             Err(SiteField::Arv),
         ),
@@ -505,6 +516,7 @@ mod tests {
                 latitude: 35.0,
                 longitude: 139.0,
                 arv: f64::NAN,
+                station_term: 0.0,
             },
             Err(SiteField::Arv),
         ),
@@ -513,6 +525,16 @@ mod tests {
                 latitude: 35.0,
                 longitude: 139.0,
                 arv: 1.0,
+                station_term: f64::NAN,
+            },
+            Err(SiteField::StationTerm),
+        ),
+        (
+            Site {
+                latitude: 35.0,
+                longitude: 139.0,
+                arv: 1.0,
+                station_term: 0.0,
             },
             Ok(()),
         ),
@@ -531,6 +553,7 @@ mod tests {
             (SiteField::Latitude, "latitude"),
             (SiteField::Longitude, "longitude"),
             (SiteField::Arv, "ARV"),
+            (SiteField::StationTerm, "station term"),
         ];
         for (field, name) in cases {
             let message = field.to_string();
@@ -555,6 +578,28 @@ mod tests {
         for arv in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY] {
             let site = Site { arv, ..SITE };
             assert!(!super::site_is_valid(&site), "{site:?}");
+        }
+    }
+
+    #[test]
+    fn site_station_term_must_be_finite() {
+        for station_term in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let site = Site {
+                station_term,
+                ..SITE
+            };
+            assert_eq!(
+                super::check_site(&site),
+                Err(SiteField::StationTerm),
+                "{site:?}"
+            );
+        }
+        for station_term in [-0.0, 5.0, f64::MAX, f64::MIN] {
+            let site = Site {
+                station_term,
+                ..SITE
+            };
+            assert_eq!(super::check_site(&site), Ok(()), "{site:?}");
         }
     }
 

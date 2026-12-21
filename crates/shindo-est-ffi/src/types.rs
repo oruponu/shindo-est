@@ -63,6 +63,7 @@ impl From<shindo_est_site> for Site {
             latitude: site.latitude,
             longitude: site.longitude,
             arv: site.arv,
+            station_term: 0.0,
         }
     }
 }

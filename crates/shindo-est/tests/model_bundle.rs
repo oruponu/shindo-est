@@ -7,10 +7,10 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use shindo_est::features::{self, FEATURE_NAMES};
+use shindo_est::features;
 use shindo_est::{
     HurdleParams, Hypocenter, IntensityClass, Manifest, Model, ModelBundle, Options, PointResult,
-    PointStatus, Predictor, Site, SlabGeometry, SlabGrid, lightgbm_text,
+    PointStatus, Predictor, Site, SiteInput, SlabGeometry, SlabGrid, lightgbm_text,
 };
 
 /// A hypocenter under the Kuril grid, closer than 100 km to every site but
@@ -87,36 +87,42 @@ const SITES: [Site; 6] = [
         latitude: 35.02,
         longitude: 140.02,
         arv: 1.0,
+        station_term: 0.0,
     },
     // Over the Kuril slab at 84 km, deeper than the split, with an ARV above 1.
     Site {
         latitude: 35.02,
         longitude: 140.17,
         arv: 2.0,
+        station_term: 0.0,
     },
     // In a cell that touches the Kuril node without a point.
     Site {
         latitude: 35.12,
         longitude: 140.12,
         arv: 1.0,
+        station_term: 0.0,
     },
     // Over the Izu-Bonin slab at 30 km.
     Site {
         latitude: 34.9,
         longitude: 140.1,
         arv: 1.0,
+        station_term: 0.0,
     },
     // Outside both grids, farther than 100 km from the hypocenter.
     Site {
         latitude: 40.0,
         longitude: 135.0,
         arv: 1.0,
+        station_term: 0.0,
     },
     // An invalid ARV.
     Site {
         latitude: 35.02,
         longitude: 140.02,
         arv: 0.0,
+        station_term: 0.0,
     },
 ];
 
@@ -247,7 +253,8 @@ fn expected_values() -> String {
     .into_iter()
     .map(String::from)
     .collect();
-    columns.extend(FEATURE_NAMES.map(|name| format!("feature_{name}")));
+    let feature_names = SiteInput::Arv.feature_names();
+    columns.extend(feature_names.map(|name| format!("feature_{name}")));
     columns.extend(
         [
             "status",
@@ -286,7 +293,7 @@ fn expected_values() -> String {
                 site.arv,
             ];
             let mut fields: Vec<String> = inputs.iter().map(number).collect();
-            let feature_values = features::compute(hypocenter, site, &slabs);
+            let feature_values = features::compute(hypocenter, site, &slabs, SiteInput::Arv);
             fields.extend(feature_values.iter().map(number));
             let class = IntensityClass::from_instrumental(result.instrumental)
                 .map_or(NO_INTENSITY_CLASS, |class| class as i32);

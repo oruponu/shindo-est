@@ -8,7 +8,7 @@ use numpy::ndarray::Array2;
 use numpy::{AllowTypeChange, IntoPyArray, PyArray2, PyArrayLike1};
 use pyo3::{Bound, PyResult, Python, pyclass, pymethods};
 use shindo_est::features::{self, FEATURE_COUNT};
-use shindo_est::{Hypocenter, Site, SlabGrid};
+use shindo_est::{Hypocenter, Site, SiteInput, SlabGrid};
 
 use crate::arrays;
 use crate::errors::{self, SlabGridError};
@@ -154,13 +154,19 @@ impl SlabGeometry {
                 latitude: site_latitudes[row],
                 longitude: site_longitudes[row],
                 arv: arvs[row],
+                station_term: 0.0,
             });
         }
         let values = py.detach(|| {
             let mut values = Vec::with_capacity(length * FEATURE_COUNT);
             let pairs = hypocenters.iter().zip(&sites);
             for (hypocenter, site) in pairs {
-                values.extend_from_slice(&features::compute(hypocenter, site, &self.slabs));
+                values.extend_from_slice(&features::compute(
+                    hypocenter,
+                    site,
+                    &self.slabs,
+                    SiteInput::Arv,
+                ));
             }
             values
         });

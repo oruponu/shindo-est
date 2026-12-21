@@ -18,8 +18,7 @@ use pyo3::pymodule;
 /// and computes the features of training rows.
 #[pymodule(name = "shindo_est")]
 mod shindo_est {
-    use ::shindo_est::PointStatus;
-    use ::shindo_est::features;
+    use ::shindo_est::{PointStatus, SiteInput};
     use pyo3::types::{PyModule, PyTuple};
     use pyo3::{Bound, PyResult};
 
@@ -38,7 +37,7 @@ mod shindo_est {
 
     /// The version of the features the models take.
     #[pymodule_export]
-    const FEATURE_VERSION: u32 = features::FEATURE_VERSION;
+    const FEATURE_VERSION: u32 = SiteInput::Arv.feature_version();
 
     /// The status of a site that got an intensity.
     #[pymodule_export]
@@ -58,7 +57,7 @@ mod shindo_est {
         use pyo3::types::PyModuleMethods;
 
         module.add("__version__", env!("CARGO_PKG_VERSION"))?;
-        let names = PyTuple::new(module.py(), features::FEATURE_NAMES)?;
+        let names = PyTuple::new(module.py(), SiteInput::Arv.feature_names())?;
         module.add("FEATURE_NAMES", names)?;
         Ok(())
     }

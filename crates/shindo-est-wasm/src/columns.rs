@@ -101,6 +101,7 @@ pub fn predict_columns(
             latitude,
             longitude,
             arv,
+            station_term: 0.0,
         })
         .collect();
     let options = Options::default().with_offset(offset);
@@ -154,6 +155,7 @@ mod tests {
                 latitude,
                 longitude,
                 arv,
+                station_term: 0.0,
             })
             .collect();
         let options = Options::default().with_offset(offset);

@@ -7,7 +7,7 @@ use std::str;
 use sha2::{Digest, Sha256};
 
 use crate::bundle::codec::{Reader, Writer};
-use crate::features::{FEATURE_NAMES, FEATURE_VERSION};
+use crate::features::{self, SiteInput};
 use crate::manifest::{self, Manifest, ManifestError};
 use crate::model::{Model, ModelError, Objective};
 use crate::predict::Predictor;
@@ -25,6 +25,9 @@ pub const MAGIC: [u8; 8] = *b"\x89SHE\r\n\x1a\n";
 /// The version of the layout of model files that this library reads and
 /// writes.
 pub const FORMAT_VERSION: u32 = 1;
+
+/// The site input of the models in every model file.
+const SITE_INPUT: SiteInput = SiteInput::Arv;
 
 /// Most bytes the manifest may take in a model file.
 const MAX_MANIFEST_BYTES: usize = 65_536;
@@ -70,14 +73,14 @@ pub enum FormatError {
     ManifestNotUtf8,
     /// The manifest is invalid.
     Manifest(ManifestError),
-    /// The models take features of a version other than
-    /// [`FEATURE_VERSION`].
+    /// The models take features of a version other than that of
+    /// [`SiteInput::Arv`].
     FeatureVersion {
         /// The version in the manifest.
         found: u32,
     },
-    /// The feature names in the manifest are not [`FEATURE_NAMES`] in their
-    /// order.
+    /// The feature names in the manifest are not those of [`SiteInput::Arv`] in
+    /// their order.
     FeatureNames,
     /// The bytes end before a value they promise.
     Truncated,
@@ -120,7 +123,8 @@ impl fmt::Display for FormatError {
             Self::Manifest(_) => f.write_str("the model file has an invalid manifest"),
             Self::FeatureVersion { found } => write!(
                 f,
-                "the models take features of version {found}, not {FEATURE_VERSION}"
+                "the models take features of version {found}, not {}",
+                SITE_INPUT.feature_version()
             ),
             Self::FeatureNames => f.write_str("the manifest names other features"),
             Self::Truncated => f.write_str("the model file ends too early"),
@@ -184,10 +188,9 @@ impl std::error::Error for ReadError {
 /// # Examples
 ///
 /// ```
-/// use shindo_est::features::FEATURE_NAMES;
 /// use shindo_est::{
-///     Hypocenter, Manifest, ModelBundle, Options, PointStatus, Site, SlabGeometry, SlabGrid,
-///     lightgbm_text,
+///     Hypocenter, Manifest, ModelBundle, Options, PointStatus, Site, SiteInput, SlabGeometry,
+///     SlabGrid, lightgbm_text,
 /// };
 ///
 /// // A one-tree model in LightGBM's text format that always gives `leaf`.
@@ -197,7 +200,7 @@ impl std::error::Error for ReadError {
 ///          objective={objective}\nfeature_names={}\n\nTree=0\nnum_leaves=1\nnum_cat=0\n\
 ///          is_linear=0\nsplit_feature=\nthreshold=\ndecision_type=\nleft_child=\n\
 ///          right_child=\nleaf_value={leaf}\nshrinkage=1\n\n\nend of trees\n",
-///         FEATURE_NAMES.join(" ")
+///         SiteInput::Arv.feature_names().join(" ")
 ///     )
 /// }
 ///
@@ -207,7 +210,7 @@ impl std::error::Error for ReadError {
 ///      hurdle_felt_probability=0.35\nhurdle_felt_floor=0.5\nhurdle_unfelt_ceiling=0.49\n\
 ///      hurdle_logit_per_intensity=1.5\narv_source=Example ARVs\n\
 ///      training_period=2004-01-01 to 2016-12-31\ntraining_conditions=None\n",
-///     FEATURE_NAMES.join(" ")
+///     SiteInput::Arv.feature_names().join(" ")
 /// ))?;
 /// let classifier = lightgbm_text::parse(&model("binary sigmoid:1", 2.0))?;
 /// let regressor = lightgbm_text::parse(&model("regression", 3.1))?;
@@ -226,6 +229,7 @@ impl std::error::Error for ReadError {
 ///     latitude: 35.7,
 ///     longitude: 139.8,
 ///     arv: 1.2,
+///     station_term: 0.0,
 /// }];
 /// let results = bundle
 ///     .predictor()
@@ -247,11 +251,13 @@ impl ModelBundle {
     /// # Errors
     ///
     /// Returns [`FormatError::FeatureVersion`] when the manifest's feature
-    /// version is not [`FEATURE_VERSION`], [`FormatError::FeatureNames`] when
-    /// its feature names are not [`FEATURE_NAMES`] in their order,
-    /// [`FormatError::LimitExceeded`] when the manifest, a forest, or a tree
-    /// is too large for a model file to read back, and [`FormatError::Model`]
-    /// with the error of [`Predictor::new`].
+    /// version is not that of [`SiteInput::Arv`],
+    /// [`FormatError::FeatureNames`] when its feature names are not those of
+    /// [`SiteInput::Arv`] in their order, [`FormatError::LimitExceeded`] when
+    /// the manifest, a forest, or a tree is too large for a model file to read
+    /// back, and [`FormatError::Model`] with the error of [`Predictor::new`],
+    /// or with [`ModelError::WrongFeatures`] when the models take the station
+    /// term.
     pub fn new(
         manifest: Manifest,
         classifier: Model,
@@ -280,6 +286,13 @@ impl ModelBundle {
         let hurdle = manifest.hurdle();
         let predictor =
             Predictor::new(classifier, regressor, slabs, hurdle).map_err(FormatError::Model)?;
+        // The predictor follows the models' own feature names, which a file
+        // does not keep.
+        if predictor.site_input() != SITE_INPUT {
+            return Err(FormatError::Model(ModelError::WrongFeatures {
+                index: features::SITE_INPUT_COLUMN,
+            }));
+        }
         Ok(Self {
             manifest,
             predictor,
@@ -400,15 +413,15 @@ impl ModelBundle {
 }
 
 /// Checks what the manifest alone decides: that the models take the features
-/// this library computes, and that the manifest fits in a model file.
+/// of [`SITE_INPUT`], and that the manifest fits in a model file.
 fn check_manifest(manifest: &Manifest) -> Result<(), FormatError> {
-    if manifest.feature_version() != FEATURE_VERSION {
+    if manifest.feature_version() != SITE_INPUT.feature_version() {
         return Err(FormatError::FeatureVersion {
             found: manifest.feature_version(),
         });
     }
     let names = manifest.feature_names().iter().map(String::as_str);
-    if !names.eq(FEATURE_NAMES) {
+    if !names.eq(SITE_INPUT.feature_names()) {
         return Err(FormatError::FeatureNames);
     }
     if manifest.to_string().len() > MAX_MANIFEST_BYTES {
@@ -447,7 +460,9 @@ fn read_manifest(section: &mut Reader<'_>) -> Result<Manifest, FormatError> {
     Manifest::parse(text).map_err(|error| match manifest::stated_feature_version(text) {
         // Features of another version may come with keys or values this
         // library cannot read, so the version is what the error names.
-        Some(found) if found != FEATURE_VERSION => FormatError::FeatureVersion { found },
+        Some(found) if found != SITE_INPUT.feature_version() => {
+            FormatError::FeatureVersion { found }
+        }
         _ => FormatError::Manifest(error),
     })
 }
@@ -544,7 +559,7 @@ mod tests {
         )
         .expect("the tree should be valid");
         let forest = Forest::new(FEATURE_COUNT, vec![tree]).expect("the forest should be valid");
-        let names: Vec<String> = FEATURE_NAMES.map(String::from).to_vec();
+        let names = SiteInput::Arv.feature_names().map(String::from).to_vec();
         Model::new(forest, objective, names).expect("the model should be valid")
     }
 
@@ -554,7 +569,7 @@ mod tests {
             Tree::new(&[], &[], &[], &[], &[], &[0.0]).expect("a one-leaf tree should be valid");
         let forest =
             Forest::new(FEATURE_COUNT, vec![tree; trees]).expect("the forest should be valid");
-        let names: Vec<String> = FEATURE_NAMES.map(String::from).to_vec();
+        let names = SiteInput::Arv.feature_names().map(String::from).to_vec();
         Model::new(forest, objective, names).expect("the model should be valid")
     }
 
@@ -764,10 +779,46 @@ mod tests {
 
     #[test]
     fn rejects_other_feature_names() {
-        let text = CANONICAL.replace("feature_names=mj ", "feature_names=mw ");
+        let bytes = bundle().to_bytes();
+        for (name, other) in [("=mj ", "=mw "), (" log_arv ", " station_term ")] {
+            let text = CANONICAL.replace(name, other);
+            assert_ne!(text, CANONICAL, "{other}");
+
+            assert_eq!(
+                new_bundle(&text, test_support::regressor())
+                    .expect_err("the names should be rejected"),
+                FormatError::FeatureNames,
+                "{other}"
+            );
+            assert_eq!(
+                read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
+                FormatError::FeatureNames,
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_station_term_models_under_an_arv_manifest() {
+        // A file holds the feature names of the manifest alone, so these models
+        // would be read back as taking an ARV.
+        let station_term_model = |objective| {
+            let forest = one_leaf_trees(1, objective).into_forest();
+            let names = SiteInput::StationTerm
+                .feature_names()
+                .map(String::from)
+                .to_vec();
+            Model::new(forest, objective, names).expect("the model should be valid")
+        };
+        let bundle = ModelBundle::new(
+            manifest(CANONICAL),
+            station_term_model(Objective::Binary),
+            station_term_model(Objective::Regression),
+            slabs(),
+        );
         assert_eq!(
-            new_bundle(&text, test_support::regressor()).expect_err("the names should be rejected"),
-            FormatError::FeatureNames
+            bundle.expect_err("the models should be rejected"),
+            FormatError::Model(ModelError::WrongFeatures { index: 10 })
         );
     }
 

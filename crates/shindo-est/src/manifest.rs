@@ -242,7 +242,8 @@ impl Manifest {
     }
 
     /// Returns the version of the feature computation the models were trained
-    /// with, to compare with [`FEATURE_VERSION`](crate::features::FEATURE_VERSION).
+    /// with, to look up with
+    /// [`SiteInput::from_feature_version`](crate::SiteInput::from_feature_version).
     #[must_use]
     pub fn feature_version(&self) -> u32 {
         self.feature_version
@@ -376,7 +377,7 @@ source=Slab grids written by hand for tests
 mod tests {
     use super::test_support::CANONICAL;
     use super::*;
-    use crate::features::{FEATURE_NAMES, FEATURE_VERSION};
+    use crate::features::SiteInput;
 
     fn canonical() -> Manifest {
         Manifest::parse(CANONICAL).expect("the canonical manifest should be valid")
@@ -406,7 +407,7 @@ mod tests {
 
         assert_eq!(manifest.model_id(), "synthetic-2026-10");
         assert_eq!(manifest.feature_version(), 1);
-        assert_eq!(manifest.feature_names(), FEATURE_NAMES);
+        assert_eq!(manifest.feature_names(), SiteInput::Arv.feature_names());
         assert_eq!(
             manifest.hurdle(),
             HurdleParams {
@@ -651,10 +652,5 @@ mod tests {
             Manifest::parse(&text),
             Err(ManifestError::InvalidValue { line: 3 })
         );
-    }
-
-    #[test]
-    fn feature_version_is_1() {
-        assert_eq!(FEATURE_VERSION, 1);
     }
 }

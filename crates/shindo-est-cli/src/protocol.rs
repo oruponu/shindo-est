@@ -165,6 +165,7 @@ fn read(line: &[u8]) -> Result<Request<'_>, Rejection<'_>> {
             latitude: site.latitude,
             longitude: site.longitude,
             arv: site.arv,
+            station_term: 0.0,
         });
     }
     Ok(Request {
@@ -358,6 +359,7 @@ fn site_reason(field: SiteField) -> &'static str {
         SiteField::Latitude => "invalid_latitude",
         SiteField::Longitude => "invalid_longitude",
         SiteField::Arv => "invalid_arv",
+        SiteField::StationTerm => "invalid_station_term",
     }
 }
 
