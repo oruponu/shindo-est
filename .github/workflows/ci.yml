@@ -722,6 +722,10 @@ jobs:
         working-directory: web
         run: npm run wasm
 
+      - name: Fetch the release data
+        working-directory: web
+        run: npm run fetch-release
+
       - name: Test
         working-directory: web
         run: npm test
