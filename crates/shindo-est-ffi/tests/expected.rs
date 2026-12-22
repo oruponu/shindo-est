@@ -1,5 +1,5 @@
-//! Calls `shindo_est_predict` with every call in `expected.csv` and compares
-//! the results with the file, bit for bit.
+//! Calls `shindo_est_predict` with every call in the `expected.csv` of each
+//! model file fixture and compares the results with the file, bit for bit.
 
 use std::mem;
 use std::ptr::{self, NonNull};
@@ -11,19 +11,38 @@ use shindo_est_ffi::{
 };
 
 #[path = "../../../tests/rust/expected_csv.rs"]
-#[expect(dead_code, reason = "the C ABI does not take station terms")]
 mod expected_csv;
 
 use expected_csv::{Call, Row};
 
-/// The synthetic model file that `expected.csv` was written from.
-const MODEL: &[u8] = include_bytes!("../../../tests/fixtures/bundle/model.bin");
+/// A model file fixture.
+struct Fixture {
+    folder: &'static str,
+    /// The synthetic model file that its `expected.csv` was written from.
+    model: &'static [u8],
+    /// The text of its `expected.csv`.
+    expected: &'static str,
+    /// The number of sites in each call of its `expected.csv`.
+    sites_per_call: usize,
+}
 
-/// The number of calls written to `expected.csv`.
+const FIXTURES: [Fixture; 2] = [
+    Fixture {
+        folder: "bundle",
+        model: include_bytes!("../../../tests/fixtures/bundle/model.bin"),
+        expected: expected_csv::TEXT,
+        sites_per_call: 6,
+    },
+    Fixture {
+        folder: "station-term-bundle",
+        model: include_bytes!("../../../tests/fixtures/station-term-bundle/model.bin"),
+        expected: expected_csv::STATION_TERM_TEXT,
+        sites_per_call: 7,
+    },
+];
+
+/// The number of calls written to each `expected.csv`.
 const CALL_COUNT: usize = 5;
-
-/// The number of sites in each call of `expected.csv`.
-const SITES_PER_CALL: usize = 6;
 
 /// The `intensity_class` of a site without an instrumental intensity.
 const NO_INTENSITY_CLASS: i32 = -1;
@@ -41,11 +60,12 @@ const UNWRITTEN: shindo_est_result = shindo_est_result {
 struct Model(NonNull<shindo_est_model>);
 
 impl Model {
-    fn open() -> Self {
+    fn open(fixture: &Fixture) -> Self {
+        let bytes = fixture.model;
         let mut model = ptr::null_mut();
-        // SAFETY: `MODEL` is valid for its length, and `model` for writing.
-        let code = unsafe { shindo_est_model_open(MODEL.as_ptr(), MODEL.len(), &raw mut model) };
-        assert_eq!(code, SHINDO_EST_OK);
+        // SAFETY: `bytes` is valid for its length, and `model` for writing.
+        let code = unsafe { shindo_est_model_open(bytes.as_ptr(), bytes.len(), &raw mut model) };
+        assert_eq!(code, SHINDO_EST_OK, "{}", fixture.folder);
         Self(NonNull::new(model).expect("a successful open writes the handle"))
     }
 
@@ -63,6 +83,7 @@ impl Model {
                 latitude: row.site_latitude,
                 longitude: row.site_longitude,
                 arv: row.site_arv,
+                station_term: row.site_station_term,
             });
         }
         let options = shindo_est_options {
@@ -97,10 +118,11 @@ impl Drop for Model {
 }
 
 /// Asserts that two parsed files hold the same calls and rows, bit for bit.
-fn assert_same_calls(left: &[Call], right: &[Call]) {
-    assert_eq!(left.len(), right.len());
+fn assert_same_calls(left: &[Call], right: &[Call], folder: &str) {
+    assert_eq!(left.len(), right.len(), "{folder}");
     let call_pairs = left.iter().zip(right);
     for (call_index, (left_call, right_call)) in call_pairs.enumerate() {
+        let context = format!("{folder}, call {call_index}");
         let left_inputs = [
             left_call.latitude,
             left_call.longitude,
@@ -115,15 +137,11 @@ fn assert_same_calls(left: &[Call], right: &[Call]) {
             right_call.magnitude,
             right_call.offset,
         ];
-        assert_same_values(&left_inputs, &right_inputs, &format!("call {call_index}"));
-        assert_eq!(
-            left_call.rows.len(),
-            right_call.rows.len(),
-            "call {call_index}"
-        );
+        assert_same_values(&left_inputs, &right_inputs, &context);
+        assert_eq!(left_call.rows.len(), right_call.rows.len(), "{context}");
         let row_pairs = left_call.rows.iter().zip(&right_call.rows);
         for (row_index, (left_row, right_row)) in row_pairs.enumerate() {
-            let context = format!("call {call_index}, row {row_index}");
+            let context = format!("{context}, row {row_index}");
             assert_eq!(left_row.status, right_row.status, "{context}");
             assert_eq!(
                 left_row.intensity_class, right_row.intensity_class,
@@ -135,11 +153,12 @@ fn assert_same_calls(left: &[Call], right: &[Call]) {
 }
 
 /// Returns the numbers of `row` in the order of the file.
-fn row_values(row: &Row) -> [f64; 6] {
+fn row_values(row: &Row) -> [f64; 7] {
     [
         row.site_latitude,
         row.site_longitude,
         row.site_arv,
+        row.site_station_term,
         row.instrumental,
         row.probability,
         row.regression,
@@ -158,22 +177,35 @@ fn assert_same_values(left: &[f64], right: &[f64], context: &str) {
 
 #[test]
 fn reads_every_call_of_expected_csv() {
-    let calls = expected_csv::parse(expected_csv::TEXT);
+    for fixture in &FIXTURES {
+        let folder = fixture.folder;
+        let calls = expected_csv::parse(fixture.expected);
 
-    assert_eq!(calls.len(), CALL_COUNT);
-    for (index, call) in calls.iter().enumerate() {
-        assert_eq!(call.rows.len(), SITES_PER_CALL, "call {index}");
+        assert_eq!(calls.len(), CALL_COUNT, "{folder}");
+        for (index, call) in calls.iter().enumerate() {
+            assert_eq!(
+                call.rows.len(),
+                fixture.sites_per_call,
+                "{folder}, call {index}"
+            );
+        }
     }
 }
 
 #[test]
 fn reader_accepts_crlf() {
-    // Normalized to LF first, so that the test does not depend on how the
-    // file was checked out.
-    let lf = expected_csv::TEXT.replace("\r\n", "\n");
-    let crlf = lf.replace('\n', "\r\n");
+    for fixture in &FIXTURES {
+        // Normalized to LF first, so that the test does not depend on how
+        // the file was checked out.
+        let lf = fixture.expected.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
 
-    assert_same_calls(&expected_csv::parse(&crlf), &expected_csv::parse(&lf));
+        assert_same_calls(
+            &expected_csv::parse(&crlf),
+            &expected_csv::parse(&lf),
+            fixture.folder,
+        );
+    }
 }
 
 #[test]
@@ -191,7 +223,7 @@ fn rotated_moves_rows_left() {
     let calls = expected_csv::parse(expected_csv::TEXT);
     let rows = &calls[0].rows;
 
-    for by in [0, 1, SITES_PER_CALL + 2] {
+    for by in [0, 1, rows.len() + 2] {
         let order = expected_csv::rotated(rows, by);
         assert_eq!(order.len(), rows.len(), "by {by}");
         for (index, row) in order.into_iter().enumerate() {
@@ -225,43 +257,49 @@ fn same_bits_tells_values_apart() {
 
 #[test]
 fn predictions_match_expected_csv() {
-    let model = Model::open();
+    for fixture in &FIXTURES {
+        let model = Model::open(fixture);
 
-    let calls = expected_csv::parse(expected_csv::TEXT);
-    for (call_index, call) in calls.iter().enumerate() {
-        let rows = expected_csv::rotated(&call.rows, call_index);
-        let results = model.predict(call, &rows);
-        assert_eq!(results.len(), rows.len(), "call {call_index}");
-        let pairs = results.iter().zip(rows);
-        for (row_index, (result, row)) in pairs.enumerate() {
-            let context = format!("call {call_index}, row {row_index}");
-            assert_eq!(result.status, row.status, "{context}");
-            assert_eq!(result.intensity_class, row.intensity_class, "{context}");
-            let computed = [result.instrumental, result.probability, result.regression];
-            let expected = [row.instrumental, row.probability, row.regression];
-            assert_same_values(&computed, &expected, &context);
+        let calls = expected_csv::parse(fixture.expected);
+        for (call_index, call) in calls.iter().enumerate() {
+            let context = format!("{}, call {call_index}", fixture.folder);
+            let rows = expected_csv::rotated(&call.rows, call_index);
+            let results = model.predict(call, &rows);
+            assert_eq!(results.len(), rows.len(), "{context}");
+            let pairs = results.iter().zip(rows);
+            for (row_index, (result, row)) in pairs.enumerate() {
+                let context = format!("{context}, row {row_index}");
+                assert_eq!(result.status, row.status, "{context}");
+                assert_eq!(result.intensity_class, row.intensity_class, "{context}");
+                let computed = [result.instrumental, result.probability, result.regression];
+                let expected = [row.instrumental, row.probability, row.regression];
+                assert_same_values(&computed, &expected, &context);
+            }
         }
     }
 }
 
 #[test]
 fn expected_csv_has_rows_without_values() {
-    let model = Model::open();
-    let mut rows_without_values = 0;
+    for fixture in &FIXTURES {
+        let folder = fixture.folder;
+        let model = Model::open(fixture);
+        let mut rows_without_values = 0;
 
-    for call in &expected_csv::parse(expected_csv::TEXT) {
-        let rows = expected_csv::rotated(&call.rows, 0);
-        let results = model.predict(call, &rows);
-        let pairs = results.iter().zip(rows);
-        for (result, row) in pairs {
-            if row.instrumental.is_nan() {
-                rows_without_values += 1;
-                assert_eq!(row.intensity_class, NO_INTENSITY_CLASS);
-                assert!(result.instrumental.is_nan(), "{}", result.instrumental);
-                assert_eq!(result.intensity_class, NO_INTENSITY_CLASS);
+        for call in &expected_csv::parse(fixture.expected) {
+            let rows = expected_csv::rotated(&call.rows, 0);
+            let results = model.predict(call, &rows);
+            let pairs = results.iter().zip(rows);
+            for (result, row) in pairs {
+                if row.instrumental.is_nan() {
+                    rows_without_values += 1;
+                    assert_eq!(row.intensity_class, NO_INTENSITY_CLASS, "{folder}");
+                    assert!(result.instrumental.is_nan(), "{folder}: {result:?}");
+                    assert_eq!(result.intensity_class, NO_INTENSITY_CLASS, "{folder}");
+                }
             }
         }
-    }
 
-    assert!(rows_without_values > 0, "{rows_without_values}");
+        assert!(rows_without_values > 0, "{folder}");
+    }
 }

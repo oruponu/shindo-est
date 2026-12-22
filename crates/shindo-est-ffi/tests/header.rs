@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Functions the header must declare. cbindgen skips an item it cannot
 /// translate without failing, so the names are listed here.
-const FUNCTIONS: [&str; 11] = [
+const FUNCTIONS: [&str; 12] = [
     "shindo_est_abi_version",
     "shindo_est_version",
     "shindo_est_error_message",
@@ -20,6 +20,7 @@ const FUNCTIONS: [&str; 11] = [
     "shindo_est_model_close",
     "shindo_est_model_id",
     "shindo_est_model_manifest",
+    "shindo_est_model_station_term",
     "shindo_est_predict",
 ];
 

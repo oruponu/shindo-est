@@ -1,5 +1,5 @@
-//! Model handles: opening a model file, the strings of a model, and closing
-//! it.
+//! Model handles: opening a model file, the strings and the station terms of a
+//! model, and closing it.
 
 use std::ffi::{CStr, CString, c_char};
 use std::fs::File;
@@ -8,8 +8,9 @@ use std::ptr;
 use shindo_est::ModelBundle;
 
 use crate::{
-    SHINDO_EST_ERROR_INVALID_MODEL_FILE, SHINDO_EST_ERROR_INVALID_PATH, SHINDO_EST_ERROR_IO,
-    SHINDO_EST_ERROR_PANIC, SHINDO_EST_OK, codes, guard, pointer,
+    SHINDO_EST_ERROR_INVALID_MODEL_FILE, SHINDO_EST_ERROR_INVALID_PATH,
+    SHINDO_EST_ERROR_INVALID_STATION_NUMBER, SHINDO_EST_ERROR_IO, SHINDO_EST_ERROR_PANIC,
+    SHINDO_EST_OK, codes, guard, pointer,
 };
 
 /// An open model. C callers see only pointers to it, which
@@ -65,33 +66,59 @@ fn open_file(utf8_path: &CStr) -> Result<Box<shindo_est_model>, i32> {
     shindo_est_model::new(bundle).map(Box::new)
 }
 
-/// Checks `out`, writes NULL there, runs `open_model`, and writes the handle
-/// it opens over the NULL. Returns the code of the first error, or
+/// Returns the station term of the station with a UTF-8 number, or 0 when the
+/// bundle has no table or its table does not have the number.
+fn station_term(bundle: &ModelBundle, utf8_number: &CStr) -> Result<f64, i32> {
+    let number = utf8_number
+        .to_str()
+        .map_err(|_| SHINDO_EST_ERROR_INVALID_STATION_NUMBER)?;
+    Ok(bundle.station_term(number))
+}
+
+/// Checks `out`, writes `on_error` there, runs `compute`, and writes the value
+/// it returns over `on_error`. Returns the code of the first error, or
 /// `SHINDO_EST_OK`.
 ///
 /// # Safety
 ///
-/// If `out` passes [`pointer::check`], it must be valid for writing one
-/// pointer.
-unsafe fn open_into(
-    out: *mut *mut shindo_est_model,
-    open_model: impl FnOnce() -> Result<Box<shindo_est_model>, i32>,
-) -> i32 {
+/// If `out` passes [`pointer::check`], it must stay valid for writing one `T`
+/// until this returns, and `compute` must not access that memory.
+#[must_use]
+unsafe fn write_into<T>(out: *mut T, on_error: T, compute: impl FnOnce() -> Result<T, i32>) -> i32 {
     if let Err(code) = pointer::check(out.cast_const(), 1) {
         return code;
     }
     // SAFETY: non-null and aligned: checked by `pointer::check` above. Valid
-    // for writing: the caller's promise. Writing NULL first leaves NULL there
-    // on every error, a panic included.
-    unsafe { out.write(ptr::null_mut()) };
-    match open_model() {
-        Ok(model) => {
-            // SAFETY: as for the write above.
-            unsafe { out.write(Box::into_raw(model)) };
+    // for writing: the caller's promise. Writing `on_error` first leaves it
+    // there on every error, a panic included.
+    unsafe { out.write(on_error) };
+    match compute() {
+        Ok(value) => {
+            // SAFETY: as for the write above; the caller also promises that
+            // `out` is still valid after `compute`.
+            unsafe { out.write(value) };
             SHINDO_EST_OK
         }
         Err(code) => code,
     }
+}
+
+/// Writes the handle that `open_model` opens to `out`, or NULL on an error, as
+/// [`write_into`] does.
+///
+/// # Safety
+///
+/// If `out` passes [`pointer::check`], it must stay valid for writing one
+/// pointer until this returns, and `open_model` must not access that memory.
+#[must_use]
+unsafe fn open_into(
+    out: *mut *mut shindo_est_model,
+    open_model: impl FnOnce() -> Result<Box<shindo_est_model>, i32>,
+) -> i32 {
+    let open_raw = || open_model().map(Box::into_raw);
+    // SAFETY: if `out` passes the check, it stays valid for writing, and
+    // `open_model` does not access it: the caller's promise.
+    unsafe { write_into(out, ptr::null_mut(), open_raw) }
 }
 
 /// Opens a model from the `length` bytes of a model file at `bytes`. The
@@ -112,6 +139,7 @@ unsafe fn open_into(
 /// - If `out` is not NULL and is aligned for a pointer, it must be valid for
 ///   writing one pointer.
 #[unsafe(no_mangle)]
+#[must_use]
 pub unsafe extern "C" fn shindo_est_model_open(
     bytes: *const u8,
     length: usize,
@@ -125,8 +153,9 @@ pub unsafe extern "C" fn shindo_est_model_open(
             let bytes = unsafe { pointer::slice(bytes, length) }?;
             open(bytes)
         };
-        // SAFETY: `out` is valid for writing if it passes the check: the
-        // caller's promise.
+        // SAFETY: if `out` passes the check, it is valid for writing during
+        // the call and lies outside the bytes, which nothing writes during the
+        // call: the caller's promise.
         unsafe { open_into(out, open_bytes) }
     })
 }
@@ -147,6 +176,7 @@ pub unsafe extern "C" fn shindo_est_model_open(
 /// - If `out` is not NULL and is aligned for a pointer, it must be valid for
 ///   writing one pointer.
 #[unsafe(no_mangle)]
+#[must_use]
 pub unsafe extern "C" fn shindo_est_model_open_file(
     utf8_path: *const c_char,
     out: *mut *mut shindo_est_model,
@@ -159,8 +189,9 @@ pub unsafe extern "C" fn shindo_est_model_open_file(
             let path = unsafe { pointer::c_str(utf8_path) }?;
             open_file(path)
         };
-        // SAFETY: `out` is valid for writing if it passes the check: the
-        // caller's promise.
+        // SAFETY: if `out` passes the check, it is valid for writing during
+        // the call and lies outside the path, which nothing writes during the
+        // call: the caller's promise.
         unsafe { open_into(out, open_path) }
     })
 }
@@ -218,4 +249,79 @@ pub unsafe extern "C" fn shindo_est_model_manifest(
         let model = unsafe { pointer::reference(model) };
         model.map_or(ptr::null(), |model| model.manifest.as_ptr())
     })
+}
+
+/// Looks up the station term of the station with exactly the NUL-terminated
+/// UTF-8 number `utf8_number`, to give as `station_term` of a site. Writes 0 to
+/// `*out` for a number that is not in the model file's table, an empty one
+/// included, and for every number if the file has no table.
+///
+/// The number ends at the first NUL. A caller that has a string with a length
+/// must make sure itself that there is no NUL inside, or it gets the station
+/// term of the part before the NUL.
+///
+/// Returns `SHINDO_EST_OK`, or the code of the first error found, checking in
+/// this order: `out`, `model`, whether `utf8_number` is NULL, and then whether
+/// it is valid UTF-8, which is checked for every model. On any error, writes
+/// NaN to `*out`, unless `out` itself is NULL or misaligned.
+///
+/// Any number of threads may call this with the same model at once.
+///
+/// # Safety
+///
+/// The library checks NULL pointers and alignment and returns an error for
+/// them. Beyond that:
+///
+/// - `model` must be NULL or an open handle, which no thread closes during
+///   the call.
+/// - If `utf8_number` is not NULL, it must point to a NUL-terminated string
+///   within one allocation (such as one array) and at most `PTRDIFF_MAX`
+///   bytes with the NUL, which nothing writes during the call.
+/// - If `out` is not NULL and is aligned, it must be valid for writing one
+///   double outside that string, which nothing else reads or writes during
+///   the call.
+#[unsafe(no_mangle)]
+#[must_use]
+pub unsafe extern "C" fn shindo_est_model_station_term(
+    model: *const shindo_est_model,
+    utf8_number: *const c_char,
+    out: *mut f64,
+) -> i32 {
+    guard::catch(SHINDO_EST_ERROR_PANIC, || {
+        let look_up = || {
+            // SAFETY: an open handle that no thread closes during the call:
+            // the caller's promise.
+            let model = unsafe { pointer::reference(model) }?;
+            // SAFETY: NUL-terminated within one allocation and `PTRDIFF_MAX`
+            // (`isize::MAX`) bytes, valid for reading, and not written during
+            // the call, if not NULL: the caller's promise.
+            let number = unsafe { pointer::c_str(utf8_number) }?;
+            station_term(&model.bundle, number)
+        };
+        // SAFETY: if `out` passes the check, it is valid for writing during
+        // the call and lies outside the string, the only caller memory besides
+        // the handle that `look_up` reads: the caller's promise.
+        unsafe { write_into(out, f64::NAN, look_up) }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_into_keeps_the_error_value_on_a_panic() {
+        let mut out = 77.0;
+        let code = guard::catch(SHINDO_EST_ERROR_PANIC, || {
+            // SAFETY: `out` is valid for writing.
+            unsafe {
+                write_into(&raw mut out, f64::NAN, || {
+                    panic!("a panic inside the library")
+                })
+            }
+        });
+
+        assert_eq!(code, SHINDO_EST_ERROR_PANIC);
+        assert!(out.is_nan(), "{out}");
+    }
 }

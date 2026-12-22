@@ -38,6 +38,8 @@ pub const SHINDO_EST_ERROR_INVALID_INPUT: i32 = 15;
 pub const SHINDO_EST_ERROR_INVALID_PATH: i32 = 20;
 /// The file cannot be opened or read.
 pub const SHINDO_EST_ERROR_IO: i32 = 21;
+/// The station number is not valid UTF-8.
+pub const SHINDO_EST_ERROR_INVALID_STATION_NUMBER: i32 = 22;
 /// The bytes are not a model file.
 pub const SHINDO_EST_ERROR_NOT_A_MODEL_FILE: i32 = 30;
 /// The model file has a layout version this library does not read.
@@ -45,7 +47,8 @@ pub const SHINDO_EST_ERROR_UNSUPPORTED_VERSION: i32 = 31;
 /// The models take features of a version this library does not compute.
 pub const SHINDO_EST_ERROR_UNSUPPORTED_FEATURE_VERSION: i32 = 32;
 /// The model file is invalid in another way: a wrong checksum, missing or
-/// extra bytes, or an invalid section, tree, grid, or manifest.
+/// extra bytes, or an invalid section, tree, grid, station term table, or
+/// manifest.
 pub const SHINDO_EST_ERROR_INVALID_MODEL_FILE: i32 = 33;
 /// The library panicked, which is a bug in the library.
 pub const SHINDO_EST_ERROR_PANIC: i32 = 99;
@@ -55,8 +58,8 @@ pub const SHINDO_EST_STATUS_OK: i32 = 0;
 /// The call is out of scope, as with an unknown depth or magnitude, so the
 /// site got no intensity.
 pub const SHINDO_EST_STATUS_OUT_OF_SCOPE: i32 = 1;
-/// The site has an invalid latitude, longitude, or ARV, so it got no
-/// intensity.
+/// The site has an invalid latitude, longitude, ARV, or station term, so it
+/// got no intensity.
 pub const SHINDO_EST_STATUS_INVALID_INPUT: i32 = 2;
 
 /// Returns the code of an error in the inputs of a prediction.
@@ -142,6 +145,7 @@ pub(crate) fn message(code: i32) -> &'static CStr {
         SHINDO_EST_ERROR_INVALID_INPUT => c"an input is invalid",
         SHINDO_EST_ERROR_INVALID_PATH => c"the path is not valid UTF-8",
         SHINDO_EST_ERROR_IO => c"the file cannot be opened or read",
+        SHINDO_EST_ERROR_INVALID_STATION_NUMBER => c"the station number is not valid UTF-8",
         SHINDO_EST_ERROR_NOT_A_MODEL_FILE => c"the bytes are not a model file",
         SHINDO_EST_ERROR_UNSUPPORTED_VERSION => {
             c"the model file has a layout version this library does not read"
@@ -172,7 +176,7 @@ mod tests {
     use super::*;
 
     /// Every error code with the value the header gives it.
-    const CODES: [(i32, i32); 20] = [
+    const CODES: [(i32, i32); 21] = [
         (SHINDO_EST_OK, 0),
         (SHINDO_EST_ERROR_NULL_POINTER, 1),
         (SHINDO_EST_ERROR_MISALIGNED_POINTER, 2),
@@ -188,6 +192,7 @@ mod tests {
         (SHINDO_EST_ERROR_INVALID_INPUT, 15),
         (SHINDO_EST_ERROR_INVALID_PATH, 20),
         (SHINDO_EST_ERROR_IO, 21),
+        (SHINDO_EST_ERROR_INVALID_STATION_NUMBER, 22),
         (SHINDO_EST_ERROR_NOT_A_MODEL_FILE, 30),
         (SHINDO_EST_ERROR_UNSUPPORTED_VERSION, 31),
         (SHINDO_EST_ERROR_UNSUPPORTED_FEATURE_VERSION, 32),
@@ -271,11 +276,11 @@ mod tests {
                 SHINDO_EST_ERROR_NOT_A_MODEL_FILE,
             ),
             (
-                FormatError::UnsupportedVersion { found: 2 },
+                FormatError::UnsupportedVersion { found: 3 },
                 SHINDO_EST_ERROR_UNSUPPORTED_VERSION,
             ),
             (
-                FormatError::FeatureVersion { found: 2 },
+                FormatError::FeatureVersion { found: 3 },
                 SHINDO_EST_ERROR_UNSUPPORTED_FEATURE_VERSION,
             ),
             (
@@ -285,6 +290,21 @@ mod tests {
             (FormatError::Truncated, SHINDO_EST_ERROR_INVALID_MODEL_FILE),
             (
                 FormatError::InvalidGrid,
+                SHINDO_EST_ERROR_INVALID_MODEL_FILE,
+            ),
+            (
+                FormatError::LayoutMismatch {
+                    layout: 1,
+                    feature_version: 2,
+                },
+                SHINDO_EST_ERROR_INVALID_MODEL_FILE,
+            ),
+            (
+                FormatError::StationTermsMismatch,
+                SHINDO_EST_ERROR_INVALID_MODEL_FILE,
+            ),
+            (
+                FormatError::InvalidStationTerms,
                 SHINDO_EST_ERROR_INVALID_MODEL_FILE,
             ),
         ];
