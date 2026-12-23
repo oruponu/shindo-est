@@ -676,16 +676,19 @@ jobs:
         run: |
           dotnet --version
           log=$(mktemp)
-          dotnet run --project tests/ShindoEst.PackageCheck -c Release -- \
-            ../../tests/fixtures/bundle | tee "$log"
-          # The data rows of expected.csv, counted as PackageCheck reads them:
-          # without the header and blank lines, CR stripped, last newline
-          # optional.
-          rows=$(awk '{ sub(/\r+$/, "") } NR > 1 && $0 != "" { n++ }
-            END { print n + 0 }' ../../tests/fixtures/bundle/expected.csv)
-          # Console output on Windows ends its lines with CR LF.
-          last=$(tail -n 1 "$log" | tr -d '\r')
-          test "$last" = "package check: ok ($rows rows)"
+          for bundle in ../../tests/fixtures/bundle \
+              ../../tests/fixtures/station-term-bundle; do
+            dotnet run --project tests/ShindoEst.PackageCheck -c Release -- \
+              "$bundle" | tee "$log"
+            # The data rows of expected.csv, counted as PackageCheck reads
+            # them: without the header and blank lines, CR stripped, last
+            # newline optional.
+            rows=$(awk '{ sub(/\r+$/, "") } NR > 1 && $0 != "" { n++ }
+              END { print n + 0 }' "$bundle/expected.csv")
+            # Console output on Windows ends its lines with CR LF.
+            last=$(tail -n 1 "$log" | tr -d '\r')
+            test "$last" = "package check: ok ($rows rows)"
+          done
 
   web:
     runs-on: ubuntu-24.04
