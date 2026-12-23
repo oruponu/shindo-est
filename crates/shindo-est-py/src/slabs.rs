@@ -59,7 +59,11 @@ impl SlabGeometry {
         Ok(Self { slabs })
     }
 
-    /// Computes the features of rows of a hypocenter and a site.
+    /// Computes the version 1 features of rows of a hypocenter and a site.
+    ///
+    /// Column 10 of version 1 (`FEATURE_VERSION`) is `log_arv`. The features
+    /// of version 2 differ only in that column, which holds the station term
+    /// itself, so put the station terms there to train a model of version 2.
     ///
     /// Each row pairs the hypocenter and the site at the same index of the
     /// arrays, as the rows of a training set pair earthquakes and stations.

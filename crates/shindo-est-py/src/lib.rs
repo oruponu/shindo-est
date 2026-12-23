@@ -35,7 +35,9 @@ mod shindo_est {
     #[pymodule_export]
     use crate::slabs::SlabGeometry;
 
-    /// The version of the features the models take.
+    /// The version of the features that `SlabGeometry.features` computes,
+    /// version 1, whose column 10 is `log_arv`. A model of version 2 takes
+    /// the station term in that column instead.
     #[pymodule_export]
     const FEATURE_VERSION: u32 = SiteInput::Arv.feature_version();
 
@@ -47,7 +49,8 @@ mod shindo_est {
     #[pymodule_export]
     const STATUS_OUT_OF_SCOPE: i32 = PointStatus::OutOfScope as i32;
 
-    /// The status of a site with an invalid latitude, longitude, or ARV.
+    /// The status of a site with an invalid latitude, longitude, ARV, or
+    /// station term.
     #[pymodule_export]
     const STATUS_INVALID_INPUT: i32 = PointStatus::InvalidInput as i32;
 

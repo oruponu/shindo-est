@@ -1,8 +1,9 @@
 # Copyright 2026 oruponu
 # SPDX-License-Identifier: MIT
-"""Checks opening model files by path and bytes, their errors, and Hypocenter.
+"""Checks opening model files, their errors, station terms, and Hypocenter.
 
-Uses the fixture model in tests/fixtures/bundle and temporary copies of it.
+Uses the fixture models in tests/fixtures/bundle and
+tests/fixtures/station-term-bundle, and temporary copies of them.
 """
 
 import copy
@@ -18,6 +19,7 @@ import shindo_est
 from tests import expected
 
 _MODEL = expected.FIXTURES / "model.bin"
+_STATION_TERM_MODEL = expected.STATION_TERM_FIXTURES / "model.bin"
 
 
 class ModelTest(unittest.TestCase):
@@ -145,6 +147,81 @@ class ModelTest(unittest.TestCase):
         model = shindo_est.Model.open(_MODEL)
         with self.assertRaises(TypeError):
             pickle.dumps(model)
+
+
+class StationTermTest(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.model = shindo_est.Model.open(_STATION_TERM_MODEL)
+
+    def assert_station_terms(self, model, cases):
+        for number, term in cases:
+            with self.subTest(number=number):
+                expected.assert_same_bits(
+                    self, [model.station_term(number)], [term], repr(number)
+                )
+
+    def test_comes_from_the_table(self):
+        # The table of tests/fixtures/station-term-bundle/station_terms.csv,
+        # and numbers it lacks.
+        self.assert_station_terms(
+            self.model,
+            [
+                ("9990001", 0.4),
+                ("9990002", -0.3),
+                ("0990003", 0.125),
+                ("99900", -0.0),
+                ("990003", 0.0),
+                ("9990009", 0.0),
+                ("", 0.0),
+            ],
+        )
+
+    def test_number_can_be_given_by_keyword(self):
+        expected.assert_same_bits(
+            self,
+            [self.model.station_term(number="0990003")],
+            [0.125],
+            "number=0990003",
+        )
+
+    def test_lookup_neither_trims_nor_normalizes(self):
+        self.assert_station_terms(
+            self.model,
+            [
+                (" 9990001", 0.0),
+                ("9990001 ", 0.0),
+                ("\uff19\uff19\uff19\uff10\uff10\uff10\uff11", 0.0),
+            ],
+        )
+
+    def test_number_with_nul_has_no_station_term(self):
+        # The whole string reaches the lookup, which would give 0.4 for the
+        # part before the NUL.
+        self.assert_station_terms(
+            self.model, [("9990001\x00x", 0.0), ("\x00", 0.0)]
+        )
+
+    def test_number_with_a_lone_surrogate_raises(self):
+        # The string has no UTF-8 form. Without the surrogate, the number
+        # would be "9990001", whose station term is 0.4.
+        with self.assertRaises(UnicodeEncodeError):
+            self.model.station_term("9990001\ud800")
+
+    def test_is_0_without_a_table(self):
+        model = shindo_est.Model.open(_MODEL)
+        self.assert_station_terms(
+            model, [("9990001", 0.0), ("99900", 0.0), ("", 0.0)]
+        )
+
+    def test_rejects_numbers_that_are_not_str(self):
+        # An int would lose the leading zeros of a number such as 0990003.
+        for number in [9990001, 990003, b"9990001", None]:
+            with self.subTest(number=number):
+                with self.assertRaises(TypeError):
+                    self.model.station_term(number)
 
 
 class HypocenterTest(unittest.TestCase):

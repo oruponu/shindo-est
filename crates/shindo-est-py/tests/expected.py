@@ -1,8 +1,8 @@
 # Copyright 2026 oruponu
 # SPDX-License-Identifier: MIT
-"""Reads `expected.csv`, the core's reference values for the fixture model.
+"""Reads `expected.csv`, the core's reference values for the fixture models.
 
-The core's tests write and watch the file, so the bindings compare their
+The core's tests write and watch the files, so the bindings compare their
 results with the same values bit for bit.
 """
 
@@ -20,6 +20,8 @@ import shindo_est
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[3]
 FIXTURES = REPOSITORY / "tests" / "fixtures" / "bundle"
+# The fixture of a model file in layout 2, whose models take station terms.
+STATION_TERM_FIXTURES = FIXTURES.parent / "station-term-bundle"
 
 # The float64 arrays of a prediction, which expected.csv holds for each site.
 FLOAT_ARRAYS = ("instrumental", "probability", "regression")
@@ -37,7 +39,7 @@ _FEATURE_PREFIX = "feature_"
 
 @dataclasses.dataclass(frozen=True)
 class Call:
-    """One call to the fixture model and what the core returned for it.
+    """One call to a fixture model and what the core returned for it.
 
     Attributes:
         hypocenter_latitude: The latitude of the hypocenter in degrees.
@@ -49,8 +51,11 @@ class Call:
         site_latitude: The latitude of each site in degrees.
         site_longitude: The longitude of each site in degrees.
         site_arv: The ARV of each site.
-        features: The 14 features of each site, in the order of
-            `shindo_est.FEATURE_NAMES`.
+        site_station_term: The station term of each site, 0 in a file
+            without the column, whose models do not take it.
+        features: The 14 features of each site, in the order of the
+            model's feature names: `shindo_est.FEATURE_NAMES` for a model in
+            layout 1, and with `station_term` for `log_arv` in layout 2.
         status: The status of each site.
         intensity_class: The intensity class of each site, -1 for none.
         instrumental: The instrumental intensity of each site.
@@ -66,6 +71,7 @@ class Call:
     site_latitude: list[float]
     site_longitude: list[float]
     site_arv: list[float]
+    site_station_term: list[float]
     features: list[list[float]]
     status: list[int]
     intensity_class: list[int]
@@ -85,6 +91,11 @@ def _call(rows: Sequence[Mapping[str, str]]) -> Call:
     def floats(column: str) -> list[float]:
         return [float(row[column]) for row in rows]
 
+    def floats_or_zeros(column: str) -> list[float]:
+        if column not in first:
+            return [0.0] * len(rows)
+        return floats(column)
+
     def ints(column: str) -> list[int]:
         return [int(row[column]) for row in rows]
 
@@ -100,6 +111,7 @@ def _call(rows: Sequence[Mapping[str, str]]) -> Call:
         site_latitude=floats("site_latitude"),
         site_longitude=floats("site_longitude"),
         site_arv=floats("site_arv"),
+        site_station_term=floats_or_zeros("site_station_term"),
         features=[
             [float(row[column]) for column in feature_columns] for row in rows
         ],
@@ -111,17 +123,21 @@ def _call(rows: Sequence[Mapping[str, str]]) -> Call:
     )
 
 
-def calls() -> list[Call]:
+def calls(fixtures: pathlib.Path = FIXTURES) -> list[Call]:
     """Returns the calls in `expected.csv`, in the order of the file.
 
     Consecutive rows whose first five columns have the same text belong to
     one call. The text is compared rather than the numbers, so that rows with
     a NaN depth still group.
 
+    Args:
+        fixtures: The fixture folder that holds the file, `FIXTURES` or
+            `STATION_TERM_FIXTURES`.
+
     Returns:
         The calls, each with its sites in the order of the file.
     """
-    path = FIXTURES / "expected.csv"
+    path = fixtures / "expected.csv"
     with path.open(encoding="utf-8", newline="") as file:
         groups = itertools.groupby(csv.DictReader(file), key=_call_key)
         return [_call(list(rows)) for _, rows in groups]

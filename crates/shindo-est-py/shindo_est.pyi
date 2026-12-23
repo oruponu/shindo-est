@@ -73,9 +73,11 @@ class Model:
         site_longitude: npt.ArrayLike,
         site_arv: npt.ArrayLike,
         *,
+        site_station_term: npt.ArrayLike | None = None,
         offset: float = 0.0,
         max_threads: int | None = None,
     ) -> Prediction: ...
+    def station_term(self, number: str) -> float: ...
 
 @final
 class SlabGeometry:
