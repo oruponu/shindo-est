@@ -110,6 +110,11 @@ CHECK_RECORD = "check.json"
 # values, of a model file and of LightGBM that check accepts.
 TOLERANCE = 1e-6
 
+# The pairs (recorded, current) of shindo_est versions with which build
+# accepts an evaluation recorded by another version than its own. Add only
+# a pair whose training features were checked to be the same.
+_SAME_FEATURES = frozenset({("0.1.0", "0.2.0")})
+
 # The measures in the Markdown table, and where each one is.
 _COLUMNS = (
     ("summary", "felt_rows"),
@@ -595,7 +600,9 @@ def build(
     then trains again on every row for hurdle.refit_rounds of them. Writes
     the two models, MANIFEST, and BUILD_RECORD last to out_directory/MODEL,
     unless they are there from the same inputs. The model is built from the
-    inputs and the settings that were evaluated; only the commit may differ.
+    inputs and the settings that were evaluated; only the commit may differ,
+    and the version of shindo_est when its features were checked to be the
+    same as those of the recorded version (_SAME_FEATURES).
 
     Args:
         dataset_path: The dataset given to evaluate.
@@ -609,7 +616,8 @@ def build(
             date.
         FinalRunError: The repository has changes, or the evaluation is not
             there, has not written its results, or was made from other
-            inputs than the commit. Also when the profile trains on the
+            inputs than the commit and a version of shindo_est listed as
+            having the same features. Also when the profile trains on the
             station term, its hurdle values are not chosen, it needs a
             uniform ARV table and arv_path is not one, or its models must
             not split on log_arv and do. Nothing is written then.
@@ -1237,7 +1245,8 @@ def _refuse_another_evaluation(
 
     The evaluation must have written readable results, which come after its
     record. The commit may differ, since the code moves on after the
-    evaluation.
+    evaluation. So may the version of shindo_est when _SAME_FEATURES holds
+    the pair of the recorded and the current version.
 
     Args:
         directory: The directory evaluate wrote to, out_directory/EVALUATION.
@@ -1245,7 +1254,8 @@ def _refuse_another_evaluation(
 
     Raises:
         FinalRunError: The evaluation has no readable record or results, or
-            was made from other inputs than the commit.
+            was made from other inputs than the commit and a version of
+            shindo_est listed as having the same features.
     """
     try:
         record = json.loads(
@@ -1257,7 +1267,17 @@ def _refuse_another_evaluation(
             f"{directory} holds no finished evaluation; run evaluate first,"
             " so that the model is built from what was evaluated"
         ) from None
-    changed = [key for key in _changed_keys(record, inputs) if key != "head"]
+    recorded = record.get("inputs") if isinstance(record, dict) else None
+    version = recorded.get("shindo_est") if isinstance(recorded, dict) else None
+    allowed = {"head"}
+    if (
+        isinstance(version, str)
+        and (version, inputs.get("shindo_est")) in _SAME_FEATURES
+    ):
+        allowed.add("shindo_est")
+    changed = [
+        key for key in _changed_keys(record, inputs) if key not in allowed
+    ]
     if changed:
         keys = ", ".join(changed)
         raise FinalRunError(

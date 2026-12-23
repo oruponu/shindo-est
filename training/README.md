@@ -235,8 +235,10 @@ Commit the changed `SHA256SUMS`, since the results depend on it.
    with a cap of 3,000 rounds, determines the number of trees. The models
    are then retrained on all eligible rows with 10% more trees. `build`
    needs a clean working tree and a finished evaluation from the same
-   inputs, except for the commit. It writes `classifier.txt`,
-   `regressor.txt`, `manifest.txt`, and `build.json` in
+   inputs, except for the commit. The version of `shindo_est` may differ in
+   only one case: a build with 0.2.0 accepts an evaluation made with 0.1.0
+   because the two versions compute identical feature values. It writes
+   `classifier.txt`, `regressor.txt`, `manifest.txt`, and `build.json` in
    `training/data/final/model/` and prints `build.json`.
 
    ```sh
