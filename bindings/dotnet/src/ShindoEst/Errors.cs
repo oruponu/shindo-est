@@ -14,6 +14,7 @@ internal static class Errors
     private const int InvalidInput = 15;
     private const int InvalidPath = 20;
     private const int Io = 21;
+    private const int InvalidStationNumber = 22;
     private const int NotAModelFile = 30;
     private const int InvalidModelFile = 33;
 
@@ -35,7 +36,7 @@ internal static class Errors
         throw code switch
         {
             >= InvalidHypocenterLatitude and <= InvalidInput => new InputException(code, message),
-            InvalidPath => new ArgumentException(message),
+            InvalidPath or InvalidStationNumber => new ArgumentException(message),
             Io => new IOException(message),
             >= NotAModelFile and <= InvalidModelFile => new ModelFileException(code, message),
             _ => new ShindoEstException(code, message),

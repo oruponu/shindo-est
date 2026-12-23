@@ -16,7 +16,8 @@ public enum SiteStatus
     OutOfScope = 1,
 
     /// <summary>
-    /// The site has an invalid latitude, longitude, or ARV, so it got no intensity.
+    /// The site has an invalid latitude, longitude, ARV, or station term, so it got no
+    /// intensity.
     /// </summary>
     InvalidInput = 2,
 }

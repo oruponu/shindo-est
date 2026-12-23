@@ -10,9 +10,9 @@ using System.Linq;
 namespace ShindoEst.TestSupport;
 
 /// <summary>
-/// Reads tests/fixtures/bundle/expected.csv and compares predictions with it, by the same rules
-/// as tests/rust/expected_csv.rs. Shared by the tests and the package check, so it does not
-/// depend on a test framework.
+/// Reads the expected.csv files of tests/fixtures and compares predictions with them, by the
+/// same rules as tests/rust/expected_csv.rs. Shared by the tests and the package check, so it
+/// does not depend on a test framework.
 /// </summary>
 internal static class ExpectedCsv
 {
@@ -21,17 +21,22 @@ internal static class ExpectedCsv
         double Latitude, double Longitude, double Depth, double Magnitude, double Offset,
         IReadOnlyList<Row> Rows);
 
-    /// <summary>One site of a call, with its expected prediction.</summary>
+    /// <summary>
+    /// One site of a call, with its expected prediction. <paramref name="SiteStationTerm"/> is 0
+    /// in a file without the column, whose models do not take it.
+    /// </summary>
     internal sealed record Row(
-        double SiteLatitude, double SiteLongitude, double SiteArv, int Status, int IntensityClass,
-        double Instrumental, double Probability, double Regression);
+        double SiteLatitude, double SiteLongitude, double SiteArv, double SiteStationTerm,
+        int Status, int IntensityClass, double Instrumental, double Probability,
+        double Regression);
 
     /// <summary>
     /// Reads the calls of <paramref name="text"/>, in order. Consecutive rows whose hypocenter
     /// and offset have the same bits belong to one call.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// A column is missing or repeated in the header, or a value cannot be read.
+    /// A column other than site_station_term is missing, a column is repeated in the header, or
+    /// a value cannot be read.
     /// </exception>
     internal static IReadOnlyList<Call> Parse(string text)
     {
@@ -51,9 +56,10 @@ internal static class ExpectedCsv
                 fields.Number("offset"), []);
             var row = new Row(
                 fields.Number("site_latitude"), fields.Number("site_longitude"),
-                fields.Number("site_arv"), fields.Integer("status"),
-                fields.Integer("intensity_class"), fields.Number("instrumental"),
-                fields.Number("probability"), fields.Number("regression"));
+                fields.Number("site_arv"), fields.NumberOr("site_station_term", 0.0),
+                fields.Integer("status"), fields.Integer("intensity_class"),
+                fields.Number("instrumental"), fields.Number("probability"),
+                fields.Number("regression"));
             if (calls.Count > 0 && SameCall(calls[^1].Call, call))
             {
                 calls[^1].Rows.Add(row);
@@ -141,6 +147,11 @@ internal static class ExpectedCsv
                     $"line {lineNumber}, {column}: \"{text}\" is not a number");
             }
             return value;
+        }
+
+        internal double NumberOr(string column, double fallback)
+        {
+            return header.Contains(column) ? Number(column) : fallback;
         }
 
         internal int Integer(string column)

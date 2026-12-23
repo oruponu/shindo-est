@@ -8,8 +8,9 @@ using System.Threading;
 namespace ShindoEst;
 
 /// <summary>
-/// A model that predicts JMA intensity. Any number of threads may call <see cref="Predict"/> at
-/// once, and <see cref="Dispose"/> may run beside them: a running prediction finishes first.
+/// A model that predicts JMA intensity. Any number of threads may call <see cref="Predict"/> and
+/// <see cref="StationTerm"/> at once, and <see cref="Dispose"/> may run beside them: the native
+/// model stays open until running calls finish.
 /// </summary>
 public sealed class Model : IDisposable
 {
@@ -139,6 +140,44 @@ public sealed class Model : IDisposable
         }
         Errors.ThrowIfError(code);
         return results;
+    }
+
+    /// <summary>
+    /// Looks up the station term of the station with exactly the number
+    /// <paramref name="number"/>, to give as <see cref="Site.StationTerm"/>.
+    /// </summary>
+    /// <param name="number">
+    /// The station number. It is encoded as UTF-8 like the path of <see cref="Open"/>, so a lone
+    /// surrogate becomes U+FFFD.
+    /// </param>
+    /// <returns>
+    /// The station term, or 0 if the model file has no table or the number is not in it, as with
+    /// an empty number or one that contains a NUL character.
+    /// </returns>
+    /// <exception cref="ObjectDisposedException">The model is disposed.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="number"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// The native library reported that the station number is not valid UTF-8, which the encoding
+    /// this binding uses should never result in.
+    /// </exception>
+    /// <exception cref="ShindoEstException">
+    /// The native library returned an error code with no dedicated exception type: 1 or 2, which
+    /// calls made by this binding should never result in, 99 for a panic in the library, or a code
+    /// this binding does not recognize.
+    /// </exception>
+    public double StationTerm(string number)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentNullException.ThrowIfNull(number);
+        // The library reads the number up to the first NUL, so it would give the station term of
+        // the part before it.
+        if (number.Contains('\0'))
+        {
+            return 0.0;
+        }
+        int code = Native.ModelStationTerm(_handle, number, out double term);
+        Errors.ThrowIfError(code);
+        return term;
     }
 
     /// <summary>Closes the model. It may be called more than once.</summary>

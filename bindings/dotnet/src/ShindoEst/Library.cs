@@ -11,7 +11,7 @@ namespace ShindoEst;
 public static class Library
 {
     /// <summary>The ABI version of the native library this assembly supports.</summary>
-    public const int SupportedAbiVersion = 1;
+    public const int SupportedAbiVersion = 2;
 
     private static readonly Lazy<int> _actualAbiVersion = new(() => (int)Native.AbiVersion());
 

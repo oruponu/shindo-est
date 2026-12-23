@@ -16,11 +16,13 @@ public class PredictTests
     private static readonly Site[] _oneSite = [new(35.02, 140.02, 1.0)];
 
     [TestMethod]
-    public void PredictionsMatchExpectedCsv()
+    [DataRow("model.bin", "expected.csv")]
+    [DataRow(Fixtures.StationTermModel, Fixtures.StationTermExpected)]
+    public void PredictionsMatchExpectedCsv(string modelFile, string expectedFile)
     {
-        using var model = Model.Open("model.bin");
+        using var model = Model.Open(modelFile);
 
-        var calls = Fixtures.Calls();
+        var calls = Fixtures.Calls(expectedFile);
         for (int c = 0; c < calls.Count; c++)
         {
             var rows = CallInputs.Rotated(calls[c].Rows, c);
@@ -33,12 +35,14 @@ public class PredictTests
     }
 
     [TestMethod]
-    public void ExpectedCsvHasRowsWithoutValues()
+    [DataRow("model.bin", "expected.csv")]
+    [DataRow(Fixtures.StationTermModel, Fixtures.StationTermExpected)]
+    public void ExpectedCsvHasRowsWithoutValues(string modelFile, string expectedFile)
     {
-        using var model = Model.Open("model.bin");
+        using var model = Model.Open(modelFile);
         int rowsWithoutValues = 0;
 
-        foreach (var call in Fixtures.Calls())
+        foreach (var call in Fixtures.Calls(expectedFile))
         {
             var results = model.Predict(
                 CallInputs.HypocenterOf(call), CallInputs.SitesOf(call.Rows), offset: call.Offset);
@@ -55,6 +59,29 @@ public class PredictTests
         }
 
         Assert.IsGreaterThan(0, rowsWithoutValues);
+    }
+
+    [TestMethod]
+    public void ASiteWithoutAStationTermHasStationTerm0()
+    {
+        Assert.IsTrue(ExpectedCsv.SameBits(0.0, _oneSite[0].StationTerm));
+    }
+
+    [TestMethod]
+    [DataRow("model.bin")]
+    [DataRow(Fixtures.StationTermModel)]
+    public void ANaNStationTermIsInvalidInput(string modelFile)
+    {
+        using var model = Model.Open(modelFile);
+        Site[] sites = [_oneSite[0], _oneSite[0] with { StationTerm = double.NaN }];
+
+        var results = model.Predict(_valid, sites);
+
+        // Every model checks the station term, whether it takes it or not.
+        Assert.AreEqual(SiteStatus.Ok, results[0].Status);
+        Assert.AreEqual(SiteStatus.InvalidInput, results[1].Status);
+        Assert.AreEqual(NoIntensityClass, results[1].IntensityClass);
+        Assert.IsTrue(double.IsNaN(results[1].Instrumental));
     }
 
     [TestMethod]
