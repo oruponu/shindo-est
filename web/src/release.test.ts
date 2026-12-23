@@ -28,6 +28,9 @@ const REQUIRED = process.env.CI !== undefined || WRITING;
 const MODEL = new URL('model.bin', DATA);
 const RELEASE = new URL('../release.json', import.meta.url);
 const HAS_DATA = existsSync(MODEL);
+// The released model takes the ARV, so the station term it is given must not
+// change its predictions.
+const STATION_TERMS = [0, 0.7];
 
 interface QuakeDigest {
   siteCount: number;
@@ -82,12 +85,16 @@ function checkData(files: Record<string, string>): void {
   }
 }
 
-/** Predicts a quake at its sites and returns what is recorded for it. */
+/**
+ * Predicts a quake at its sites, each with the same station term, and
+ * returns what is recorded for it.
+ */
 function digestQuake(
   model: Model,
   stations: Station[],
   arv: ReadonlyMap<string, number>,
   quake: Quake,
+  stationTerm: number,
 ): QuakeDigest {
   const sites = quakeSites(stations, arv, quake);
   const hypocenter = quake.hypocenter;
@@ -99,6 +106,7 @@ function digestQuake(
     sites.latitude,
     sites.longitude,
     sites.arv,
+    new Float64Array(sites.stations.length).fill(stationTerm),
     /* offset= */ 0,
   );
   try {
@@ -124,7 +132,8 @@ function digestQuake(
 }
 
 describe.skipIf(!HAS_DATA && !REQUIRED)('the released model', () => {
-  let computed: Digests;
+  // What is computed with each station term, in the order of STATION_TERMS.
+  let computed: Digests[];
 
   beforeAll(() => {
     initSync({
@@ -149,30 +158,44 @@ describe.skipIf(!HAS_DATA && !REQUIRED)('the released model', () => {
       readFileSync(new URL(index.stations, DATA), 'utf8'),
     );
     const arv = uniformArv(stations);
-    const quakes: Record<string, QuakeDigest> = {};
-    for (const name of index.quakes) {
-      const quake = parseQuake(readFileSync(new URL(name, DATA), 'utf8'));
-      quakes[quake.id] = digestQuake(model, stations, arv, quake);
-    }
-    computed = {model: modelDigest, quakes};
+    const quakeList = index.quakes.map(name =>
+      parseQuake(readFileSync(new URL(name, DATA), 'utf8')),
+    );
+    computed = STATION_TERMS.map(stationTerm => {
+      const quakes: Record<string, QuakeDigest> = {};
+      for (const quake of quakeList) {
+        quakes[quake.id] = digestQuake(
+          model,
+          stations,
+          arv,
+          quake,
+          stationTerm,
+        );
+      }
+      return {model: modelDigest, quakes};
+    });
     if (WRITING) {
       writeFileSync(
         DIGESTS,
-        JSON.stringify(computed, null, JSON_INDENT) + '\n',
+        JSON.stringify(computed[0], null, JSON_INDENT) + '\n',
       );
     }
   }, TIMEOUT_MS);
 
-  it('predicts as recorded', () => {
-    const recorded = readDigests();
-    expect(Object.keys(computed.quakes).sort()).toEqual(
-      Object.keys(recorded.quakes).sort(),
-    );
-    const differing = Object.keys(recorded.quakes).filter(
-      id =>
-        computed.quakes[id].siteCount !== recorded.quakes[id].siteCount ||
-        computed.quakes[id].sha256 !== recorded.quakes[id].sha256,
-    );
-    expect(differing, 'quakes whose predictions differ').toEqual([]);
-  });
+  it.each(STATION_TERMS.map((stationTerm, index) => [stationTerm, index]))(
+    'predicts as recorded with a station term of %s at every site',
+    (_, index) => {
+      const {quakes} = computed[index];
+      const recorded = readDigests();
+      expect(Object.keys(quakes).sort()).toEqual(
+        Object.keys(recorded.quakes).sort(),
+      );
+      const differing = Object.keys(recorded.quakes).filter(
+        id =>
+          quakes[id].siteCount !== recorded.quakes[id].siteCount ||
+          quakes[id].sha256 !== recorded.quakes[id].sha256,
+      );
+      expect(differing, 'quakes whose predictions differ').toEqual([]);
+    },
+  );
 });

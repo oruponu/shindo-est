@@ -39,6 +39,8 @@ pub enum CallError {
         longitude: usize,
         /// The length of the ARVs.
         arv: usize,
+        /// The length of the station terms.
+        station_term: usize,
     },
     /// The hypocenter or the offset is invalid.
     Input(InputError),
@@ -51,10 +53,11 @@ impl fmt::Display for CallError {
                 latitude,
                 longitude,
                 arv,
+                station_term,
             } => write!(
                 f,
-                "site arrays differ in length: \
-                 latitude {latitude}, longitude {longitude}, arv {arv}"
+                "site arrays differ in length: latitude {latitude}, \
+                 longitude {longitude}, arv {arv}, station term {station_term}"
             ),
             Self::Input(error) => error.fmt(f),
         }
@@ -84,24 +87,28 @@ pub fn predict_columns(
     latitude: &[f64],
     longitude: &[f64],
     arv: &[f64],
+    station_term: &[f64],
     offset: f64,
 ) -> Result<Columns, CallError> {
-    if latitude.len() != longitude.len() || latitude.len() != arv.len() {
+    let length = latitude.len();
+    if longitude.len() != length || arv.len() != length || station_term.len() != length {
         return Err(CallError::DifferentLengths {
-            latitude: latitude.len(),
+            latitude: length,
             longitude: longitude.len(),
             arv: arv.len(),
+            station_term: station_term.len(),
         });
     }
     let sites: Vec<Site> = latitude
         .iter()
         .zip(longitude)
         .zip(arv)
-        .map(|((&latitude, &longitude), &arv)| Site {
+        .zip(station_term)
+        .map(|(((&latitude, &longitude), &arv), &station_term)| Site {
             latitude,
             longitude,
             arv,
-            station_term: 0.0,
+            station_term,
         })
         .collect();
     let options = Options::default().with_offset(offset);
@@ -127,9 +134,13 @@ pub fn predict_columns(
 mod tests {
     use shindo_est::{Hypocenter, ModelBundle, Options, PointResult, Predictor, Site};
 
-    use super::CallError;
+    use super::{CallError, Columns};
 
+    /// A model that takes the ARV.
     const MODEL: &[u8] = include_bytes!("../../../tests/fixtures/bundle/model.bin");
+    /// A model that takes the station term.
+    const STATION_TERM_MODEL: &[u8] =
+        include_bytes!("../../../tests/fixtures/station-term-bundle/model.bin");
 
     const HYPOCENTER: Hypocenter = Hypocenter {
         latitude: 35.02,
@@ -141,21 +152,28 @@ mod tests {
     const LATITUDE: [f64; 3] = [35.02, 35.02, 35.1];
     const LONGITUDE: [f64; 3] = [140.02, 140.17, 140.1];
     const ARV: [f64; 3] = [1.0, 2.0, 0.0];
+    const STATION_TERM: [f64; 3] = [0.4, -0.3, 0.0];
+    const NO_STATION_TERM: [f64; 3] = [0.0; 3];
 
     fn bundle() -> ModelBundle {
         ModelBundle::from_bytes(MODEL).expect("the fixture is a model file")
     }
 
-    fn core_results(predictor: &Predictor, offset: f64) -> Vec<PointResult> {
+    fn station_term_bundle() -> ModelBundle {
+        ModelBundle::from_bytes(STATION_TERM_MODEL).expect("the fixture is a model file")
+    }
+
+    fn core_results(predictor: &Predictor, station_term: &[f64], offset: f64) -> Vec<PointResult> {
         let sites: Vec<Site> = LATITUDE
             .iter()
             .zip(&LONGITUDE)
             .zip(&ARV)
-            .map(|((&latitude, &longitude), &arv)| Site {
+            .zip(station_term)
+            .map(|(((&latitude, &longitude), &arv), &station_term)| Site {
                 latitude,
                 longitude,
                 arv,
-                station_term: 0.0,
+                station_term,
             })
             .collect();
         let options = Options::default().with_offset(offset);
@@ -164,14 +182,20 @@ mod tests {
             .expect("the hypocenter is valid")
     }
 
-    #[test]
-    fn predict_columns_matches_the_core() {
-        let bundle = bundle();
-        let predictor = bundle.predictor();
-        let columns =
-            super::predict_columns(predictor, &HYPOCENTER, &LATITUDE, &LONGITUDE, &ARV, 0.0)
-                .expect("the sites and the hypocenter are valid");
-        let expected = core_results(predictor, 0.0);
+    /// Asserts that the columns of the first two sites, which are valid, are
+    /// what the core predicts with the station terms, and returns them.
+    fn assert_matches_the_core(predictor: &Predictor, station_term: &[f64]) -> Columns {
+        let columns = super::predict_columns(
+            predictor,
+            &HYPOCENTER,
+            &LATITUDE,
+            &LONGITUDE,
+            &ARV,
+            station_term,
+            0.0,
+        )
+        .expect("the sites and the hypocenter are valid");
+        let expected = core_results(predictor, station_term, 0.0);
         assert_eq!(columns.status.len(), expected.len());
         let valid_results = expected.iter().take(2).enumerate();
         for (index, result) in valid_results {
@@ -189,7 +213,28 @@ mod tests {
                 result.regression.to_bits()
             );
         }
+        columns
+    }
+
+    #[test]
+    fn predict_columns_matches_the_core() {
+        let bundle = bundle();
+        let columns = assert_matches_the_core(bundle.predictor(), &STATION_TERM);
         assert_eq!(columns.intensity_class[..2], [4, 4]);
+    }
+
+    #[test]
+    fn predict_columns_passes_the_station_term() {
+        let bundle = station_term_bundle();
+        let predictor = bundle.predictor();
+        assert_matches_the_core(predictor, &STATION_TERM);
+        let with_terms = core_results(predictor, &STATION_TERM, 0.0);
+        let without_terms = core_results(predictor, &NO_STATION_TERM, 0.0);
+        assert_ne!(
+            with_terms[0].regression.to_bits(),
+            without_terms[0].regression.to_bits(),
+            "the station term of the first site changes its prediction"
+        );
     }
 
     #[test]
@@ -201,6 +246,7 @@ mod tests {
             &LATITUDE,
             &LONGITUDE,
             &ARV,
+            &NO_STATION_TERM,
             0.0,
         )
         .expect("invalid sites are reported in the status, not as an error");
@@ -224,6 +270,27 @@ mod tests {
     }
 
     #[test]
+    fn predict_columns_marks_a_station_term_that_is_not_finite() {
+        let bundle = bundle();
+        let columns = super::predict_columns(
+            bundle.predictor(),
+            &HYPOCENTER,
+            &LATITUDE,
+            &LONGITUDE,
+            &ARV,
+            &[f64::NAN, 0.0, 0.0],
+            0.0,
+        )
+        .expect("invalid sites are reported in the status, not as an error");
+        assert_eq!(
+            columns.status[..2],
+            [2, 0],
+            "a model that takes the ARV still checks the station term"
+        );
+        assert_eq!(columns.intensity_class[0], -1);
+    }
+
+    #[test]
     fn predict_columns_rejects_arrays_of_different_lengths() {
         let bundle = bundle();
         let error = super::predict_columns(
@@ -232,6 +299,7 @@ mod tests {
             &LATITUDE,
             &LONGITUDE[..2],
             &ARV,
+            &NO_STATION_TERM,
             0.0,
         )
         .expect_err("the longitudes are shorter than the other arrays");
@@ -241,14 +309,42 @@ mod tests {
                 CallError::DifferentLengths {
                     latitude: 3,
                     longitude: 2,
-                    arv: 3
+                    arv: 3,
+                    station_term: 3,
                 }
             ),
-            "expected the lengths 3, 2, and 3, got {error:?}"
+            "expected the lengths 3, 2, 3, and 3, got {error:?}"
         );
         assert_eq!(
             error.to_string(),
-            "site arrays differ in length: latitude 3, longitude 2, arv 3"
+            "site arrays differ in length: latitude 3, longitude 2, arv 3, station term 3"
+        );
+    }
+
+    #[test]
+    fn predict_columns_rejects_station_terms_of_another_length() {
+        let bundle = bundle();
+        let error = super::predict_columns(
+            bundle.predictor(),
+            &HYPOCENTER,
+            &LATITUDE,
+            &LONGITUDE,
+            &ARV,
+            &NO_STATION_TERM[..2],
+            0.0,
+        )
+        .expect_err("the station terms are shorter than the other arrays");
+        assert!(
+            matches!(
+                error,
+                CallError::DifferentLengths {
+                    latitude: 3,
+                    longitude: 3,
+                    arv: 3,
+                    station_term: 2,
+                }
+            ),
+            "expected the lengths 3, 3, 3, and 2, got {error:?}"
         );
     }
 
@@ -265,6 +361,7 @@ mod tests {
             &LATITUDE,
             &LONGITUDE,
             &ARV,
+            &NO_STATION_TERM,
             0.0,
         )
         .expect_err("a latitude of 91 degrees is invalid");
@@ -278,11 +375,18 @@ mod tests {
     fn predict_columns_passes_the_offset() {
         let bundle = bundle();
         let predictor = bundle.predictor();
-        let columns =
-            super::predict_columns(predictor, &HYPOCENTER, &LATITUDE, &LONGITUDE, &ARV, 0.2)
-                .expect("the sites and the hypocenter are valid");
-        let expected = core_results(predictor, 0.2);
-        let unshifted = core_results(predictor, 0.0);
+        let columns = super::predict_columns(
+            predictor,
+            &HYPOCENTER,
+            &LATITUDE,
+            &LONGITUDE,
+            &ARV,
+            &NO_STATION_TERM,
+            0.2,
+        )
+        .expect("the sites and the hypocenter are valid");
+        let expected = core_results(predictor, &NO_STATION_TERM, 0.2);
+        let unshifted = core_results(predictor, &NO_STATION_TERM, 0.0);
         assert_ne!(
             expected[0].instrumental.to_bits(),
             unshifted[0].instrumental.to_bits()

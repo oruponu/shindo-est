@@ -36,18 +36,29 @@ describe('manifestValue', () => {
 });
 
 describe('modelUsesArv', () => {
+  const usesArv = (manifest: string) =>
+    modelUsesArv({manifest, usesStationTerm: false});
+  const termModelUsesArv = (manifest: string) =>
+    modelUsesArv({manifest, usesStationTerm: true});
+
   it('reads an arv_source starting with none as not using ARV', () => {
-    expect(modelUsesArv('model_id=a\narv_source=none (x)\n')).toBe(false);
-    expect(modelUsesArv('arv_source=none\n')).toBe(false);
+    expect(usesArv('model_id=a\narv_source=none (x)\n')).toBe(false);
+    expect(usesArv('arv_source=none\n')).toBe(false);
   });
 
   it('treats any other arv_source as using ARV', () => {
-    expect(modelUsesArv('arv_source=Cabinet Office ...\n')).toBe(true);
+    expect(usesArv('arv_source=Cabinet Office ...\n')).toBe(true);
     // Only the lower-case form is part of the format.
-    expect(modelUsesArv('arv_source=None\n')).toBe(true);
+    expect(usesArv('arv_source=None\n')).toBe(true);
   });
 
   it('treats a manifest without arv_source as using ARV', () => {
-    expect(modelUsesArv('model_id=a\n')).toBe(true);
+    expect(usesArv('model_id=a\n')).toBe(true);
+  });
+
+  it('never treats a model that takes the station term as using ARV', () => {
+    expect(termModelUsesArv('arv_source=none\n')).toBe(false);
+    expect(termModelUsesArv('arv_source=Cabinet Office ...\n')).toBe(false);
+    expect(termModelUsesArv('model_id=a\n')).toBe(false);
   });
 });
