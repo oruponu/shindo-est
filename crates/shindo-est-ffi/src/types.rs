@@ -44,7 +44,10 @@ impl From<shindo_est_hypocenter> for Hypocenter {
     }
 }
 
-/// A place where the intensity is predicted.
+/// A place where the intensity is predicted. A model uses either the ARV or
+/// the station term, but both must be valid for every model. `feature_names`
+/// in the manifest of a model has `log_arv` if it uses the ARV, and
+/// `station_term` if it uses the station term.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct shindo_est_site {
@@ -55,6 +58,13 @@ pub struct shindo_est_site {
     /// Amplification of peak ground velocity relative to engineering bedrock.
     /// Must be finite and positive.
     pub arv: f64,
+    /// Station term: an estimate of the typical difference between the
+    /// instrumental intensity at a station and the intensity expected there
+    /// from observations at nearby stations. Positive if the station typically
+    /// records a higher intensity than expected.
+    /// `shindo_est_model_station_term` looks it up by station number. Must be
+    /// finite; 0 if unknown.
+    pub station_term: f64,
 }
 
 impl From<shindo_est_site> for Site {
@@ -63,15 +73,16 @@ impl From<shindo_est_site> for Site {
             latitude: site.latitude,
             longitude: site.longitude,
             arv: site.arv,
+            station_term: site.station_term,
         }
     }
 }
 
 /// Options of a prediction. Every field but `size` is 0 by default, so a C
 /// caller writes `shindo_est_options options = { .size = sizeof options };`
-/// and then sets the fields it needs. A library too old to know a field rejects a
-/// nonzero value in it with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` rather than
-/// ignoring it.
+/// and then sets the fields it needs. A library too old to know a field rejects
+/// the field with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` if any of its bytes is
+/// nonzero, rather than ignoring it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct shindo_est_options {
@@ -245,11 +256,12 @@ mod tests {
         assert_eq!(mem::offset_of!(shindo_est_hypocenter, depth), 16);
         assert_eq!(mem::offset_of!(shindo_est_hypocenter, magnitude), 24);
 
-        assert_eq!(mem::size_of::<shindo_est_site>(), 24);
+        assert_eq!(mem::size_of::<shindo_est_site>(), 32);
         assert_eq!(mem::align_of::<shindo_est_site>(), mem::align_of::<f64>());
         assert_eq!(mem::offset_of!(shindo_est_site, latitude), 0);
         assert_eq!(mem::offset_of!(shindo_est_site, longitude), 8);
         assert_eq!(mem::offset_of!(shindo_est_site, arv), 16);
+        assert_eq!(mem::offset_of!(shindo_est_site, station_term), 24);
 
         assert_eq!(mem::size_of::<shindo_est_result>(), 32);
         assert_eq!(mem::align_of::<shindo_est_result>(), mem::align_of::<f64>());
@@ -295,6 +307,7 @@ mod tests {
             latitude: 35.0,
             longitude: -0.0,
             arv: nan,
+            station_term: -0.0,
         });
 
         assert_eq!(hypocenter.latitude.to_bits(), (-0.0_f64).to_bits());
@@ -304,6 +317,7 @@ mod tests {
         assert_eq!(site.latitude.to_bits(), 35.0_f64.to_bits());
         assert_eq!(site.longitude.to_bits(), (-0.0_f64).to_bits());
         assert_eq!(site.arv.to_bits(), nan.to_bits());
+        assert_eq!(site.station_term.to_bits(), (-0.0_f64).to_bits());
     }
 
     #[test]

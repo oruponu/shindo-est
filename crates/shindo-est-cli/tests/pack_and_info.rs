@@ -1,4 +1,4 @@
-//! Runs the `shindo-est` binary on the model file fixture.
+//! Runs the `shindo-est` binary on the model file fixtures.
 
 use std::env;
 use std::fs;
@@ -7,18 +7,39 @@ use std::process::{self, Command, Output};
 
 use shindo_est::{FormatError, ModelError, lightgbm_text};
 
-/// The text files of the model file fixture.
-const INPUTS: [&str; 5] = [
-    "manifest.txt",
-    "classifier.txt",
-    "regressor.txt",
-    "kuril.csv",
-    "izu_bonin.csv",
-];
+/// The text files that `pack` takes for a model file, in `tests/fixtures`.
+struct Inputs {
+    station_terms: Option<&'static str>,
+    paths: [&'static str; 5],
+}
+
+/// The inputs of the fixture whose models take the ARV.
+const ARV: Inputs = Inputs {
+    station_terms: None,
+    paths: [
+        "bundle/manifest.txt",
+        "bundle/classifier.txt",
+        "bundle/regressor.txt",
+        "bundle/kuril.csv",
+        "bundle/izu_bonin.csv",
+    ],
+};
+
+/// The inputs of the fixture whose models take the station term.
+const STATION_TERM: Inputs = Inputs {
+    station_terms: Some("station-term-bundle/station_terms.csv"),
+    paths: [
+        "station-term-bundle/manifest.txt",
+        "station-term-bundle/classifier.txt",
+        "station-term-bundle/regressor.txt",
+        "bundle/kuril.csv",
+        "bundle/izu_bonin.csv",
+    ],
+};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/bundle")
+        .join("../../tests/fixtures")
         .join(name)
 }
 
@@ -103,12 +124,14 @@ impl TempDir {
         names
     }
 
-    /// Copies the fixture's input `name` into the folder, with `old` replaced
-    /// by `new`, and returns the copy's path.
+    /// Copies the file `name` of `tests/fixtures` into the folder, with `old`
+    /// replaced by `new`, and returns the copy's path.
     fn copy_with(&self, name: &str, old: &str, new: &str) -> PathBuf {
-        let text = fs::read_to_string(fixture(name)).expect("the fixture is readable");
+        let source = fixture(name);
+        let text = fs::read_to_string(&source).expect("the fixture is readable");
         assert!(text.contains(old), "{name} has no {old:?}");
-        let path = self.path(name);
+        let file_name = source.file_name().expect("the name is that of a file");
+        let path = self.0.join(file_name);
         fs::write(&path, text.replace(old, new)).expect("the copy should be writable");
         path
     }
@@ -121,20 +144,24 @@ impl Drop for TempDir {
     }
 }
 
-/// Runs `pack` on the fixture's inputs, with `replaced` in place of the input
-/// of the same file name, into `out`.
-fn pack(replaced: Option<&Path>, out: &Path) -> Output {
-    let mut paths: Vec<PathBuf> = Vec::new();
-    for name in INPUTS {
-        let path = match replaced {
-            Some(path) if path.file_name() == Some(name.as_ref()) => path.to_path_buf(),
-            _ => fixture(name),
-        };
-        paths.push(path);
+/// Runs `pack` on `inputs`, with `replaced` in place of the input of the same
+/// file name, into `out`.
+fn pack(inputs: &Inputs, replaced: Option<&Path>, out: &Path) -> Output {
+    let resolve = |name| {
+        let path = fixture(name);
+        match replaced {
+            Some(replaced) if replaced.file_name() == path.file_name() => replaced.to_path_buf(),
+            _ => path,
+        }
+    };
+    let mut arguments = vec![PathBuf::from("pack")];
+    if let Some(name) = inputs.station_terms {
+        arguments.push(PathBuf::from("--station-terms"));
+        arguments.push(resolve(name));
     }
-    let mut arguments: Vec<&Path> = vec![Path::new("pack")];
-    arguments.extend(paths.iter().map(PathBuf::as_path));
-    arguments.push(out);
+    arguments.extend(inputs.paths.map(resolve));
+    arguments.push(out.to_path_buf());
+    let arguments: Vec<&Path> = arguments.iter().map(PathBuf::as_path).collect();
     run(&arguments)
 }
 
@@ -161,10 +188,10 @@ fn pack_rebuilds_the_fixture() {
     let dir = TempDir::new("pack_rebuilds_the_fixture");
     let out = dir.path("model.bin");
 
-    let output = pack(None, &out);
+    let output = pack(&ARV, None, &out);
 
     assert!(output.status.success(), "{}", stderr(&output));
-    let expected = fs::read(fixture("model.bin")).expect("the fixture is readable");
+    let expected = fs::read(fixture("bundle/model.bin")).expect("the fixture is readable");
     assert_same_bytes(&out, &expected);
     assert_eq!(
         stdout(&output),
@@ -178,15 +205,69 @@ fn pack_rebuilds_the_fixture() {
 }
 
 #[test]
+fn pack_rebuilds_the_station_term_fixture() {
+    let dir = TempDir::new("pack_rebuilds_the_station_term_fixture");
+    let out = dir.path("model.bin");
+
+    let output = pack(&STATION_TERM, None, &out);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let expected =
+        fs::read(fixture("station-term-bundle/model.bin")).expect("the fixture is readable");
+    assert_same_bytes(&out, &expected);
+    assert_eq!(dir.names(), ["model.bin"]);
+}
+
+#[test]
+fn pack_needs_station_terms_only_for_models_that_take_them() {
+    let dir = TempDir::new("pack_needs_station_terms_only_for_models_that_take_them");
+    let missing = Inputs {
+        station_terms: None,
+        ..STATION_TERM
+    };
+    let extra = Inputs {
+        station_terms: STATION_TERM.station_terms,
+        ..ARV
+    };
+    for (case, inputs) in [("missing", missing), ("extra", extra)] {
+        let output = pack(&inputs, None, &dir.path("model.bin"));
+
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{case}: {errors}");
+        let mismatch = FormatError::StationTermsMismatch.to_string();
+        assert!(errors.contains(&mismatch), "{case}: {errors}");
+        assert!(dir.names().is_empty(), "{case}: {:?}", dir.names());
+    }
+}
+
+#[test]
+fn pack_names_the_line_of_a_broken_station_term() {
+    let dir = TempDir::new("pack_names_the_line_of_a_broken_station_term");
+    let table = dir.copy_with(
+        "station-term-bundle/station_terms.csv",
+        "9990001,0.4",
+        "9990001,x",
+    );
+
+    let output = pack(&STATION_TERM, Some(&table), &dir.path("model.bin"));
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let errors = stderr(&output);
+    let start = format!("shindo-est: {}: line 4: ", table.display());
+    assert!(errors.starts_with(&start), "{errors}");
+    assert_eq!(dir.names(), ["station_terms.csv"]);
+}
+
+#[test]
 fn pack_replaces_an_existing_file() {
     let dir = TempDir::new("pack_replaces_an_existing_file");
     let out = dir.path("model.bin");
     fs::write(&out, "old").expect("the file should be writable");
 
-    let output = pack(None, &out);
+    let output = pack(&ARV, None, &out);
 
     assert!(output.status.success(), "{}", stderr(&output));
-    let expected = fs::read(fixture("model.bin")).expect("the fixture is readable");
+    let expected = fs::read(fixture("bundle/model.bin")).expect("the fixture is readable");
     assert_same_bytes(&out, &expected);
     assert_eq!(dir.names(), ["model.bin"]);
 }
@@ -195,14 +276,14 @@ fn pack_replaces_an_existing_file() {
 fn pack_keeps_an_existing_file_when_it_fails() {
     let dir = TempDir::new("pack_keeps_an_existing_file_when_it_fails");
     let manifest = dir.copy_with(
-        "manifest.txt",
+        "bundle/manifest.txt",
         "hurdle_felt_probability=0.35",
         "hurdle_felt_probability=1.5",
     );
     let out = dir.path("model.bin");
     fs::write(&out, "old").expect("the file should be writable");
 
-    let output = pack(Some(&manifest), &out);
+    let output = pack(&ARV, Some(&manifest), &out);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(fs::read(&out).expect("the file is readable"), b"old");
@@ -216,7 +297,7 @@ fn pack_removes_its_new_file_when_it_cannot_replace_the_output() {
     let out = dir.path("model.bin");
     fs::create_dir(&out).expect("the folder should be creatable");
 
-    let output = pack(None, &out);
+    let output = pack(&ARV, None, &out);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     let errors = stderr(&output);
@@ -229,13 +310,13 @@ fn pack_removes_its_new_file_when_it_cannot_replace_the_output() {
 fn pack_reports_the_cause_and_writes_nothing() {
     let dir = TempDir::new("pack_reports_the_cause_and_writes_nothing");
     let manifest = dir.copy_with(
-        "manifest.txt",
+        "bundle/manifest.txt",
         "hurdle_felt_probability=0.35",
         "hurdle_felt_probability=1.5",
     );
     let out = dir.path("model.bin");
 
-    let output = pack(Some(&manifest), &out);
+    let output = pack(&ARV, Some(&manifest), &out);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(!out.exists(), "pack wrote {}", out.display());
@@ -254,7 +335,7 @@ fn pack_names_the_file_it_cannot_parse() {
     fs::write(&classifier, "tree\n").expect("the copy should be writable");
     let error = lightgbm_text::parse("tree\n").expect_err("the text is not a model");
 
-    let output = pack(Some(&classifier), &dir.path("model.bin"));
+    let output = pack(&ARV, Some(&classifier), &dir.path("model.bin"));
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     let errors = stderr(&output);
@@ -267,16 +348,27 @@ fn pack_names_the_file_it_cannot_parse() {
 
 #[test]
 fn info_prints_the_manifest() {
-    let output = run(&[Path::new("info"), &fixture("model.bin")]);
+    let output = run(&[Path::new("info"), &fixture("bundle/model.bin")]);
 
     assert!(output.status.success(), "{}", stderr(&output));
-    let manifest = fs::read_to_string(fixture("manifest.txt")).expect("the fixture is readable");
+    let manifest =
+        fs::read_to_string(fixture("bundle/manifest.txt")).expect("the fixture is readable");
     assert_eq!(stdout(&output), manifest);
 }
 
 #[test]
+fn info_counts_the_station_terms_after_the_manifest() {
+    let output = run(&[Path::new("info"), &fixture("station-term-bundle/model.bin")]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let manifest = fs::read_to_string(fixture("station-term-bundle/manifest.txt"))
+        .expect("the fixture is readable");
+    assert_eq!(stdout(&output), format!("{manifest}station_term_count=4\n"));
+}
+
+#[test]
 fn info_reports_a_file_that_is_not_a_model() {
-    let manifest = fixture("manifest.txt");
+    let manifest = fixture("bundle/manifest.txt");
 
     let output = run(&[Path::new("info"), &manifest]);
 
@@ -326,6 +418,27 @@ fn usage_errors_exit_with_2() {
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     let errors = stderr(&output);
     assert!(errors.contains("usage:"), "{errors}");
+}
+
+#[test]
+fn misplaced_station_terms_exit_with_2() {
+    for words in [
+        &["pack", "--station-terms"][..],
+        &["pack", "m", "c", "r", "k", "--station-terms", "t"],
+    ] {
+        let arguments: Vec<&Path> = words.iter().map(Path::new).collect();
+
+        let output = run(&arguments);
+
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(2), "{words:?}: {errors}");
+        // The usage names the option too, so only the first line tells.
+        assert!(
+            errors.starts_with("shindo-est: --station-terms "),
+            "{words:?}: {errors}"
+        );
+        assert!(errors.contains("usage:"), "{words:?}: {errors}");
+    }
 }
 
 #[test]

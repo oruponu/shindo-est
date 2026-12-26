@@ -1,9 +1,9 @@
 # Copyright 2026 oruponu
 # SPDX-License-Identifier: MIT
-"""Checks Model.predict against expected.csv bit for bit.
+"""Checks Model.predict against both expected.csv files bit for bit.
 
-Also checks the arrays it accepts and rejects, the errors and statuses of
-invalid and out-of-scope calls, and threads.
+Also checks the arrays it accepts and rejects, station terms, the errors and
+statuses of invalid and out-of-scope calls, and threads.
 """
 
 import concurrent.futures
@@ -23,6 +23,8 @@ _ARRAYS = ("status", "intensity_class") + expected.FLOAT_ARRAYS
 _LATITUDES = (35.0, 35.125, 34.875)
 _LONGITUDES = (140.0, 140.125, 140.0625)
 _ARVS = (1.0, 2.0, 0.5)
+# Station terms on both sides of the fixture's split at 0.125.
+_STATION_TERMS = (0.0, 0.5, -0.25)
 
 
 def _strided(values):
@@ -64,6 +66,14 @@ class PredictTest(unittest.TestCase):
         cls.model = shindo_est.Model.open(expected.FIXTURES / "model.bin")
         cls.calls = expected.calls()
         cls.hypocenter = expected.hypocenter(cls.calls[0])
+        cls.station_term_model = shindo_est.Model.open(
+            expected.STATION_TERM_FIXTURES / "model.bin"
+        )
+        cls.station_term_calls = expected.calls(expected.STATION_TERM_FIXTURES)
+        cls.both_fixtures = {
+            "layout 1": (cls.model, cls.calls),
+            "layout 2": (cls.station_term_model, cls.station_term_calls),
+        }
 
     def predict_first_call(self, **options):
         call = self.calls[0]
@@ -84,27 +94,181 @@ class PredictTest(unittest.TestCase):
                 f"{context}, {name}",
             )
 
+    def predict_station_term_call(self, model, **options):
+        """Predicts the sites of the first call of the layout 2 fixture."""
+        call = self.station_term_calls[0]
+        return model.predict(
+            expected.hypocenter(call),
+            call.site_latitude,
+            call.site_longitude,
+            call.site_arv,
+            **options,
+        )
+
     def test_matches_the_core_bit_for_bit(self):
-        self.assertEqual(len(self.calls), 5)
-        for number, call in enumerate(self.calls):
-            with self.subTest(call=number):
+        for fixture, (model, calls) in self.both_fixtures.items():
+            self.assertEqual(len(calls), 5, fixture)
+            for number, call in enumerate(calls):
+                # Models in layout 1 take no station terms, so their callers
+                # leave them out.
+                options = {"offset": call.offset}
+                if fixture == "layout 2":
+                    options["site_station_term"] = call.site_station_term
+                with self.subTest(fixture=fixture, call=number):
+                    prediction = model.predict(
+                        expected.hypocenter(call),
+                        call.site_latitude,
+                        call.site_longitude,
+                        call.site_arv,
+                        **options,
+                    )
+                    self.assertEqual(prediction.status.tolist(), call.status)
+                    self.assertEqual(
+                        prediction.intensity_class.tolist(),
+                        call.intensity_class,
+                    )
+                    for name in expected.FLOAT_ARRAYS:
+                        expected.assert_same_bits(
+                            self,
+                            getattr(prediction, name),
+                            getattr(call, name),
+                            f"{fixture}, call {number}, {name}",
+                        )
+
+    def test_expected_csv_reads_a_missing_station_term_column_as_0(self):
+        for call in self.calls:
+            expected.assert_same_bits(
+                self,
+                call.site_station_term,
+                [0.0] * len(call.site_arv),
+                "layout 1",
+            )
+        terms = self.station_term_calls[0].site_station_term
+        self.assertIn(0.4, terms)
+        self.assertTrue(any(math.isnan(term) for term in terms), terms)
+
+    def test_omitted_station_terms_are_zeros(self):
+        call = self.station_term_calls[0]
+        zeros = np.zeros(len(call.site_arv))
+        for fixture, (model, _) in self.both_fixtures.items():
+            with self.subTest(fixture=fixture):
+                wanted = self.predict_station_term_call(
+                    model, site_station_term=zeros
+                )
+                for name, options in [
+                    ("omitted", {}),
+                    ("None", {"site_station_term": None}),
+                ]:
+                    self.assert_same_results(
+                        self.predict_station_term_call(model, **options),
+                        wanted,
+                        f"{fixture}, {name}",
+                    )
+        # The sites include one whose result depends on its station term.
+        self.assertEqual(call.site_station_term[1], 0.4)
+        with_terms = self.predict_station_term_call(
+            self.station_term_model,
+            site_station_term=np.nan_to_num(call.site_station_term),
+        )
+        without = self.predict_station_term_call(self.station_term_model)
+        self.assertNotEqual(with_terms.instrumental[1], without.instrumental[1])
+
+    def test_layout_1_models_ignore_finite_station_terms(self):
+        wanted = self.model.predict(
+            self.hypocenter, _LATITUDES, _LONGITUDES, _ARVS
+        )
+        for terms in [_STATION_TERMS, (5.0, -5.0, 1e300)]:
+            with self.subTest(terms=terms):
                 prediction = self.model.predict(
-                    expected.hypocenter(call),
-                    call.site_latitude,
-                    call.site_longitude,
-                    call.site_arv,
-                    offset=call.offset,
+                    self.hypocenter,
+                    _LATITUDES,
+                    _LONGITUDES,
+                    _ARVS,
+                    site_station_term=terms,
                 )
-                self.assertEqual(prediction.status.tolist(), call.status)
+                self.assert_same_results(prediction, wanted, f"{terms}")
+
+    def test_station_terms_take_the_forms_of_the_other_arrays(self):
+        forms = {
+            "list": list,
+            "float32": lambda values: np.array(values, dtype=np.float32),
+            "read-only": _read_only,
+            "strided": _strided,
+        }
+        wanted = self.station_term_model.predict(
+            self.hypocenter,
+            _LATITUDES,
+            _LONGITUDES,
+            _ARVS,
+            site_station_term=np.array(_STATION_TERMS),
+        )
+        for name, form in forms.items():
+            with self.subTest(form=name):
+                prediction = self.station_term_model.predict(
+                    self.hypocenter,
+                    _LATITUDES,
+                    _LONGITUDES,
+                    _ARVS,
+                    site_station_term=form(_STATION_TERMS),
+                )
+                self.assert_same_results(prediction, wanted, name)
+
+    def test_station_terms_that_are_not_finite_are_invalid_inputs(self):
+        for fixture, (model, _) in self.both_fixtures.items():
+            for term in [math.nan, math.inf, -math.inf]:
+                with self.subTest(fixture=fixture, term=term):
+                    prediction = model.predict(
+                        self.hypocenter,
+                        _LATITUDES[:2],
+                        _LONGITUDES[:2],
+                        _ARVS[:2],
+                        site_station_term=[0.0, term],
+                    )
+                    self.assertEqual(
+                        prediction.status.tolist(),
+                        [shindo_est.STATUS_OK, shindo_est.STATUS_INVALID_INPUT],
+                    )
+                    self.assertEqual(prediction.intensity_class[1], -1)
+                    for name in expected.FLOAT_ARRAYS:
+                        value = getattr(prediction, name)[1]
+                        self.assertTrue(math.isnan(value), f"{name}: {value}")
+
+    def test_layout_2_models_check_the_arv(self):
+        for arv in [0.0, -1.0, math.nan, math.inf]:
+            with self.subTest(arv=arv):
+                prediction = self.station_term_model.predict(
+                    self.hypocenter,
+                    _LATITUDES[:2],
+                    _LONGITUDES[:2],
+                    [1.0, arv],
+                    site_station_term=[0.4, 0.4],
+                )
                 self.assertEqual(
-                    prediction.intensity_class.tolist(), call.intensity_class
+                    prediction.status.tolist(),
+                    [shindo_est.STATUS_OK, shindo_est.STATUS_INVALID_INPUT],
                 )
-                for name in expected.FLOAT_ARRAYS:
-                    expected.assert_same_bits(
-                        self,
-                        getattr(prediction, name),
-                        getattr(call, name),
-                        f"call {number}, {name}",
+
+    def test_rejects_station_terms_of_another_length(self):
+        with self.assertRaises(ValueError) as context:
+            self.model.predict(
+                self.hypocenter,
+                _LATITUDES,
+                _LONGITUDES,
+                _ARVS,
+                site_station_term=[0.0, 0.0],
+            )
+        self.assertIn("site_station_term 2", str(context.exception))
+
+    def test_rejects_station_terms_that_are_not_one_dimensional(self):
+        for terms in [np.zeros((3, 1)), 0.0]:
+            with self.subTest(terms=terms):
+                with self.assertRaises(TypeError):
+                    self.model.predict(
+                        self.hypocenter,
+                        _LATITUDES,
+                        _LONGITUDES,
+                        _ARVS,
+                        site_station_term=terms,
                     )
 
     def test_carries_the_model_id_and_offset(self):
@@ -339,16 +503,19 @@ class PredictTest(unittest.TestCase):
                     str(context.exception), "max_threads must be at least 1"
                 )
 
-    def test_offset_and_max_threads_are_keyword_only(self):
+    def test_station_terms_offset_and_max_threads_are_keyword_only(self):
         call = self.calls[0]
-        with self.assertRaises(TypeError):
-            self.model.predict(
-                self.hypocenter,
-                call.site_latitude,
-                call.site_longitude,
-                call.site_arv,
-                0.2,
-            )
+        zeros = [0.0] * len(call.site_arv)
+        for extra in [(zeros,), (0.2,), (zeros, 0.0, 1)]:
+            with self.subTest(extra=extra):
+                with self.assertRaises(TypeError):
+                    self.model.predict(
+                        self.hypocenter,
+                        call.site_latitude,
+                        call.site_longitude,
+                        call.site_arv,
+                        *extra,
+                    )
 
     @unittest.skipUnless(gil.is_enabled(), "the GIL is disabled")
     def test_releases_the_gil(self):

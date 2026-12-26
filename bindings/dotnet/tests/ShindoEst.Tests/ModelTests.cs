@@ -129,6 +129,97 @@ public class ModelTests
     }
 
     [TestMethod]
+    public void StationTermsComeFromTheTable()
+    {
+        using var model = Model.Open(Fixtures.StationTermModel);
+        // The table of tests/fixtures/station-term-bundle/station_terms.csv, and numbers it lacks.
+        (string Number, double Term)[] cases =
+        [
+            ("9990001", 0.4),
+            ("9990002", -0.3),
+            ("0990003", 0.125),
+            ("99900", -0.0),
+            ("990003", 0.0),
+            ("9990009", 0.0),
+            ("", 0.0),
+            // The lookup neither trims nor normalizes the number.
+            (" 9990001", 0.0),
+            ("9990001 ", 0.0),
+            ("\uFF19\uFF19\uFF19\uFF10\uFF10\uFF10\uFF11", 0.0),
+        ];
+
+        foreach (var (number, term) in cases)
+        {
+            double actual = model.StationTerm(number);
+            Assert.IsTrue(ExpectedCsv.SameBits(term, actual), $"\"{number}\": {actual}");
+        }
+    }
+
+    [TestMethod]
+    public void StationTermsAre0WithoutATable()
+    {
+        using var model = Model.Open("model.bin");
+
+        foreach (string number in new[] { "9990001", "99900", "" })
+        {
+            double actual = model.StationTerm(number);
+            Assert.IsTrue(ExpectedCsv.SameBits(0.0, actual), $"\"{number}\": {actual}");
+        }
+    }
+
+    [TestMethod]
+    public void AStationNumberWithNulHasNoStationTerm()
+    {
+        using var model = Model.Open(Fixtures.StationTermModel);
+
+        // The C function would read only "9990001", whose station term is 0.4.
+        Assert.IsTrue(ExpectedCsv.SameBits(0.0, model.StationTerm("9990001\0x")));
+        Assert.IsTrue(ExpectedCsv.SameBits(0.0, model.StationTerm("\0")));
+    }
+
+    [TestMethod]
+    public void AStationNumberWithALoneSurrogateHasNoStationTerm()
+    {
+        using var model = Model.Open(Fixtures.StationTermModel);
+
+        // As for paths, a lone surrogate is encoded as U+FFFD, so no number has it. Without the
+        // surrogate, the number would be "9990001", whose station term is 0.4.
+        Assert.IsTrue(ExpectedCsv.SameBits(0.0, model.StationTerm("9990001\uD800")));
+    }
+
+    [TestMethod]
+    public void ANullStationNumberThrows()
+    {
+        using var model = Model.Open(Fixtures.StationTermModel);
+
+        Assert.ThrowsExactly<ArgumentNullException>(() => model.StationTerm(null!));
+    }
+
+    [TestMethod]
+    public void StationTermAfterDisposeThrowsWhileACallHoldsTheHandle()
+    {
+        var model = Model.Open(Fixtures.StationTermModel);
+        bool added = false;
+
+        // A reference on the handle stands in for a call in flight: the handle stays open
+        // after Dispose, so IsClosed is false.
+        model.Handle.DangerousAddRef(ref added);
+        try
+        {
+            model.Dispose();
+
+            Assert.IsFalse(model.Handle.IsClosed);
+            Assert.ThrowsExactly<ObjectDisposedException>(() => model.StationTerm("9990001"));
+            Assert.ThrowsExactly<ObjectDisposedException>(() => model.StationTerm(null!));
+            Assert.ThrowsExactly<ObjectDisposedException>(() => model.StationTerm("9990001\0x"));
+        }
+        finally
+        {
+            model.Handle.DangerousRelease();
+        }
+    }
+
+    [TestMethod]
     public void DisposeDuringPredictionsIsSafe()
     {
         var call = Fixtures.Calls()[0];

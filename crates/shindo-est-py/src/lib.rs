@@ -18,8 +18,7 @@ use pyo3::pymodule;
 /// and computes the features of training rows.
 #[pymodule(name = "shindo_est")]
 mod shindo_est {
-    use ::shindo_est::PointStatus;
-    use ::shindo_est::features;
+    use ::shindo_est::{PointStatus, SiteInput};
     use pyo3::types::{PyModule, PyTuple};
     use pyo3::{Bound, PyResult};
 
@@ -36,9 +35,11 @@ mod shindo_est {
     #[pymodule_export]
     use crate::slabs::SlabGeometry;
 
-    /// The version of the features the models take.
+    /// The version of the features that `SlabGeometry.features` computes,
+    /// version 1, whose column 10 is `log_arv`. A model of version 2 takes
+    /// the station term in that column instead.
     #[pymodule_export]
-    const FEATURE_VERSION: u32 = features::FEATURE_VERSION;
+    const FEATURE_VERSION: u32 = SiteInput::Arv.feature_version();
 
     /// The status of a site that got an intensity.
     #[pymodule_export]
@@ -48,7 +49,8 @@ mod shindo_est {
     #[pymodule_export]
     const STATUS_OUT_OF_SCOPE: i32 = PointStatus::OutOfScope as i32;
 
-    /// The status of a site with an invalid latitude, longitude, or ARV.
+    /// The status of a site with an invalid latitude, longitude, ARV, or
+    /// station term.
     #[pymodule_export]
     const STATUS_INVALID_INPUT: i32 = PointStatus::InvalidInput as i32;
 
@@ -58,7 +60,7 @@ mod shindo_est {
         use pyo3::types::PyModuleMethods;
 
         module.add("__version__", env!("CARGO_PKG_VERSION"))?;
-        let names = PyTuple::new(module.py(), features::FEATURE_NAMES)?;
+        let names = PyTuple::new(module.py(), SiteInput::Arv.feature_names())?;
         module.add("FEATURE_NAMES", names)?;
         Ok(())
     }

@@ -7,41 +7,84 @@ use crate::slab::SlabGeometry;
 /// Number of model features.
 pub const FEATURE_COUNT: usize = 14;
 
-/// Version of how [`compute`] computes the features. It goes up with any
-/// change that alters the values, so a model whose
-/// [`Manifest::feature_version`](crate::Manifest::feature_version) differs was
-/// trained on other values than [`compute`] gives, and
-/// [`ModelBundle::new`](crate::ModelBundle::new) rejects it.
-pub const FEATURE_VERSION: u32 = 1;
+/// Index of the feature that depends on the [`SiteInput`].
+pub(crate) const SITE_INPUT_COLUMN: usize = 10;
 
 /// Smallest hypocentral distance in km taken for `log_hypo`.
 const MIN_HYPOCENTRAL_DISTANCE: f64 = 1.0;
 
-/// Names of the model features, in the order the models were trained with.
-pub const FEATURE_NAMES: [&str; FEATURE_COUNT] = [
-    "mj",
-    "depth",
-    "qlat",
-    "qlon",
-    "slat",
-    "slon",
-    "log_hypo",
-    "epi",
-    "az_sin",
-    "az_cos",
-    "log_arv",
-    "slab_top",
-    "updip",
-    "path_frac",
-];
+/// The value of the site that a model takes as feature 10. The other features
+/// are the same for every model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum SiteInput {
+    /// The common logarithm of [`Site::arv`].
+    Arv,
+    /// [`Site::station_term`] itself.
+    StationTerm,
+}
 
-/// Returns the features of a hypocenter and a site, in the order of
-/// [`FEATURE_NAMES`].
+impl SiteInput {
+    /// Returns the version of how [`compute`] computes the features with this
+    /// site input. Any change that alters the values takes a new version.
+    #[must_use]
+    pub const fn feature_version(self) -> u32 {
+        match self {
+            Self::Arv => 1,
+            Self::StationTerm => 2,
+        }
+    }
+
+    /// Returns the site input whose [`SiteInput::feature_version`] is
+    /// `version`, or `None` when [`compute`] does not compute that version.
+    #[must_use]
+    pub const fn from_feature_version(version: u32) -> Option<Self> {
+        match version {
+            1 => Some(Self::Arv),
+            2 => Some(Self::StationTerm),
+            _ => None,
+        }
+    }
+
+    /// Returns the names of the features with this site input, in the order
+    /// the models were trained with.
+    #[must_use]
+    pub const fn feature_names(self) -> [&'static str; FEATURE_COUNT] {
+        let site_value = match self {
+            Self::Arv => "log_arv",
+            Self::StationTerm => "station_term",
+        };
+        [
+            "mj",
+            "depth",
+            "qlat",
+            "qlon",
+            "slat",
+            "slon",
+            "log_hypo",
+            "epi",
+            "az_sin",
+            "az_cos",
+            site_value,
+            "slab_top",
+            "updip",
+            "path_frac",
+        ]
+    }
+}
+
+/// Returns the features of a hypocenter and a site for a model that takes
+/// `site_input`, in the order of [`SiteInput::feature_names`].
 ///
 /// Unknown values (NaN) propagate to the features that depend on them, except
 /// that the path fraction is 0 when any latitude, longitude, or depth is NaN.
 #[must_use]
-pub fn compute(hypocenter: &Hypocenter, site: &Site, slabs: &SlabGeometry) -> [f64; FEATURE_COUNT] {
+pub fn compute(
+    hypocenter: &Hypocenter,
+    site: &Site,
+    slabs: &SlabGeometry,
+    site_input: SiteInput,
+) -> [f64; FEATURE_COUNT] {
     let distances = geodesy::distances(hypocenter, site.latitude, site.longitude);
     let azimuth = site_azimuth(hypocenter, site);
     // Not f64::max, which would turn a NaN distance into 1.
@@ -49,6 +92,10 @@ pub fn compute(hypocenter: &Hypocenter, site: &Site, slabs: &SlabGeometry) -> [f
         MIN_HYPOCENTRAL_DISTANCE
     } else {
         distances.hypocentral
+    };
+    let site_value = match site_input {
+        SiteInput::Arv => libm::log10(site.arv),
+        SiteInput::StationTerm => site.station_term,
     };
     [
         hypocenter.magnitude,
@@ -61,7 +108,7 @@ pub fn compute(hypocenter: &Hypocenter, site: &Site, slabs: &SlabGeometry) -> [f
         distances.epicentral,
         libm::sin(azimuth),
         libm::cos(azimuth),
-        libm::log10(site.arv),
+        site_value,
         slabs.pacific_top_depth(site.latitude, site.longitude),
         slabs.updip_depth_difference(hypocenter, site.latitude, site.longitude),
         slabs.pacific_path_fraction(hypocenter, site.latitude, site.longitude),
@@ -99,15 +146,25 @@ mod tests {
             latitude,
             longitude,
             arv: 1.0,
+            station_term: 0.0,
         }
     }
 
     fn features(hypocenter: &Hypocenter, site: &Site) -> [f64; FEATURE_COUNT] {
-        super::compute(hypocenter, site, &test_support::geometry())
+        features_with(hypocenter, site, SiteInput::Arv)
+    }
+
+    fn features_with(
+        hypocenter: &Hypocenter,
+        site: &Site,
+        site_input: SiteInput,
+    ) -> [f64; FEATURE_COUNT] {
+        super::compute(hypocenter, site, &test_support::geometry(), site_input)
     }
 
     fn feature(values: &[f64; FEATURE_COUNT], name: &str) -> f64 {
-        let index = FEATURE_NAMES
+        let index = SiteInput::Arv
+            .feature_names()
             .iter()
             .position(|&candidate| candidate == name)
             .expect("the name should be a feature");
@@ -125,24 +182,93 @@ mod tests {
     fn names_follow_the_trained_order() {
         // Spelled out again so that swapping two names together with their
         // columns fails here, even though the other tests look columns up by name.
+        let cases = [
+            (SiteInput::Arv, "log_arv"),
+            (SiteInput::StationTerm, "station_term"),
+        ];
+        for (site_input, site_value) in cases {
+            assert_eq!(
+                site_input.feature_names(),
+                [
+                    "mj",
+                    "depth",
+                    "qlat",
+                    "qlon",
+                    "slat",
+                    "slon",
+                    "log_hypo",
+                    "epi",
+                    "az_sin",
+                    "az_cos",
+                    site_value,
+                    "slab_top",
+                    "updip",
+                    "path_frac",
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn each_site_input_has_its_feature_version() {
+        assert_eq!(SiteInput::Arv.feature_version(), 1);
+        assert_eq!(SiteInput::StationTerm.feature_version(), 2);
+
+        let cases = [
+            (0, None),
+            (1, Some(SiteInput::Arv)),
+            (2, Some(SiteInput::StationTerm)),
+            (3, None),
+        ];
+        for (version, expected) in cases {
+            assert_eq!(
+                SiteInput::from_feature_version(version),
+                expected,
+                "{version}"
+            );
+        }
+    }
+
+    #[test]
+    fn station_term_replaces_only_the_arv_column() {
+        // Every feature has a value here, so that no column passes as NaN.
+        let hypocenter = hypocenter(36.5, 140.0, 400.0);
+        for station_term in [0.4, -0.4, -0.0] {
+            let site = Site {
+                arv: 2.0,
+                station_term,
+                ..site(37.0, 141.0)
+            };
+            let mut expected = features(&hypocenter, &site);
+            assert!(expected.iter().all(|value| !value.is_nan()), "{expected:?}");
+            expected[10] = station_term;
+
+            let values = features_with(&hypocenter, &site, SiteInput::StationTerm);
+
+            assert_eq!(
+                values.map(f64::to_bits),
+                expected.map(f64::to_bits),
+                "{values:?}, expected {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn arv_features_ignore_the_station_term() {
+        let hypocenter = hypocenter(36.5, 140.0, 400.0);
+        let unknown = site(37.0, 141.0);
+        let known = Site {
+            station_term: 0.4,
+            ..unknown
+        };
+
+        let expected = features(&hypocenter, &unknown);
+        let values = features(&hypocenter, &known);
+
         assert_eq!(
-            FEATURE_NAMES,
-            [
-                "mj",
-                "depth",
-                "qlat",
-                "qlon",
-                "slat",
-                "slon",
-                "log_hypo",
-                "epi",
-                "az_sin",
-                "az_cos",
-                "log_arv",
-                "slab_top",
-                "updip",
-                "path_frac",
-            ]
+            values.map(f64::to_bits),
+            expected.map(f64::to_bits),
+            "{values:?}, expected {expected:?}"
         );
     }
 
@@ -172,9 +298,8 @@ mod tests {
     #[test]
     fn log_arv_is_base_10() {
         let site = Site {
-            latitude: 35.0,
-            longitude: 135.0,
             arv: 100.0,
+            ..site(35.0, 135.0)
         };
         let values = features(&hypocenter(35.0, 135.0, 10.0), &site);
 

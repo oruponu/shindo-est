@@ -18,11 +18,11 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use shindo_est::features::{self, FEATURE_COUNT, FEATURE_NAMES, FEATURE_VERSION};
+use shindo_est::features::{self, FEATURE_COUNT};
 use shindo_est::forest::{Forest, Tree};
 use shindo_est::{
     HurdleParams, Hypocenter, Manifest, Model, ModelBundle, Objective, Options, PointResult, Site,
-    SlabGeometry, SlabGrid,
+    SiteInput, SlabGeometry, SlabGrid,
 };
 
 /// Number of trees in each forest: the largest model expected, since
@@ -44,6 +44,8 @@ const FIRST_SITE_LONGITUDE: f64 = 122.0;
 const SITE_SPACING: f64 = 0.4;
 /// ARVs given to the sites in turn.
 const SITE_ARVS: [f64; 3] = [0.5, 1.0, 2.0];
+/// What the synthetic models take about a site.
+const SITE_INPUT: SiteInput = SiteInput::Arv;
 
 /// The hypocenter whose prediction is measured.
 const HYPOCENTER: Hypocenter = Hypocenter {
@@ -169,6 +171,7 @@ fn sites() -> Vec<Site> {
                 latitude,
                 longitude,
                 arv: SITE_ARVS[sites.len() % SITE_ARVS.len()],
+                station_term: 0.0,
             });
             longitude += SITE_SPACING;
         }
@@ -375,7 +378,7 @@ fn training_rows(sites: &[Site], slabs: &SlabGeometry) -> Vec<[f64; FEATURE_COUN
     let mut rows = Vec::with_capacity(TRAINING_HYPOCENTERS.len() * sites.len());
     for hypocenter in &TRAINING_HYPOCENTERS {
         for site in sites {
-            let row = features::compute(hypocenter, site, slabs);
+            let row = features::compute(hypocenter, site, slabs, SITE_INPUT);
             rows.push(row.map(as_the_trees_see));
         }
     }
@@ -383,7 +386,7 @@ fn training_rows(sites: &[Site], slabs: &SlabGeometry) -> Vec<[f64; FEATURE_COUN
 }
 
 fn model(forest: Forest, objective: Objective) -> Model {
-    let names: Vec<String> = FEATURE_NAMES.iter().map(ToString::to_string).collect();
+    let names = SITE_INPUT.feature_names().map(String::from).to_vec();
     Model::new(forest, objective, names).expect("the model should be valid")
 }
 
@@ -391,7 +394,7 @@ fn model(forest: Forest, objective: Objective) -> Model {
 fn manifest() -> Manifest {
     let text = format!(
         "model_id=bench-synthetic\n\
-         feature_version={FEATURE_VERSION}\n\
+         feature_version={feature_version}\n\
          feature_names={feature_names}\n\
          hurdle_felt_probability={felt_probability:?}\n\
          hurdle_felt_floor={felt_floor:?}\n\
@@ -400,7 +403,8 @@ fn manifest() -> Manifest {
          arv_source=None; the sites take fixed ARVs in turn\n\
          training_period=None; the forests are synthetic\n\
          training_conditions=Trees grown on the features of the bench's hypocenters\n",
-        feature_names = FEATURE_NAMES.join(" "),
+        feature_version = SITE_INPUT.feature_version(),
+        feature_names = SITE_INPUT.feature_names().join(" "),
         felt_probability = HURDLE.felt_probability,
         felt_floor = HURDLE.felt_floor,
         unfelt_ceiling = HURDLE.unfelt_ceiling,
@@ -447,7 +451,7 @@ fn main() {
     let slabs = slab_geometry();
     let rows: Vec<[f64; FEATURE_COUNT]> = sites
         .iter()
-        .map(|site| features::compute(&HYPOCENTER, site, &slabs))
+        .map(|site| features::compute(&HYPOCENTER, site, &slabs, SITE_INPUT))
         .collect();
     let training = training_rows(&sites, &slabs);
     let mut random = SplitMix64::new(SEED);
@@ -464,6 +468,7 @@ fn main() {
         model(classifier.clone(), Objective::Binary),
         model(regressor, Objective::Regression),
         slabs.clone(),
+        None,
     )
     .expect("the bundle should be valid");
     let bytes = bundle.to_bytes();
@@ -471,7 +476,7 @@ fn main() {
 
     measure("features", || {
         for site in hint::black_box(&sites) {
-            hint::black_box(features::compute(&HYPOCENTER, site, &slabs));
+            hint::black_box(features::compute(&HYPOCENTER, site, &slabs, SITE_INPUT));
         }
     });
 

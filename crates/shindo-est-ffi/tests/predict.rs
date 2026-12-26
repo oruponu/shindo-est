@@ -13,12 +13,12 @@ use shindo_est_ffi::{
     SHINDO_EST_ERROR_INVALID_OPTIONS, SHINDO_EST_ERROR_MISALIGNED_POINTER,
     SHINDO_EST_ERROR_NULL_POINTER, SHINDO_EST_ERROR_OVERLAPPING_BUFFERS,
     SHINDO_EST_ERROR_TOO_LARGE, SHINDO_EST_ERROR_UNSUPPORTED_OPTION, SHINDO_EST_OK,
-    SHINDO_EST_STATUS_INVALID_INPUT, SHINDO_EST_STATUS_OUT_OF_SCOPE, shindo_est_hypocenter,
-    shindo_est_model, shindo_est_model_close, shindo_est_model_open, shindo_est_options,
-    shindo_est_predict, shindo_est_result, shindo_est_site,
+    SHINDO_EST_STATUS_INVALID_INPUT, SHINDO_EST_STATUS_OK, SHINDO_EST_STATUS_OUT_OF_SCOPE,
+    shindo_est_hypocenter, shindo_est_model, shindo_est_model_close, shindo_est_model_open,
+    shindo_est_options, shindo_est_predict, shindo_est_result, shindo_est_site,
 };
 
-/// The synthetic model file of the core's tests.
+/// The synthetic model file of the core's tests, whose models take the ARV.
 const MODEL: &[u8] = include_bytes!("../../../tests/fixtures/bundle/model.bin");
 
 /// The hypocenter of the core's model file tests.
@@ -58,6 +58,7 @@ const fn site(latitude: f64, longitude: f64, arv: f64) -> shindo_est_site {
         latitude,
         longitude,
         arv,
+        station_term: 0.0,
     }
 }
 
@@ -243,6 +244,57 @@ fn out_of_scope_and_invalid_sites() {
         assert_eq!(result.status, status, "site {index}");
         assert_eq!(result.intensity_class, -1, "site {index}");
         assert!(result.instrumental.is_nan(), "site {index}: {result:?}");
+    }
+}
+
+#[test]
+fn station_terms_must_be_finite() {
+    // The fixture's models take the ARV, but the station term is checked for
+    // every model.
+    let model = Model::open();
+    let (code, expected) = model.predict(&HYPOCENTER, &SITES[..1], ptr::null());
+    assert_eq!(code, SHINDO_EST_OK);
+    assert_eq!(expected[0].status, SHINDO_EST_STATUS_OK);
+
+    for station_term in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let invalid = shindo_est_site {
+            station_term,
+            ..SITES[0]
+        };
+
+        let (code, results) = model.predict(&HYPOCENTER, &[invalid, SITES[0]], ptr::null());
+
+        assert_eq!(code, SHINDO_EST_OK, "{station_term}");
+        assert_eq!(
+            results[0].status, SHINDO_EST_STATUS_INVALID_INPUT,
+            "{station_term}"
+        );
+        assert_eq!(results[0].intensity_class, -1, "{station_term}");
+        assert!(
+            results[0].instrumental.is_nan(),
+            "{station_term}: {results:?}"
+        );
+        assert_eq!(bits(&results[1..]), bits(&expected), "{station_term}");
+    }
+}
+
+#[test]
+fn arv_models_ignore_finite_station_terms() {
+    let model = Model::open();
+    let (code, expected) = model.predict(&HYPOCENTER, &SITES[..1], ptr::null());
+    assert_eq!(code, SHINDO_EST_OK);
+    assert_eq!(expected[0].status, SHINDO_EST_STATUS_OK);
+
+    for station_term in [-0.3, 0.4, f64::MIN, f64::MAX] {
+        let site = shindo_est_site {
+            station_term,
+            ..SITES[0]
+        };
+
+        let (code, results) = model.predict(&HYPOCENTER, &[site], ptr::null());
+
+        assert_eq!(code, SHINDO_EST_OK, "{station_term}");
+        assert_eq!(bits(&results), bits(&expected), "{station_term}");
     }
 }
 
@@ -473,7 +525,7 @@ fn too_many_sites_are_rejected_before_reading() {
 #[test]
 fn overlapping_buffers_are_rejected() {
     let model = Model::open();
-    // Room for 3 results (96 bytes) after 2 words, over 3 sites (72 bytes).
+    // Room for 3 results (96 bytes) after 2 words, over 3 sites (96 bytes).
     let mut words = [0_u64; 16];
     let base = words.as_mut_ptr();
     let sites = base.cast::<shindo_est_site>().cast_const();

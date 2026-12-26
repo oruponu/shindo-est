@@ -21,7 +21,9 @@
 
 /* The layouts the Rust side promises, on every target. */
 _Static_assert(sizeof(shindo_est_hypocenter) == 32, "hypocenter size");
-_Static_assert(sizeof(shindo_est_site) == 24, "site size");
+_Static_assert(sizeof(shindo_est_site) == 32, "site size");
+_Static_assert(offsetof(shindo_est_site, station_term) == 24,
+               "site station_term offset");
 _Static_assert(sizeof(shindo_est_result) == 32, "result size");
 _Static_assert(offsetof(shindo_est_result, intensity_class) == 4,
                "result intensity_class offset");
@@ -61,22 +63,36 @@ static void check_site(bool passed, int site, const char *what) {
  * Kuril slab, one outside both grids, and one with an invalid ARV. */
 static const shindo_est_hypocenter HYPOCENTER = {35.02, 140.02, 80.0, 6.5};
 static const shindo_est_site SITES[3] = {
-    {35.02, 140.02, 1.0},
-    {40.0, 135.0, 1.0},
-    {35.02, 140.02, 0.0},
+    {35.02, 140.02, 1.0, 0.0},
+    {40.0, 135.0, 1.0, 0.0},
+    {35.02, 140.02, 0.0, 0.0},
 };
 #define SITE_COUNT (sizeof SITES / sizeof SITES[0])
 /* Index in SITES of the site with an invalid ARV. The sites before it are
  * valid. */
 static const int INVALID_SITE = 2;
 
-/* Checks the versions and the error messages, which need no model. */
-static void check_versions(void) {
-  check(shindo_est_abi_version() == SHINDO_EST_ABI_VERSION,
-        "the library's ABI version is the header's");
+/* Checks the library's version and the error messages, which need no model. */
+static void check_version_and_messages(void) {
   check(shindo_est_version() != NULL, "the library has a version");
   const char *message = shindo_est_error_message(SHINDO_EST_ERROR_NULL_POINTER);
   check(message != NULL && message[0] != '\0', "error codes have messages");
+}
+
+/* Checks that every station term is 0 with a model that has no table of them,
+ * and that an error writes NaN. */
+static void check_station_terms(const shindo_est_model *model) {
+  /* A value no lookup writes. */
+  double term = 77.0;
+  int32_t code = shindo_est_model_station_term(model, "9990001", &term);
+  check(code == SHINDO_EST_OK, "looking up a station term returns OK");
+  check(term == 0.0, "the station term is 0 without a table");
+
+  term = 77.0;
+  code = shindo_est_model_station_term(model, NULL, &term);
+  check(code == SHINDO_EST_ERROR_NULL_POINTER,
+        "a NULL station number is an error");
+  check(isnan(term), "an error in looking up a station term writes NaN");
 }
 
 /* Predicts SITES for `hypocenter` into `out`, and records a failed check named
@@ -191,7 +207,13 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  check_versions();
+  /* With another ABI version, no other function is safe to call. */
+  if (shindo_est_abi_version() != SHINDO_EST_ABI_VERSION) {
+    fprintf(stderr, "smoke: the library's ABI version is not the header's\n");
+    return 1;
+  }
+
+  check_version_and_messages();
 
   shindo_est_model *model = NULL;
   int32_t code = shindo_est_model_open_file(argv[1], &model);
@@ -203,6 +225,7 @@ int main(int argc, char **argv) {
   check(strcmp(shindo_est_model_id(model), "synthetic-fixture") == 0,
         "the model ID is the fixture's");
 
+  check_station_terms(model);
   check_predictions(model);
   check_errors(model);
 

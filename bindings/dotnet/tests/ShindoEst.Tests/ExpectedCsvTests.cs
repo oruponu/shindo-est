@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.IO;
+using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ShindoEst.TestSupport;
 
@@ -23,6 +24,36 @@ public class ExpectedCsvTests
         {
             Assert.HasCount(SitesPerCall, calls[index].Rows, $"call {index}");
         }
+    }
+
+    [TestMethod]
+    public void StationTermsAre0WithoutTheColumn()
+    {
+        foreach (var call in ExpectedCsv.Parse(LfText()))
+        {
+            foreach (var row in call.Rows)
+            {
+                Assert.IsTrue(ExpectedCsv.SameBits(0.0, row.SiteStationTerm));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ReaderTakesStationTermsFromTheColumn()
+    {
+        // feature_station_term holds the same values as site_station_term, so it is renamed
+        // to make reading the wrong column fail.
+        string text = File.ReadAllText(Fixtures.StationTermExpected)
+            .Replace("feature_station_term", "unused_feature");
+
+        var terms = ExpectedCsv.Parse(text)
+            .SelectMany(call => call.Rows)
+            .Select(row => row.SiteStationTerm)
+            .ToList();
+
+        Assert.Contains(0.4, terms);
+        Assert.Contains(-0.3, terms);
+        Assert.IsTrue(terms.Any(double.IsNaN));
     }
 
     [TestMethod]
@@ -78,8 +109,8 @@ public class ExpectedCsvTests
     {
         return
         [
-            row.SiteLatitude, row.SiteLongitude, row.SiteArv, row.Instrumental, row.Probability,
-            row.Regression,
+            row.SiteLatitude, row.SiteLongitude, row.SiteArv, row.SiteStationTerm,
+            row.Instrumental, row.Probability, row.Regression,
         ];
     }
 

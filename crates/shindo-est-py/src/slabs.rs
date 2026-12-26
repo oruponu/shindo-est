@@ -8,7 +8,7 @@ use numpy::ndarray::Array2;
 use numpy::{AllowTypeChange, IntoPyArray, PyArray2, PyArrayLike1};
 use pyo3::{Bound, PyResult, Python, pyclass, pymethods};
 use shindo_est::features::{self, FEATURE_COUNT};
-use shindo_est::{Hypocenter, Site, SlabGrid};
+use shindo_est::{Hypocenter, Site, SiteInput, SlabGrid};
 
 use crate::arrays;
 use crate::errors::{self, SlabGridError};
@@ -59,7 +59,11 @@ impl SlabGeometry {
         Ok(Self { slabs })
     }
 
-    /// Computes the features of rows of a hypocenter and a site.
+    /// Computes the version 1 features of rows of a hypocenter and a site.
+    ///
+    /// Column 10 of version 1 (`FEATURE_VERSION`) is `log_arv`. The features
+    /// of version 2 differ only in that column, which holds the station term
+    /// itself, so put the station terms there to train a model of version 2.
     ///
     /// Each row pairs the hypocenter and the site at the same index of the
     /// arrays, as the rows of a training set pair earthquakes and stations.
@@ -69,8 +73,9 @@ impl SlabGeometry {
     /// is 0 when any latitude, longitude, or depth is NaN. The rows are
     /// computed on one thread with the GIL released, so Python threads that
     /// each take a part of the rows compute in parallel. Convert the result
-    /// to float32 before passing it to LightGBM, which rounds the features to
-    /// float32 when it compares them in its trees.
+    /// to float32 before passing it to LightGBM: the models are trained on
+    /// float32 features, and shindo-est rounds every feature to float32 before
+    /// evaluating the trees.
     ///
     /// Args:
     ///     hypocenter_latitude: The latitude of the hypocenter of each row in
@@ -154,13 +159,19 @@ impl SlabGeometry {
                 latitude: site_latitudes[row],
                 longitude: site_longitudes[row],
                 arv: arvs[row],
+                station_term: 0.0,
             });
         }
         let values = py.detach(|| {
             let mut values = Vec::with_capacity(length * FEATURE_COUNT);
             let pairs = hypocenters.iter().zip(&sites);
             for (hypocenter, site) in pairs {
-                values.extend_from_slice(&features::compute(hypocenter, site, &self.slabs));
+                values.extend_from_slice(&features::compute(
+                    hypocenter,
+                    site,
+                    &self.slabs,
+                    SiteInput::Arv,
+                ));
             }
             values
         });

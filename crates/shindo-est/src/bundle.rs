@@ -7,24 +7,29 @@ use std::str;
 use sha2::{Digest, Sha256};
 
 use crate::bundle::codec::{Reader, Writer};
-use crate::features::{FEATURE_NAMES, FEATURE_VERSION};
+use crate::features::SiteInput;
 use crate::manifest::{self, Manifest, ManifestError};
 use crate::model::{Model, ModelError, Objective};
-use crate::predict::Predictor;
+use crate::predict::{self, Predictor};
 use crate::slab::{SlabGeometry, SlabGrid};
+use crate::station_terms::StationTerms;
 
 mod codec;
 mod forest_section;
 mod grid_section;
+mod station_terms_section;
 
 /// The first bytes of every model file. As in PNG, the first byte has its
 /// high bit set, so that a 7-bit transfer changes it; CR LF and LF change
 /// under line-ending conversion; and 0x1A stops a text display.
 pub const MAGIC: [u8; 8] = *b"\x89SHE\r\n\x1a\n";
 
-/// The version of the layout of model files that this library reads and
-/// writes.
-pub const FORMAT_VERSION: u32 = 1;
+/// The layout version of model files whose models take the ARV.
+const ARV_LAYOUT: u32 = 1;
+
+/// The layout version of model files whose models take the station term, which
+/// adds the table of station terms.
+const STATION_TERM_LAYOUT: u32 = 2;
 
 /// Most bytes the manifest may take in a model file.
 const MAX_MANIFEST_BYTES: usize = 65_536;
@@ -32,7 +37,7 @@ const MAX_MANIFEST_BYTES: usize = 65_536;
 /// Bytes of the SHA-256 checksum that ends a model file.
 const CHECKSUM_BYTES: usize = 32;
 
-/// Bytes of the magic and the format version.
+/// Bytes of the magic and the layout version.
 const HEADER_BYTES: usize = 12;
 
 /// Bytes of a section name.
@@ -45,6 +50,7 @@ mod tags {
     pub(super) const REGRESSOR: &str = "RGSR";
     pub(super) const KURIL: &str = "SLBK";
     pub(super) const IZU_BONIN: &str = "SLBI";
+    pub(super) const STATION_TERMS: &str = "STTM";
 }
 
 /// An error in the bytes of a model file, or in the parts given to make one.
@@ -54,7 +60,7 @@ mod tags {
 pub enum FormatError {
     /// The bytes do not start with [`MAGIC`].
     NotAModelFile,
-    /// The file has a layout version other than [`FORMAT_VERSION`].
+    /// The file has a layout version other than 1 and 2.
     UnsupportedVersion {
         /// The version read from the file.
         found: u32,
@@ -70,15 +76,25 @@ pub enum FormatError {
     ManifestNotUtf8,
     /// The manifest is invalid.
     Manifest(ManifestError),
-    /// The models take features of a version other than
-    /// [`FEATURE_VERSION`].
+    /// The models take features of a version that no [`SiteInput`] has.
     FeatureVersion {
         /// The version in the manifest.
         found: u32,
     },
-    /// The feature names in the manifest are not [`FEATURE_NAMES`] in their
-    /// order.
+    /// The feature names in the manifest are not those of its feature version
+    /// in their order.
     FeatureNames,
+    /// The layout version is not the one for the manifest's feature version:
+    /// 1 for [`SiteInput::Arv`] and 2 for [`SiteInput::StationTerm`].
+    LayoutMismatch {
+        /// The layout version read from the file.
+        layout: u32,
+        /// The feature version in the manifest.
+        feature_version: u32,
+    },
+    /// Models that take the station term came without a table of station terms,
+    /// or other models came with one.
+    StationTermsMismatch,
     /// The bytes end before a value they promise.
     Truncated,
     /// Bytes follow where a part of the file should end.
@@ -98,6 +114,10 @@ pub enum FormatError {
     /// A slab grid in the file is invalid: too small, or with an axis off the
     /// 0.05 degree grid or out of range.
     InvalidGrid,
+    /// The table of station terms in the file is invalid: without rows, with
+    /// station numbers that are malformed or do not ascend, or with a term
+    /// that is not finite.
+    InvalidStationTerms,
 }
 
 impl fmt::Display for FormatError {
@@ -106,7 +126,8 @@ impl fmt::Display for FormatError {
             Self::NotAModelFile => f.write_str("the bytes are not a model file"),
             Self::UnsupportedVersion { found } => write!(
                 f,
-                "the model file has layout version {found}, not {FORMAT_VERSION}"
+                "the model file has layout version {found}, not {ARV_LAYOUT} or \
+                 {STATION_TERM_LAYOUT}"
             ),
             Self::ChecksumMismatch => f.write_str("the model file does not match its checksum"),
             Self::WrongSection { expected } => {
@@ -120,9 +141,25 @@ impl fmt::Display for FormatError {
             Self::Manifest(_) => f.write_str("the model file has an invalid manifest"),
             Self::FeatureVersion { found } => write!(
                 f,
-                "the models take features of version {found}, not {FEATURE_VERSION}"
+                "the models take features of version {found}, not {} or {}",
+                SiteInput::Arv.feature_version(),
+                SiteInput::StationTerm.feature_version()
             ),
-            Self::FeatureNames => f.write_str("the manifest names other features"),
+            Self::FeatureNames => {
+                f.write_str("the manifest names other features than its feature version has")
+            }
+            Self::LayoutMismatch {
+                layout,
+                feature_version,
+            } => write!(
+                f,
+                "the model file has layout version {layout}, which is not for features of \
+                 version {feature_version}"
+            ),
+            Self::StationTermsMismatch => f.write_str(
+                "a station term table is needed for models that take the station term, and only \
+                 for them",
+            ),
             Self::Truncated => f.write_str("the model file ends too early"),
             Self::TrailingBytes => {
                 f.write_str("the model file has extra bytes at the end of a part")
@@ -134,6 +171,9 @@ impl fmt::Display for FormatError {
             // The model error is the source, so it is not repeated here.
             Self::Model(_) => f.write_str("the model file has an invalid model"),
             Self::InvalidGrid => f.write_str("the model file has an invalid slab grid"),
+            Self::InvalidStationTerms => {
+                f.write_str("the model file has an invalid station term table")
+            }
         }
     }
 }
@@ -179,15 +219,15 @@ impl std::error::Error for ReadError {
 }
 
 /// A model file: the manifest, the felt classifier, the intensity regressor,
-/// and the two slab grids, checked so that they predict together.
+/// the two slab grids, and the station terms if the models take them, checked
+/// so that they predict together.
 ///
 /// # Examples
 ///
 /// ```
-/// use shindo_est::features::FEATURE_NAMES;
 /// use shindo_est::{
-///     Hypocenter, Manifest, ModelBundle, Options, PointStatus, Site, SlabGeometry, SlabGrid,
-///     lightgbm_text,
+///     Hypocenter, Manifest, ModelBundle, Options, PointStatus, Site, SiteInput, SlabGeometry,
+///     SlabGrid, lightgbm_text,
 /// };
 ///
 /// // A one-tree model in LightGBM's text format that always gives `leaf`.
@@ -197,7 +237,7 @@ impl std::error::Error for ReadError {
 ///          objective={objective}\nfeature_names={}\n\nTree=0\nnum_leaves=1\nnum_cat=0\n\
 ///          is_linear=0\nsplit_feature=\nthreshold=\ndecision_type=\nleft_child=\n\
 ///          right_child=\nleaf_value={leaf}\nshrinkage=1\n\n\nend of trees\n",
-///         FEATURE_NAMES.join(" ")
+///         SiteInput::Arv.feature_names().join(" ")
 ///     )
 /// }
 ///
@@ -207,13 +247,13 @@ impl std::error::Error for ReadError {
 ///      hurdle_felt_probability=0.35\nhurdle_felt_floor=0.5\nhurdle_unfelt_ceiling=0.49\n\
 ///      hurdle_logit_per_intensity=1.5\narv_source=Example ARVs\n\
 ///      training_period=2004-01-01 to 2016-12-31\ntraining_conditions=None\n",
-///     FEATURE_NAMES.join(" ")
+///     SiteInput::Arv.feature_names().join(" ")
 /// ))?;
 /// let classifier = lightgbm_text::parse(&model("binary sigmoid:1", 2.0))?;
 /// let regressor = lightgbm_text::parse(&model("regression", 3.1))?;
 /// let grid = "140,35,100,50\n140.05,35,100,50\n140,35.05,100,50\n140.05,35.05,100,50";
 /// let slabs = SlabGeometry::new(SlabGrid::parse(grid)?, SlabGrid::parse(grid)?);
-/// let bytes = ModelBundle::new(manifest, classifier, regressor, slabs)?.to_bytes();
+/// let bytes = ModelBundle::new(manifest, classifier, regressor, slabs, None)?.to_bytes();
 ///
 /// let bundle = ModelBundle::from_bytes(&bytes)?;
 /// let hypocenter = Hypocenter {
@@ -226,6 +266,7 @@ impl std::error::Error for ReadError {
 ///     latitude: 35.7,
 ///     longitude: 139.8,
 ///     arv: 1.2,
+///     station_term: 0.0,
 /// }];
 /// let results = bundle
 ///     .predictor()
@@ -239,26 +280,39 @@ impl std::error::Error for ReadError {
 pub struct ModelBundle {
     manifest: Manifest,
     predictor: Predictor,
+    // `Some` exactly when the models take the station term.
+    station_terms: Option<StationTerms>,
 }
 
 impl ModelBundle {
-    /// Puts the models together under their manifest.
+    /// Puts the models together under their manifest, with `station_terms` for
+    /// models that take the station term.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::FeatureVersion`] when the manifest's feature
-    /// version is not [`FEATURE_VERSION`], [`FormatError::FeatureNames`] when
-    /// its feature names are not [`FEATURE_NAMES`] in their order,
-    /// [`FormatError::LimitExceeded`] when the manifest, a forest, or a tree
-    /// is too large for a model file to read back, and [`FormatError::Model`]
-    /// with the error of [`Predictor::new`].
+    /// Returns [`FormatError::FeatureVersion`] when no [`SiteInput`] has the
+    /// manifest's feature version, [`FormatError::FeatureNames`] when its
+    /// feature names are not those of that version in their order,
+    /// [`FormatError::StationTermsMismatch`] when `station_terms` is missing in
+    /// the version of [`SiteInput::StationTerm`] or given in another,
+    /// [`FormatError::LimitExceeded`] when the manifest, a forest, or a tree is
+    /// too large for a model file to read back, and [`FormatError::Model`] with
+    /// [`ModelError::WrongFeatures`] when a model does not take the features of
+    /// the manifest, or with the error of [`Predictor::new`].
     pub fn new(
         manifest: Manifest,
         classifier: Model,
         regressor: Model,
         slabs: SlabGeometry,
+        station_terms: Option<StationTerms>,
     ) -> Result<Self, FormatError> {
-        check_manifest(&manifest)?;
+        let site_input = check_manifest(&manifest)?;
+        if station_terms.is_some() != (site_input == SiteInput::StationTerm) {
+            return Err(FormatError::StationTermsMismatch);
+        }
+        // Only the forests need a check here: `SlabGrid::parse` and
+        // `StationTerms::parse` hold the other parts to the limits that reading
+        // their sections applies.
         for model in [&classifier, &regressor] {
             let trees = model.forest().trees();
             if trees.len() > forest_section::MAX_TREES {
@@ -275,14 +329,19 @@ impl ModelBundle {
                 });
             }
         }
-        // The grids need no check here: `SlabGrid::parse` holds them to the
-        // limit that reading a grid section applies.
+        // The predictor follows the models' own feature names, which a file
+        // does not keep, so they are held to the manifest first.
+        predict::check_model(&classifier, Objective::Binary, site_input)
+            .map_err(FormatError::Model)?;
+        predict::check_model(&regressor, Objective::Regression, site_input)
+            .map_err(FormatError::Model)?;
         let hurdle = manifest.hurdle();
         let predictor =
             Predictor::new(classifier, regressor, slabs, hurdle).map_err(FormatError::Model)?;
         Ok(Self {
             manifest,
             predictor,
+            station_terms,
         })
     }
 
@@ -292,10 +351,11 @@ impl ModelBundle {
     ///
     /// Returns [`FormatError::NotAModelFile`] when the bytes do not start
     /// with [`MAGIC`], [`FormatError::UnsupportedVersion`] when the layout
-    /// version is not [`FORMAT_VERSION`], [`FormatError::ChecksumMismatch`]
-    /// when the bytes do not match their checksum, another [`FormatError`]
-    /// when a section is missing, out of order, or invalid, and the errors of
-    /// [`ModelBundle::new`].
+    /// version is neither 1 nor 2, [`FormatError::ChecksumMismatch`] when the
+    /// bytes do not match their checksum, [`FormatError::LayoutMismatch`] when
+    /// the layout version is not the one for the manifest's feature version,
+    /// another [`FormatError`] when a section is missing, out of order, or
+    /// invalid, and the errors of [`ModelBundle::new`].
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, FormatError> {
         if !bytes.starts_with(&MAGIC) {
             return Err(FormatError::NotAModelFile);
@@ -305,9 +365,9 @@ impl ModelBundle {
         }
         let (body, checksum) = bytes.split_at(bytes.len() - CHECKSUM_BYTES);
         let mut reader = Reader::new(&body[MAGIC.len()..]);
-        let version = reader.u32()?;
-        if version != FORMAT_VERSION {
-            return Err(FormatError::UnsupportedVersion { found: version });
+        let layout = reader.u32()?;
+        if ![ARV_LAYOUT, STATION_TERM_LAYOUT].contains(&layout) {
+            return Err(FormatError::UnsupportedVersion { found: layout });
         }
         if Sha256::digest(body).as_slice() != checksum {
             return Err(FormatError::ChecksumMismatch);
@@ -316,7 +376,13 @@ impl ModelBundle {
         let manifest = read_section(&mut reader, tags::MANIFEST, read_manifest)?;
         // Checked before the models are read, so that a file for other
         // features is rejected as such.
-        check_manifest(&manifest)?;
+        let site_input = check_manifest(&manifest)?;
+        if layout != layout_version(site_input) {
+            return Err(FormatError::LayoutMismatch {
+                layout,
+                feature_version: manifest.feature_version(),
+            });
+        }
         let names = manifest.feature_names();
         let classifier = read_section(&mut reader, tags::CLASSIFIER, |section| {
             forest_section::read(section, names.to_vec())
@@ -326,12 +392,21 @@ impl ModelBundle {
         })?;
         let kuril = read_section(&mut reader, tags::KURIL, grid_section::read)?;
         let izu_bonin = read_section(&mut reader, tags::IZU_BONIN, grid_section::read)?;
+        let station_terms = match site_input {
+            SiteInput::Arv => None,
+            SiteInput::StationTerm => Some(read_section(
+                &mut reader,
+                tags::STATION_TERMS,
+                station_terms_section::read,
+            )?),
+        };
         reader.finish()?;
         Self::new(
             manifest,
             classifier,
             regressor,
             SlabGeometry::new(kuril, izu_bonin),
+            station_terms,
         )
     }
 
@@ -368,7 +443,7 @@ impl ModelBundle {
         let predictor = &self.predictor;
         let mut writer = Writer::new();
         writer.bytes(&MAGIC);
-        writer.u32(FORMAT_VERSION);
+        writer.u32(layout_version(self.site_input()));
         write_section(&mut writer, tags::MANIFEST, |section| {
             section.bytes(self.manifest.to_string().as_bytes());
         });
@@ -380,6 +455,11 @@ impl ModelBundle {
         });
         write_grid_section(&mut writer, tags::KURIL, predictor.slabs().kuril());
         write_grid_section(&mut writer, tags::IZU_BONIN, predictor.slabs().izu_bonin());
+        if let Some(terms) = &self.station_terms {
+            write_section(&mut writer, tags::STATION_TERMS, |section| {
+                station_terms_section::write(section, terms);
+            });
+        }
         let mut bytes = writer.into_bytes();
         let checksum = Sha256::digest(&bytes);
         bytes.extend_from_slice(&checksum);
@@ -397,18 +477,50 @@ impl ModelBundle {
     pub fn predictor(&self) -> &Predictor {
         &self.predictor
     }
+
+    /// Returns which value of a site the models take.
+    #[must_use]
+    pub fn site_input(&self) -> SiteInput {
+        self.predictor.site_input()
+    }
+
+    /// Returns the table of station terms, or `None` when the models do not
+    /// take the station term.
+    #[must_use]
+    pub fn station_terms(&self) -> Option<&StationTerms> {
+        self.station_terms.as_ref()
+    }
+
+    /// Returns the station term of the station with exactly this number, or 0
+    /// when the table does not have it or the models do not take the station
+    /// term.
+    #[must_use]
+    pub fn station_term(&self, number: &str) -> f64 {
+        self.station_terms
+            .as_ref()
+            .and_then(|terms| terms.get(number))
+            .unwrap_or(0.0)
+    }
 }
 
-/// Checks what the manifest alone decides: that the models take the features
-/// this library computes, and that the manifest fits in a model file.
-fn check_manifest(manifest: &Manifest) -> Result<(), FormatError> {
-    if manifest.feature_version() != FEATURE_VERSION {
-        return Err(FormatError::FeatureVersion {
-            found: manifest.feature_version(),
-        });
+/// Returns the layout version of a file whose models take `site_input`.
+const fn layout_version(site_input: SiteInput) -> u32 {
+    match site_input {
+        SiteInput::Arv => ARV_LAYOUT,
+        SiteInput::StationTerm => STATION_TERM_LAYOUT,
     }
+}
+
+/// Checks what the manifest alone decides: that this library computes its
+/// feature version, that the feature names are those of the version, and that
+/// the manifest fits in a model file. Returns the site input of the version.
+fn check_manifest(manifest: &Manifest) -> Result<SiteInput, FormatError> {
+    let version = manifest.feature_version();
+    let Some(site_input) = SiteInput::from_feature_version(version) else {
+        return Err(FormatError::FeatureVersion { found: version });
+    };
     let names = manifest.feature_names().iter().map(String::as_str);
-    if !names.eq(FEATURE_NAMES) {
+    if !names.eq(site_input.feature_names()) {
         return Err(FormatError::FeatureNames);
     }
     if manifest.to_string().len() > MAX_MANIFEST_BYTES {
@@ -416,7 +528,7 @@ fn check_manifest(manifest: &Manifest) -> Result<(), FormatError> {
             what: "bytes in the manifest",
         });
     }
-    Ok(())
+    Ok(site_input)
 }
 
 /// Reads the section named `tag` with `read`, which must use all of it.
@@ -445,9 +557,11 @@ fn read_manifest(section: &mut Reader<'_>) -> Result<Manifest, FormatError> {
     let bytes = section.bytes(section.remaining())?;
     let text = str::from_utf8(bytes).map_err(|_| FormatError::ManifestNotUtf8)?;
     Manifest::parse(text).map_err(|error| match manifest::stated_feature_version(text) {
-        // Features of another version may come with keys or values this
+        // Features of an unknown version may come with keys or values this
         // library cannot read, so the version is what the error names.
-        Some(found) if found != FEATURE_VERSION => FormatError::FeatureVersion { found },
+        Some(found) if SiteInput::from_feature_version(found).is_none() => {
+            FormatError::FeatureVersion { found }
+        }
         _ => FormatError::Manifest(error),
     })
 }
@@ -480,8 +594,8 @@ mod tests {
     use super::*;
     use crate::features::FEATURE_COUNT;
     use crate::forest::{Forest, Tree};
-    use crate::input::Hypocenter;
-    use crate::manifest::test_support::CANONICAL;
+    use crate::input::{Hypocenter, Site};
+    use crate::manifest::test_support::{CANONICAL, STATION_TERM_CANONICAL};
     use crate::predict::{Options, PointResult, test_support};
     use crate::slab;
 
@@ -497,6 +611,8 @@ mod tests {
         depth: 10.0,
         magnitude: 6.0,
     };
+
+    const STATION_TERMS: &str = "number,station_term\n9990002,-0.25\n9990001,0.5\n0990003,0.125\n";
 
     /// Returns grids of 3 x 3 nodes, so that a file stays small enough for
     /// the tests that change each of its bytes.
@@ -517,11 +633,56 @@ mod tests {
             test_support::classifier(),
             regressor,
             slabs(),
+            None,
         )
     }
 
     fn bundle() -> ModelBundle {
         new_bundle(CANONICAL, test_support::regressor()).expect("the bundle should be valid")
+    }
+
+    fn station_terms(text: &str) -> StationTerms {
+        StationTerms::parse(text).expect("the table should be valid")
+    }
+
+    /// Returns `model` with the feature names of a model that takes the
+    /// station term.
+    fn taking_station_term(model: Model) -> Model {
+        let objective = model.objective();
+        let names = SiteInput::StationTerm
+            .feature_names()
+            .map(String::from)
+            .to_vec();
+        Model::new(model.into_forest(), objective, names).expect("the model should be valid")
+    }
+
+    /// Returns a regressor that gives 2 where column 10 is at or below 0, and
+    /// 4 above.
+    fn site_value_regressor() -> Model {
+        let tree = Tree::new(&[10], &[0.0], &[0], &[-1], &[-2], &[2.0, 4.0])
+            .expect("the tree should be valid");
+        let forest = Forest::new(FEATURE_COUNT, vec![tree]).expect("the forest should be valid");
+        let names = SiteInput::Arv.feature_names().map(String::from).to_vec();
+        Model::new(forest, Objective::Regression, names).expect("the model should be valid")
+    }
+
+    /// Returns a version 2 bundle with the station terms of `table`.
+    fn station_term_bundle(table: &str) -> ModelBundle {
+        ModelBundle::new(
+            manifest(STATION_TERM_CANONICAL),
+            taking_station_term(test_support::classifier()),
+            taking_station_term(site_value_regressor()),
+            slabs(),
+            Some(station_terms(table)),
+        )
+        .expect("the bundle should be valid")
+    }
+
+    /// Returns `bytes` with the layout version replaced, sealed again.
+    fn with_layout(bytes: &[u8], layout: u32) -> Vec<u8> {
+        let mut body = body(bytes);
+        body[MAGIC.len()..HEADER_BYTES].copy_from_slice(&layout.to_le_bytes());
+        seal(&body)
     }
 
     /// Returns a model of one tree with `leaves` leaves: a chain of splits on
@@ -544,7 +705,7 @@ mod tests {
         )
         .expect("the tree should be valid");
         let forest = Forest::new(FEATURE_COUNT, vec![tree]).expect("the forest should be valid");
-        let names: Vec<String> = FEATURE_NAMES.map(String::from).to_vec();
+        let names = SiteInput::Arv.feature_names().map(String::from).to_vec();
         Model::new(forest, objective, names).expect("the model should be valid")
     }
 
@@ -554,7 +715,7 @@ mod tests {
             Tree::new(&[], &[], &[], &[], &[], &[0.0]).expect("a one-leaf tree should be valid");
         let forest =
             Forest::new(FEATURE_COUNT, vec![tree; trees]).expect("the forest should be valid");
-        let names: Vec<String> = FEATURE_NAMES.map(String::from).to_vec();
+        let names = SiteInput::Arv.feature_names().map(String::from).to_vec();
         Model::new(forest, objective, names).expect("the model should be valid")
     }
 
@@ -647,6 +808,93 @@ mod tests {
     }
 
     #[test]
+    fn round_trips_a_bundle_with_station_terms() {
+        let bundle = station_term_bundle(STATION_TERMS);
+        let bytes = bundle.to_bytes();
+        let read = ModelBundle::from_bytes(&bytes).expect("the written file should be valid");
+
+        assert_eq!(bytes[8..12], [2, 0, 0, 0]);
+        assert_eq!(bundle.to_bytes(), bytes, "written again");
+        assert_eq!(read.to_bytes(), bytes);
+        assert_eq!(read.manifest(), bundle.manifest());
+        assert_eq!(read.station_terms(), bundle.station_terms());
+        assert_eq!(read.site_input(), SiteInput::StationTerm);
+
+        // If column 10 held log_arv (1 for an ARV of 10), both sites would be
+        // above the regressor's split.
+        let sites = ["9990001", "9990002"].map(|number| Site {
+            latitude: 36.0,
+            longitude: 140.0,
+            arv: 10.0,
+            station_term: read.station_term(number),
+        });
+        let results = read
+            .predictor()
+            .predict(&HYPOCENTER, &sites, &Options::default())
+            .expect("the call should be valid");
+        assert_eq!(results[0].regression, 4.0);
+        assert_eq!(results[1].regression, 2.0);
+    }
+
+    #[test]
+    fn writes_the_canonical_form_of_another_manifest() {
+        for (bundle, canonical, version) in [
+            (bundle(), CANONICAL, 1),
+            (
+                station_term_bundle(STATION_TERMS),
+                STATION_TERM_CANONICAL,
+                2,
+            ),
+        ] {
+            let (first, rest) = canonical
+                .split_once('\n')
+                .expect("the manifest should have lines");
+            let text = format!("{rest}\n{first}\n")
+                .replace(
+                    &format!("feature_version={version}"),
+                    &format!("feature_version=+0{version}"),
+                )
+                .replace("hurdle_felt_floor=0.5", "hurdle_felt_floor=.5")
+                .replace('\n', "\r\n");
+            let bytes = bundle.to_bytes();
+            let other = with_section(&bytes, *b"MNFT", format!("\u{feff}{text}").as_bytes());
+            assert_ne!(other, bytes, "version {version}");
+
+            let read = ModelBundle::from_bytes(&other).expect("the manifest should be valid");
+            assert_eq!(read.to_bytes(), bytes, "version {version}");
+        }
+    }
+
+    #[test]
+    fn row_order_does_not_change_the_bytes() {
+        let sorted = "number,station_term\n0990003,0.125\n9990001,0.5\n9990002,-0.25\n";
+        assert_eq!(
+            station_term_bundle(sorted).to_bytes(),
+            station_term_bundle(STATION_TERMS).to_bytes()
+        );
+    }
+
+    #[test]
+    fn looks_up_station_terms() {
+        let bundle = station_term_bundle(STATION_TERMS);
+        assert_eq!(bundle.station_term("9990001"), 0.5);
+        assert_eq!(bundle.station_term("9990002"), -0.25);
+        assert_eq!(
+            bundle.station_term("990003").to_bits(),
+            0,
+            "not in the table"
+        );
+    }
+
+    #[test]
+    fn a_bundle_without_station_terms_gives_0() {
+        let bundle = bundle();
+        assert_eq!(bundle.site_input(), SiteInput::Arv);
+        assert_eq!(bundle.station_terms(), None);
+        assert_eq!(bundle.station_term("9990001").to_bits(), 0);
+    }
+
+    #[test]
     fn starts_with_the_magic_and_the_version() {
         let bytes = bundle().to_bytes();
         assert_eq!(bytes[0..8], MAGIC);
@@ -656,22 +904,31 @@ mod tests {
 
     #[test]
     fn rejects_every_truncation() {
-        let bytes = bundle().to_bytes();
-        for length in 0..bytes.len() {
-            assert!(
-                ModelBundle::from_bytes(&bytes[..length]).is_err(),
-                "{length} bytes"
-            );
+        for bundle in [bundle(), station_term_bundle(STATION_TERMS)] {
+            let site_input = bundle.site_input();
+            let bytes = bundle.to_bytes();
+            for length in 0..bytes.len() {
+                assert!(
+                    ModelBundle::from_bytes(&bytes[..length]).is_err(),
+                    "{site_input:?}, {length} bytes"
+                );
+            }
         }
     }
 
     #[test]
     fn rejects_every_flipped_byte() {
-        let bytes = bundle().to_bytes();
-        for index in 0..bytes.len() {
-            let mut flipped = bytes.clone();
-            flipped[index] ^= 0x01;
-            assert!(ModelBundle::from_bytes(&flipped).is_err(), "byte {index}");
+        for bundle in [bundle(), station_term_bundle(STATION_TERMS)] {
+            let site_input = bundle.site_input();
+            let bytes = bundle.to_bytes();
+            for index in 0..bytes.len() {
+                let mut flipped = bytes.clone();
+                flipped[index] ^= 0x01;
+                assert!(
+                    ModelBundle::from_bytes(&flipped).is_err(),
+                    "{site_input:?}, byte {index}"
+                );
+            }
         }
     }
 
@@ -684,13 +941,126 @@ mod tests {
     }
 
     #[test]
-    fn rejects_another_format_version() {
-        let mut body = body(&bundle().to_bytes());
-        body[MAGIC.len()..HEADER_BYTES].copy_from_slice(&2_u32.to_le_bytes());
+    fn rejects_another_layout_version() {
+        let bytes = bundle().to_bytes();
+        for found in [0, 3] {
+            let mut other = with_layout(&bytes, found);
+            assert_eq!(
+                read_error(&other),
+                FormatError::UnsupportedVersion { found }
+            );
+            let last = other.len() - 1;
+            other[last] ^= 1;
+            assert_eq!(
+                read_error(&other),
+                FormatError::UnsupportedVersion { found },
+                "the version should be checked before the checksum, which may differ in another \
+                 layout"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_a_layout_of_another_feature_version() {
+        let cases = [
+            (bundle().to_bytes(), 2, 1),
+            (station_term_bundle(STATION_TERMS).to_bytes(), 1, 2),
+        ];
+        for (bytes, layout, feature_version) in cases {
+            let mismatch = FormatError::LayoutMismatch {
+                layout,
+                feature_version,
+            };
+            let bytes = with_layout(&bytes, layout);
+            assert_eq!(read_error(&bytes), mismatch);
+            assert_eq!(
+                read_error(&with_section(&bytes, *b"CLSF", &[0xFF])),
+                mismatch,
+                "the layout should be checked before the classifier is read"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_station_terms_that_do_not_match_the_version() {
+        let with_terms = ModelBundle::new(
+            manifest(CANONICAL),
+            test_support::classifier(),
+            test_support::regressor(),
+            slabs(),
+            Some(station_terms(STATION_TERMS)),
+        );
+        assert_eq!(
+            with_terms.expect_err("the table should be rejected"),
+            FormatError::StationTermsMismatch
+        );
+        let without_terms = ModelBundle::new(
+            manifest(STATION_TERM_CANONICAL),
+            taking_station_term(test_support::classifier()),
+            taking_station_term(test_support::regressor()),
+            slabs(),
+            None,
+        );
+        assert_eq!(
+            without_terms.expect_err("the missing table should be rejected"),
+            FormatError::StationTermsMismatch
+        );
+    }
+
+    #[test]
+    fn requires_the_station_term_section_in_layout_2() {
+        let bytes = station_term_bundle(STATION_TERMS).to_bytes();
+        let start = section_range(&bytes, *b"STTM").start - SECTION_HEADER_BYTES;
+        assert_eq!(read_error(&seal(&bytes[..start])), FormatError::Truncated);
+        let mut body = body(&bytes);
+        body[start..start + TAG_BYTES].copy_from_slice(b"SLBI");
         assert_eq!(
             read_error(&seal(&body)),
-            FormatError::UnsupportedVersion { found: 2 }
+            FormatError::WrongSection { expected: "STTM" }
         );
+    }
+
+    #[test]
+    fn rejects_damaged_station_terms() {
+        let bytes = station_term_bundle(STATION_TERMS).to_bytes();
+        let section = &bytes[section_range(&bytes, *b"STTM")];
+        let with_count = |count: u32| [&count.to_le_bytes(), &section[4..]].concat();
+        let cases = [
+            (
+                "the largest count",
+                with_count(u32::MAX),
+                FormatError::LimitExceeded {
+                    what: "rows in the station term table",
+                },
+            ),
+            (
+                "a count of 4 for 3 rows",
+                with_count(4),
+                FormatError::Truncated,
+            ),
+            (
+                "a count of 2 for 3 rows",
+                with_count(2),
+                FormatError::TrailingBytes,
+            ),
+            (
+                "a count of 0",
+                with_count(0),
+                FormatError::InvalidStationTerms,
+            ),
+            (
+                "an extra byte",
+                [section, &[0]].concat(),
+                FormatError::TrailingBytes,
+            ),
+        ];
+        for (case, content, error) in cases {
+            assert_eq!(
+                read_error(&with_section(&bytes, *b"STTM", &content)),
+                error,
+                "{case}"
+            );
+        }
     }
 
     #[test]
@@ -744,6 +1114,22 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_manifest_oversized_only_in_canonical_form() {
+        // `.5` is a byte shorter than the canonical `0.5`.
+        let short = CANONICAL.replace("hurdle_felt_floor=0.5", "hurdle_felt_floor=.5");
+        let padding = MAX_MANIFEST_BYTES - short.len() - "source=\n".len();
+        let text = format!("{short}source={}\n", "a".repeat(padding));
+        assert_eq!(text.len(), MAX_MANIFEST_BYTES);
+        let bytes = bundle().to_bytes();
+        assert_eq!(
+            read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
+            FormatError::LimitExceeded {
+                what: "bytes in the manifest"
+            }
+        );
+    }
+
+    #[test]
     fn rejects_a_manifest_that_is_not_utf8() {
         let bytes = bundle().to_bytes();
         let manifest = section_range(&bytes, *b"MNFT");
@@ -754,20 +1140,124 @@ mod tests {
 
     #[test]
     fn rejects_another_feature_version() {
-        let text = CANONICAL.replace("feature_version=1", "feature_version=2");
+        let text = CANONICAL.replace("feature_version=1", "feature_version=3");
         assert_eq!(
             new_bundle(&text, test_support::regressor())
                 .expect_err("the version should be rejected"),
-            FormatError::FeatureVersion { found: 2 }
+            FormatError::FeatureVersion { found: 3 }
         );
+        for bundle in [bundle(), station_term_bundle(STATION_TERMS)] {
+            let site_input = bundle.site_input();
+            let bytes = bundle.to_bytes();
+            assert_eq!(
+                read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
+                FormatError::FeatureVersion { found: 3 },
+                "{site_input:?}"
+            );
+        }
     }
 
     #[test]
     fn rejects_other_feature_names() {
-        let text = CANONICAL.replace("feature_names=mj ", "feature_names=mw ");
+        let bytes = bundle().to_bytes();
+        for (name, other) in [("=mj ", "=mw "), (" log_arv ", " station_term ")] {
+            let text = CANONICAL.replace(name, other);
+            assert_ne!(text, CANONICAL, "{other}");
+
+            assert_eq!(
+                new_bundle(&text, test_support::regressor())
+                    .expect_err("the names should be rejected"),
+                FormatError::FeatureNames,
+                "{other}"
+            );
+            assert_eq!(
+                read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
+                FormatError::FeatureNames,
+                "{other}"
+            );
+        }
+        let bytes = station_term_bundle(STATION_TERMS).to_bytes();
+        let text = STATION_TERM_CANONICAL.replace(" station_term ", " log_arv ");
         assert_eq!(
-            new_bundle(&text, test_support::regressor()).expect_err("the names should be rejected"),
-            FormatError::FeatureNames
+            read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
+            FormatError::FeatureNames,
+            "log_arv in version 2"
+        );
+    }
+
+    #[test]
+    fn rejects_models_that_take_another_site_input() {
+        // A file holds the feature names of the manifest alone, so these models
+        // would be read back as taking the manifest's site input.
+        let wrong_features = FormatError::Model(ModelError::WrongFeatures { index: 10 });
+        let (classifier, regressor) = (test_support::classifier, test_support::regressor);
+        let station_term_models = ModelBundle::new(
+            manifest(CANONICAL),
+            taking_station_term(classifier()),
+            taking_station_term(regressor()),
+            slabs(),
+            None,
+        );
+        assert_eq!(
+            station_term_models.expect_err("the models should be rejected"),
+            wrong_features
+        );
+        let arv_models = ModelBundle::new(
+            manifest(STATION_TERM_CANONICAL),
+            classifier(),
+            regressor(),
+            slabs(),
+            Some(station_terms(STATION_TERMS)),
+        );
+        assert_eq!(
+            arv_models.expect_err("the models should be rejected"),
+            wrong_features
+        );
+        let one_arv_model = ModelBundle::new(
+            manifest(STATION_TERM_CANONICAL),
+            taking_station_term(classifier()),
+            regressor(),
+            slabs(),
+            Some(station_terms(STATION_TERMS)),
+        );
+        assert_eq!(
+            one_arv_model.expect_err("the regressor should be rejected"),
+            wrong_features
+        );
+    }
+
+    #[test]
+    fn checks_the_classifier_before_the_regressor() {
+        let bundle = ModelBundle::new(
+            manifest(CANONICAL),
+            taking_station_term(test_support::classifier()),
+            test_support::classifier(),
+            slabs(),
+            None,
+        );
+        assert_eq!(
+            bundle.expect_err("the models should be rejected"),
+            FormatError::Model(ModelError::WrongFeatures { index: 10 }),
+            "the regressor has the wrong objective"
+        );
+    }
+
+    #[test]
+    fn checks_the_models_before_the_hurdle_values() {
+        let text = CANONICAL.replace(
+            "hurdle_felt_probability=0.35",
+            "hurdle_felt_probability=1.5",
+        );
+        let bundle = ModelBundle::new(
+            manifest(&text),
+            test_support::classifier(),
+            taking_station_term(test_support::regressor()),
+            slabs(),
+            None,
+        );
+        assert_eq!(
+            bundle.expect_err("the regressor should be rejected"),
+            FormatError::Model(ModelError::WrongFeatures { index: 10 })
         );
     }
 
@@ -807,6 +1297,7 @@ mod tests {
             chain(leaves, Objective::Binary),
             test_support::regressor(),
             slabs(),
+            None,
         );
         assert_eq!(
             classifier.expect_err("the classifier should be rejected"),
@@ -841,6 +1332,7 @@ mod tests {
             one_leaf_trees(trees, Objective::Binary),
             test_support::regressor(),
             slabs(),
+            None,
         );
         assert_eq!(classifier.err(), limit, "the classifier");
         let regressor = new_bundle(CANONICAL, one_leaf_trees(trees, Objective::Regression));
@@ -909,12 +1401,12 @@ mod tests {
         // A file for features of another version, whose classifier this
         // library cannot read either.
         let bytes = bundle().to_bytes();
-        let text = CANONICAL.replace("feature_version=1", "feature_version=2");
+        let text = CANONICAL.replace("feature_version=1", "feature_version=3");
         let other_version = with_section(&bytes, *b"MNFT", text.as_bytes());
         let unreadable = with_section(&other_version, *b"CLSF", &[0xFF]);
         assert_eq!(
             read_error(&unreadable),
-            FormatError::FeatureVersion { found: 2 }
+            FormatError::FeatureVersion { found: 3 }
         );
     }
 
@@ -925,11 +1417,11 @@ mod tests {
         let bytes = bundle().to_bytes();
         let text = format!(
             "{}feature_params=a\n",
-            CANONICAL.replace("feature_version=1", "feature_version=2")
+            CANONICAL.replace("feature_version=1", "feature_version=3")
         );
         assert_eq!(
             read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
-            FormatError::FeatureVersion { found: 2 }
+            FormatError::FeatureVersion { found: 3 }
         );
     }
 
@@ -938,14 +1430,14 @@ mod tests {
         let bytes = bundle().to_bytes();
         let text = CANONICAL
             .replace("model_id=synthetic-2026-10\n", "")
-            .replace("feature_version=1", "feature_version=2");
+            .replace("feature_version=1", "feature_version=3");
         assert_eq!(
             Manifest::parse(&text),
             Err(ManifestError::MissingKey { key: "model_id" })
         );
         assert_eq!(
             read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
-            FormatError::FeatureVersion { found: 2 }
+            FormatError::FeatureVersion { found: 3 }
         );
     }
 
@@ -959,6 +1451,44 @@ mod tests {
                 line: CANONICAL.lines().count() + 1
             })
         );
+    }
+
+    #[test]
+    fn a_station_term_source_belongs_to_feature_version_2() {
+        let bytes = bundle().to_bytes();
+        let arv = STATION_TERM_CANONICAL.replace("feature_version=2", "feature_version=1");
+        let unknown = STATION_TERM_CANONICAL.replace("feature_version=2", "feature_version=3");
+        let missing = STATION_TERM_CANONICAL.replace("station_term_source=", "source=");
+        let cases = [
+            (
+                arv,
+                FormatError::Manifest(ManifestError::UnknownKey { line: 9 }),
+            ),
+            (unknown, FormatError::FeatureVersion { found: 3 }),
+            (
+                missing,
+                FormatError::Manifest(ManifestError::MissingKey {
+                    key: "station_term_source",
+                }),
+            ),
+        ];
+        for (text, error) in cases {
+            assert_eq!(
+                read_error(&with_section(&bytes, *b"MNFT", text.as_bytes())),
+                error
+            );
+        }
+    }
+
+    #[test]
+    fn version_errors_name_the_versions_that_are_read() {
+        for error in [
+            FormatError::UnsupportedVersion { found: 3 },
+            FormatError::FeatureVersion { found: 3 },
+        ] {
+            let text = error.to_string();
+            assert!(text.ends_with("version 3, not 1 or 2"), "{text}");
+        }
     }
 
     #[test]

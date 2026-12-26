@@ -7,7 +7,13 @@ import {beforeAll, describe, expect, it} from 'vitest';
 import {modelUsesArv} from './manifest';
 import {Model, initSync, intensityLabel} from './wasm/shindo_est';
 
+// A model that takes the ARV.
 const BUNDLE = new URL('../../tests/fixtures/bundle/', import.meta.url);
+// A model that takes the station term, with a table of station terms.
+const STATION_TERM_BUNDLE = new URL(
+  '../../tests/fixtures/station-term-bundle/',
+  import.meta.url,
+);
 // The columns that hold the inputs of a call, the same for each of its sites.
 const CALL_COLUMNS = [
   'hypocenter_latitude',
@@ -34,6 +40,7 @@ interface Call {
   siteLatitude: number[];
   siteLongitude: number[];
   siteArv: number[];
+  siteStationTerm: number[];
   status: number[];
   intensityClass: number[];
   instrumental: number[];
@@ -42,12 +49,13 @@ interface Call {
 }
 
 /**
- * Returns the calls in expected.csv, in the order of the file. Consecutive
- * rows whose first five columns have the same text belong to one call; the
- * text is compared so that rows with a NaN depth still group.
+ * Returns the calls in the expected.csv of a bundle, in the order of the
+ * file. Consecutive rows whose first five columns have the same text belong
+ * to one call; the text is compared so that rows with a NaN depth still
+ * group. A file without the site_station_term column gives 0 at every site.
  */
-function readCalls(): Call[] {
-  const lines = readFileSync(new URL('expected.csv', BUNDLE), 'utf8')
+function readCalls(bundle: URL): Call[] {
+  const lines = readFileSync(new URL('expected.csv', bundle), 'utf8')
     .split('\n')
     .map(line => line.replace(/\r$/, ''))
     .filter(line => line !== '');
@@ -81,6 +89,9 @@ function readCalls(): Call[] {
       siteLatitude: numbers('site_latitude'),
       siteLongitude: numbers('site_longitude'),
       siteArv: numbers('site_arv'),
+      siteStationTerm: header.includes('site_station_term')
+        ? numbers('site_station_term')
+        : group.map(() => 0),
       status: numbers('status'),
       intensityClass: numbers('intensity_class'),
       instrumental: numbers('instrumental'),
@@ -107,6 +118,7 @@ function cellNumber(text: string | undefined): number {
 
 describe('the WebAssembly module', () => {
   let model: Model;
+  let stationTermModel: Model;
 
   beforeAll(() => {
     initSync({
@@ -115,41 +127,78 @@ describe('the WebAssembly module', () => {
       ),
     });
     model = Model.fromBytes(readFileSync(new URL('model.bin', BUNDLE)));
+    stationTermModel = Model.fromBytes(
+      readFileSync(new URL('model.bin', STATION_TERM_BUNDLE)),
+    );
   });
 
-  it('predictions match expected.csv', () => {
-    const calls = readCalls();
-    expect(calls.length).toBeGreaterThan(1);
-    for (const [index, call] of calls.entries()) {
-      const prediction = model.predict(
-        call.latitude,
-        call.longitude,
-        call.depth,
-        call.magnitude,
-        Float64Array.from(call.siteLatitude),
-        Float64Array.from(call.siteLongitude),
-        Float64Array.from(call.siteArv),
-        call.offset,
-      );
-      // toEqual compares numbers by Object.is, so NaN matches NaN and 0 does
-      // not match -0.
-      try {
-        for (const name of RESULT_ARRAYS) {
-          expect(
-            Array.from(prediction[name]),
-            `call ${index + 1}, ${name}`,
-          ).toEqual(call[name]);
+  // The models are opened in beforeAll, after the cases are listed.
+  it.each([
+    ['the ARV', BUNDLE, () => model],
+    ['the station term', STATION_TERM_BUNDLE, () => stationTermModel],
+  ])(
+    'predictions of the model that takes %s match expected.csv',
+    (_, bundle, fixtureModel) => {
+      const fixture = fixtureModel();
+      const calls = readCalls(bundle);
+      expect(calls.length).toBeGreaterThan(1);
+      for (const [index, call] of calls.entries()) {
+        const prediction = fixture.predict(
+          call.latitude,
+          call.longitude,
+          call.depth,
+          call.magnitude,
+          Float64Array.from(call.siteLatitude),
+          Float64Array.from(call.siteLongitude),
+          Float64Array.from(call.siteArv),
+          Float64Array.from(call.siteStationTerm),
+          call.offset,
+        );
+        // toEqual compares numbers by Object.is, so NaN matches NaN and 0
+        // does not match -0.
+        try {
+          for (const name of RESULT_ARRAYS) {
+            expect(
+              Array.from(prediction[name]),
+              `call ${index + 1}, ${name}`,
+            ).toEqual(call[name]);
+          }
+        } finally {
+          prediction.free();
         }
-      } finally {
-        prediction.free();
       }
-    }
-  });
+    },
+  );
 
   it('the fixture model asks for an ARV table', () => {
     // Its arv_source starts with "None", which is not the lower-case none
     // that marks models trained without the ARV.
-    expect(modelUsesArv(model.manifest)).toBe(true);
+    expect(modelUsesArv(model)).toBe(true);
+  });
+
+  it('the station term fixture model does not ask for an ARV table', () => {
+    expect(modelUsesArv(stationTermModel)).toBe(false);
+  });
+
+  it('usesStationTerm tells which site input the model takes', () => {
+    expect(model.usesStationTerm).toBe(false);
+    expect(stationTermModel.usesStationTerm).toBe(true);
+  });
+
+  it('stationTerm looks up the table by the exact number', () => {
+    expect(stationTermModel.stationTerm('9990001')).toBe(0.4);
+    expect(stationTermModel.stationTerm('9990002')).toBe(-0.3);
+    // The leading zero is part of the number.
+    expect(stationTermModel.stationTerm('0990003')).toBe(0.125);
+    expect(stationTermModel.stationTerm('990003')).toBe(0);
+    expect(stationTermModel.stationTerm('1234567')).toBe(0);
+    expect(stationTermModel.stationTerm('')).toBe(0);
+    expect(stationTermModel.stationTerm(' 9990001')).toBe(0);
+  });
+
+  it('stationTerm gives 0 for a model that takes the ARV', () => {
+    expect(model.stationTerm('9990001')).toBe(0);
+    expect(model.stationTerm('1234567')).toBe(0);
   });
 
   it('fromBytes rejects a file that is not a model', () => {
@@ -161,7 +210,11 @@ describe('the WebAssembly module', () => {
   });
 
   it('predict rejects arrays of different lengths', () => {
-    const predictOneSite = (siteLongitude: number[], siteArv: number[]) => {
+    const predictOneSite = (
+      siteLongitude: number[],
+      siteArv: number[],
+      siteStationTerm: number[],
+    ) => {
       model.predict(
         /* latitude= */ 35,
         /* longitude= */ 140,
@@ -170,14 +223,21 @@ describe('the WebAssembly module', () => {
         /* siteLatitude= */ Float64Array.of(35),
         Float64Array.from(siteLongitude),
         Float64Array.from(siteArv),
+        Float64Array.from(siteStationTerm),
         /* offset= */ 0,
       );
     };
     expect(() => {
-      predictOneSite([140, 141], [1]);
+      predictOneSite([140, 141], [1], [0]);
     }).toThrow('differ in length');
     expect(() => {
-      predictOneSite([140], [1, 2]);
+      predictOneSite([140], [1, 2], [0]);
+    }).toThrow('differ in length');
+    expect(() => {
+      predictOneSite([140], [1], [0, 0]);
+    }).toThrow('differ in length');
+    expect(() => {
+      predictOneSite([140], [1], []);
     }).toThrow('differ in length');
   });
 

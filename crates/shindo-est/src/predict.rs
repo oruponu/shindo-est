@@ -5,7 +5,7 @@ use std::panic;
 use std::sync::OnceLock;
 use std::thread::{self, ScopedJoinHandle};
 
-use crate::features::{self, FEATURE_COUNT, FEATURE_NAMES};
+use crate::features::{self, FEATURE_COUNT, SiteInput};
 use crate::forest::Forest;
 use crate::hurdle::{self, HurdleParams};
 use crate::input::{Hypocenter, Site};
@@ -80,7 +80,7 @@ pub enum PointStatus {
     Ok = 0,
     /// The call is out of scope, as with an unknown depth or magnitude.
     OutOfScope = 1,
-    /// The site has an invalid latitude, longitude, or ARV.
+    /// The site has an invalid latitude, longitude, ARV, or station term.
     InvalidInput = 2,
 }
 
@@ -128,28 +128,33 @@ pub struct Predictor {
     regressor: Forest,
     slabs: SlabGeometry,
     hurdle: HurdleParams,
+    site_input: SiteInput,
 }
 
 impl Predictor {
     /// Combines a felt classifier and an intensity regressor with the slab
     /// geometry for their features and the hurdle settings.
     ///
+    /// The predictions use the [`SiteInput`] whose feature names both models
+    /// have.
+    ///
     /// # Errors
     ///
     /// Checks the classifier, then the regressor, then `hurdle`, and returns
     /// [`ModelError::WrongObjective`] when the classifier is not a
     /// [`Objective::Binary`] model or the regressor not a
-    /// [`Objective::Regression`] model, [`ModelError::WrongFeatures`] when a
-    /// model's feature names are not [`FEATURE_NAMES`] in their order, and
-    /// [`ModelError::InvalidHurdleParams`] when `hurdle` is not valid.
+    /// [`Objective::Regression`] model, [`ModelError::WrongFeatures`] when the
+    /// models' feature names are not those of one [`SiteInput`] in their order,
+    /// and [`ModelError::InvalidHurdleParams`] when `hurdle` is not valid.
     pub fn new(
         classifier: Model,
         regressor: Model,
         slabs: SlabGeometry,
         hurdle: HurdleParams,
     ) -> Result<Self, ModelError> {
-        check_model(&classifier, Objective::Binary)?;
-        check_model(&regressor, Objective::Regression)?;
+        let site_input = site_input_of(&classifier);
+        check_model(&classifier, Objective::Binary, site_input)?;
+        check_model(&regressor, Objective::Regression, site_input)?;
         if !hurdle.is_valid() {
             return Err(ModelError::InvalidHurdleParams);
         }
@@ -158,7 +163,15 @@ impl Predictor {
             regressor: regressor.into_forest(),
             slabs,
             hurdle,
+            site_input,
         })
+    }
+
+    /// Returns which value of a site the models take as feature 10. The other
+    /// one must still be valid.
+    #[must_use]
+    pub fn site_input(&self) -> SiteInput {
+        self.site_input
     }
 
     /// Returns the hurdle settings.
@@ -188,7 +201,7 @@ impl Predictor {
     /// Predicts the intensity at each site, returning one result per site in
     /// the order of `sites`.
     ///
-    /// A site with an invalid latitude, longitude, or ARV gets
+    /// A site with an invalid latitude, longitude, ARV, or station term gets
     /// [`PointStatus::InvalidInput`], and the other sites are still predicted.
     /// When the call is out of scope, the other sites get
     /// [`PointStatus::OutOfScope`].
@@ -312,7 +325,12 @@ impl Predictor {
             if let Scope::OutOfScope(_) = call_scope {
                 out[index].status = PointStatus::OutOfScope;
             } else {
-                rows.extend_from_slice(&features::compute(hypocenter, site, &self.slabs));
+                rows.extend_from_slice(&features::compute(
+                    hypocenter,
+                    site,
+                    &self.slabs,
+                    self.site_input,
+                ));
                 computed.push(index);
             }
         }
@@ -336,9 +354,22 @@ impl Predictor {
     }
 }
 
+/// Returns the site input that a model's feature names state, or else the ARV.
+fn site_input_of(model: &Model) -> SiteInput {
+    let station_term = SiteInput::StationTerm.feature_names()[features::SITE_INPUT_COLUMN];
+    match model.feature_names().get(features::SITE_INPUT_COLUMN) {
+        Some(name) if name == station_term => SiteInput::StationTerm,
+        _ => SiteInput::Arv,
+    }
+}
+
 /// Checks that a model has `objective` and takes the features predictions
-/// compute.
-fn check_model(model: &Model, objective: Objective) -> Result<(), ModelError> {
+/// compute with `site_input`.
+pub(crate) fn check_model(
+    model: &Model,
+    objective: Objective,
+    site_input: SiteInput,
+) -> Result<(), ModelError> {
     if model.objective() != objective {
         return Err(ModelError::WrongObjective {
             expected: objective,
@@ -348,7 +379,7 @@ fn check_model(model: &Model, objective: Objective) -> Result<(), ModelError> {
     let names = model.feature_names();
     let differing = names
         .iter()
-        .zip(FEATURE_NAMES)
+        .zip(site_input.feature_names())
         .position(|(name, expected)| name != expected);
     if let Some(index) = differing {
         return Err(ModelError::WrongFeatures { index });
@@ -363,7 +394,7 @@ fn check_model(model: &Model, objective: Objective) -> Result<(), ModelError> {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use crate::features::{FEATURE_COUNT, FEATURE_NAMES};
+    use crate::features::{FEATURE_COUNT, SiteInput};
     use crate::forest::{Forest, Tree};
     use crate::input::Site;
     use crate::model::{Model, Objective};
@@ -371,7 +402,8 @@ pub(crate) mod test_support {
     const INVALID_SITE_PERIOD: usize = 97;
 
     fn feature_index(name: &str) -> u32 {
-        let index = FEATURE_NAMES
+        let index = SiteInput::Arv
+            .feature_names()
             .iter()
             .position(|&candidate| candidate == name)
             .expect("the name should be a feature");
@@ -392,7 +424,7 @@ pub(crate) mod test_support {
 
     fn model(trees: Vec<Tree>, objective: Objective) -> Model {
         let forest = Forest::new(FEATURE_COUNT, trees).expect("the forest should be valid");
-        let names: Vec<String> = FEATURE_NAMES.map(String::from).to_vec();
+        let names = SiteInput::Arv.feature_names().map(String::from).to_vec();
         Model::new(forest, objective, names).expect("the model should be valid")
     }
 
@@ -427,6 +459,7 @@ pub(crate) mod test_support {
                 latitude,
                 longitude,
                 arv,
+                station_term: 0.0,
             });
             latitude += 0.01;
             longitude += 0.007;
@@ -443,7 +476,6 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::FEATURE_NAMES;
     use crate::forest::Tree;
     use crate::model::Objective;
     use crate::slab::test_support;
@@ -467,21 +499,23 @@ mod tests {
         latitude: 36.5,
         longitude: 140.5,
         arv: 1.0,
+        station_term: 0.0,
     };
 
     // Logit of the one-leaf classifier, far above the felt boundary.
     const CLASSIFIER_LEAF: f64 = 10.0;
 
     fn feature_index(name: &str) -> u32 {
-        let index = FEATURE_NAMES
+        let index = SiteInput::Arv
+            .feature_names()
             .iter()
             .position(|&candidate| candidate == name)
             .expect("the name should be a feature");
         u32::try_from(index).expect("the index should fit in u32")
     }
 
-    fn feature_names() -> Vec<String> {
-        FEATURE_NAMES.map(String::from).to_vec()
+    fn feature_names(site_input: SiteInput) -> Vec<String> {
+        site_input.feature_names().map(String::from).to_vec()
     }
 
     fn model(forest: Forest, objective: Objective, feature_names: Vec<String>) -> Model {
@@ -498,23 +532,41 @@ mod tests {
         model(
             one_leaf(FEATURE_COUNT, logit),
             Objective::Binary,
-            feature_names(),
+            feature_names(SiteInput::Arv),
         )
     }
 
     // One split on feature `name`: at or below `threshold` gives 1, above gives 3.
     fn split_on(name: &str, threshold: f64) -> Model {
-        let tree = Tree::new(
-            &[feature_index(name)],
-            &[threshold],
-            &[0],
-            &[-1],
-            &[-2],
-            &[1.0, 3.0],
+        model(
+            split_forest(feature_index(name), threshold),
+            Objective::Regression,
+            feature_names(SiteInput::Arv),
         )
-        .expect("the tree should be valid");
-        let forest = Forest::new(FEATURE_COUNT, vec![tree]).expect("the forest should be valid");
-        model(forest, Objective::Regression, feature_names())
+    }
+
+    fn split_forest(feature: u32, threshold: f64) -> Forest {
+        let tree = Tree::new(&[feature], &[threshold], &[0], &[-1], &[-2], &[1.0, 3.0])
+            .expect("the tree should be valid");
+        Forest::new(FEATURE_COUNT, vec![tree]).expect("the forest should be valid")
+    }
+
+    /// The regressor gives 3 where the site's value in column 10 is above 1,
+    /// which is an ARV above 10 or a station term above 1.
+    fn site_value_predictor(site_input: SiteInput) -> Predictor {
+        new_predictor(
+            model(
+                one_leaf(FEATURE_COUNT, CLASSIFIER_LEAF),
+                Objective::Binary,
+                feature_names(site_input),
+            ),
+            model(
+                split_forest(10, 1.0),
+                Objective::Regression,
+                feature_names(site_input),
+            ),
+        )
+        .expect("the predictor should be valid")
     }
 
     fn predictor_with(regressor: Model) -> Predictor {
@@ -595,6 +647,53 @@ mod tests {
         assert_eq!(regressions[0], 1.0, "{regressions:?}");
         assert!(regressions[1].is_nan(), "{regressions:?}");
         assert_eq!(regressions[2..], [3.0, 1.0, 3.0], "{regressions:?}");
+    }
+
+    #[test]
+    fn only_the_site_input_of_the_models_changes_the_result() {
+        let high_arv = Site { arv: 100.0, ..SITE };
+        let high_station_term = Site {
+            station_term: 2.0,
+            ..SITE
+        };
+        let cases = [
+            (SiteInput::Arv, [1.0, 3.0, 1.0]),
+            (SiteInput::StationTerm, [1.0, 1.0, 3.0]),
+        ];
+        for (site_input, expected) in cases {
+            let predictor = site_value_predictor(site_input);
+            assert_eq!(predictor.site_input(), site_input);
+
+            let results = predictor
+                .predict(
+                    &HYPOCENTER,
+                    &[SITE, high_arv, high_station_term],
+                    &Options::default(),
+                )
+                .expect("the call should be valid");
+            let regressions: Vec<f64> = results.iter().map(|result| result.regression).collect();
+            assert_eq!(regressions, expected, "{site_input:?}");
+        }
+    }
+
+    #[test]
+    fn invalid_site_value_is_invalid_input_even_when_unused() {
+        let sites = [
+            Site { arv: 0.0, ..SITE },
+            Site {
+                station_term: f64::NAN,
+                ..SITE
+            },
+        ];
+        for site_input in [SiteInput::Arv, SiteInput::StationTerm] {
+            let results = site_value_predictor(site_input)
+                .predict(&HYPOCENTER, &sites, &Options::default())
+                .expect("the call should be valid");
+            assert_eq!(results.len(), sites.len(), "{site_input:?}");
+            for result in &results {
+                assert_without_values(result, PointStatus::InvalidInput);
+            }
+        }
     }
 
     #[test]
@@ -734,7 +833,7 @@ mod tests {
         let far = Site {
             latitude: -35.0,
             longitude: -170.0,
-            arv: 1.0,
+            ..SITE
         };
         let results = predict(&HYPOCENTER, &[far]);
 
@@ -747,28 +846,82 @@ mod tests {
 
     #[test]
     fn rejects_models_with_other_features() {
-        let mut swapped = feature_names();
-        swapped.swap(0, 1);
-        let mut longer = feature_names();
-        longer.push("extra".to_owned());
-        let shorter = feature_names()[..FEATURE_COUNT - 1].to_vec();
-        let mut padded = feature_names();
-        padded[0].push('\u{a0}');
-        let cases = [
-            (swapped, FEATURE_COUNT, 0),
-            (padded, FEATURE_COUNT, 0),
-            (longer, FEATURE_COUNT + 1, FEATURE_COUNT),
-            (shorter, FEATURE_COUNT - 1, FEATURE_COUNT - 1),
-        ];
-        for (names, feature_count, index) in cases {
-            let error = Err(ModelError::WrongFeatures { index });
-            let other = |objective| model(one_leaf(feature_count, 1.0), objective, names.clone());
+        for site_input in [SiteInput::Arv, SiteInput::StationTerm] {
+            let names = feature_names(site_input);
+            let mut swapped = names.clone();
+            swapped.swap(0, 1);
+            let mut longer = names.clone();
+            longer.push("extra".to_owned());
+            let shorter = names[..FEATURE_COUNT - 1].to_vec();
+            let without_site_value = names[..10].to_vec();
+            let mut padded = names.clone();
+            padded[0].push('\u{a0}');
+            let mut other_site_value = names.clone();
+            other_site_value[10] = "vs30".to_owned();
+            let cases = [
+                (swapped, FEATURE_COUNT, 0),
+                (padded, FEATURE_COUNT, 0),
+                (other_site_value, FEATURE_COUNT, 10),
+                (longer, FEATURE_COUNT + 1, FEATURE_COUNT),
+                (shorter, FEATURE_COUNT - 1, FEATURE_COUNT - 1),
+                (without_site_value, 10, 10),
+            ];
+            let right = |objective| model(one_leaf(FEATURE_COUNT, 1.0), objective, names.clone());
+            for (names, feature_count, index) in cases {
+                let error = Err(ModelError::WrongFeatures { index });
+                let other =
+                    |objective| model(one_leaf(feature_count, 1.0), objective, names.clone());
 
-            let as_classifier = new_predictor(other(Objective::Binary), split_on("mj", 5.0));
-            assert_eq!(as_classifier.map(|_| ()), error, "{names:?}");
-            let as_regressor = new_predictor(classifier(1.0), other(Objective::Regression));
-            assert_eq!(as_regressor.map(|_| ()), error, "{names:?}");
+                let as_classifier =
+                    new_predictor(other(Objective::Binary), right(Objective::Regression));
+                assert_eq!(as_classifier.map(|_| ()), error, "{names:?}");
+                let as_regressor =
+                    new_predictor(right(Objective::Binary), other(Objective::Regression));
+                assert_eq!(as_regressor.map(|_| ()), error, "{names:?}");
+            }
         }
+    }
+
+    #[test]
+    fn rejects_models_that_take_different_site_inputs() {
+        let one_leaf_model = |objective, site_input| {
+            model(
+                one_leaf(FEATURE_COUNT, 1.0),
+                objective,
+                feature_names(site_input),
+            )
+        };
+        let cases = [
+            (SiteInput::Arv, SiteInput::StationTerm),
+            (SiteInput::StationTerm, SiteInput::Arv),
+        ];
+        for (of_classifier, of_regressor) in cases {
+            let predictor = new_predictor(
+                one_leaf_model(Objective::Binary, of_classifier),
+                one_leaf_model(Objective::Regression, of_regressor),
+            );
+            assert_eq!(
+                predictor.map(|_| ()),
+                Err(ModelError::WrongFeatures { index: 10 }),
+                "{of_classifier:?}, {of_regressor:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_the_objective_before_the_features() {
+        let regressor = model(
+            one_leaf(FEATURE_COUNT, 1.0),
+            Objective::Binary,
+            feature_names(SiteInput::StationTerm),
+        );
+        assert_eq!(
+            new_predictor(classifier(1.0), regressor).map(|_| ()),
+            Err(ModelError::WrongObjective {
+                expected: Objective::Regression,
+                found: Objective::Binary,
+            })
+        );
     }
 
     #[test]

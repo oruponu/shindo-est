@@ -25,7 +25,7 @@ public class LibraryTests
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         Assert.IsNotNull(informational);
         string expected = informational.Split('+')[0];
-        Assert.AreEqual("0.1.0", expected);
+        Assert.AreEqual("0.2.0", expected);
         Assert.AreEqual(expected, Library.Version);
     }
 
@@ -33,12 +33,12 @@ public class LibraryTests
     public void AnotherAbiVersionIsRejected()
     {
         var error = Assert.ThrowsExactly<IncompatibleLibraryException>(
-            () => Library.CheckAbiVersion(2));
-        Assert.AreEqual(2, error.ActualAbiVersion);
-        StringAssert.Contains(error.Message, "ABI version 2");
-        StringAssert.Contains(error.Message, "supports ABI version 1");
+            () => Library.CheckAbiVersion(1));
+        Assert.AreEqual(1, error.ActualAbiVersion);
+        StringAssert.Contains(error.Message, "ABI version 1");
+        StringAssert.Contains(error.Message, "supports ABI version 2");
         StringAssert.Contains(error.Message, "shindo_est_ffi");
-        Library.CheckAbiVersion(1);
+        Library.CheckAbiVersion(2);
     }
 
     [TestMethod]

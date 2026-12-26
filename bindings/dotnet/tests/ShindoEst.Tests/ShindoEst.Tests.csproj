@@ -20,6 +20,10 @@
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../../tests/fixtures/bundle/expected.csv" Link="expected.csv"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../tests/fixtures/station-term-bundle/model.bin"
+          Link="station-term-model.bin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../tests/fixtures/station-term-bundle/expected.csv"
+          Link="station-term-expected.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Only the copy to the output fails, so that format and the library's own
        build work without a native library. -->

@@ -437,6 +437,21 @@ class EvaluateTest(_Directory):
 
         self.assertFalse(self.out.exists())
 
+    def test_evaluate_refuses_another_library_version(self):
+        with mock.patch.object(shindo_est, "__version__", "0.1.0"):
+            self._evaluate()
+        before = self._files()
+
+        with (
+            mock.patch.object(shindo_est, "__version__", "0.2.0"),
+            self.assertRaisesRegex(
+                final.FinalRunError, r"other inputs \(shindo_est\)"
+            ),
+        ):
+            self._evaluate()
+
+        self.assertEqual(self._files(), before)
+
     def test_evaluate_compares_the_inputs_before_reading_them(self):
         self._evaluate()
         before = self._files()
@@ -618,6 +633,80 @@ class BuildTest(_Directory):
         ):
             self._build()
 
+        self.assertFalse((self.out / "model").exists())
+
+    def test_build_accepts_an_evaluation_by_a_verified_version(self):
+        with mock.patch.object(shindo_est, "__version__", "0.1.0"):
+            self._evaluate()
+        before = self._files()
+
+        with mock.patch.object(shindo_est, "__version__", "0.2.0"):
+            self._build()
+
+        self.assertEqual(self._build_record()["inputs"]["shindo_est"], "0.2.0")
+        self.assertEqual(self._files(), before)
+
+    def test_build_refuses_other_inputs_with_a_verified_version(self):
+        with mock.patch.object(shindo_est, "__version__", "0.1.0"):
+            self._evaluate()
+        before = self._files()
+        settings = dataclasses.replace(_SETTINGS, max_delta_step=10.0)
+
+        with (
+            mock.patch.object(shindo_est, "__version__", "0.2.0"),
+            mock.patch.object(final, "SETTINGS", settings),
+            self.assertRaisesRegex(
+                final.FinalRunError, r"other inputs \(settings\);"
+            ),
+        ):
+            self._build()
+
+        self.assertEqual(self._files(), before)
+        self.assertFalse((self.out / "model").exists())
+
+    def test_build_refuses_an_evaluation_by_an_unverified_version(self):
+        self._evaluate()
+        path = self.evaluation / runs.RECORD
+        record = json.loads(path.read_text())
+        for recorded, current in (
+            ("0.0.9", "0.2.0"),
+            ("0.1.0", "0.3.0"),
+            ("0.2.0", "0.1.0"),
+        ):
+            with self.subTest(recorded=recorded, current=current):
+                record["inputs"]["shindo_est"] = recorded
+                path.write_text(json.dumps(record))
+                before = self._files()
+
+                with (
+                    mock.patch.object(shindo_est, "__version__", current),
+                    self.assertRaisesRegex(
+                        final.FinalRunError, r"other inputs \(shindo_est\)"
+                    ),
+                ):
+                    self._build()
+
+                self.assertEqual(self._files(), before)
+                self.assertFalse((self.out / "model").exists())
+
+    def test_build_checks_the_features_before_the_evaluation(self):
+        with mock.patch.object(shindo_est, "__version__", "0.1.0"):
+            self._evaluate()
+        before = self._files()
+        failing = mock.patch.object(
+            features,
+            "check_extension",
+            side_effect=features.StaleExtensionError("stale"),
+        )
+
+        with (
+            mock.patch.object(shindo_est, "__version__", "0.3.0"),
+            failing,
+            self.assertRaises(features.StaleExtensionError),
+        ):
+            self._build()
+
+        self.assertEqual(self._files(), before)
         self.assertFalse((self.out / "model").exists())
 
     def test_build_resumes_with_the_same_inputs(self):

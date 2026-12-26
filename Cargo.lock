@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "shindo-est"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "sha2",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "shindo-est-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "shindo-est-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cbindgen",
  "shindo-est",
@@ -479,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "shindo-est-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "numpy",
  "pyo3",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "shindo-est-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "shindo-est",
  "wasm-bindgen",

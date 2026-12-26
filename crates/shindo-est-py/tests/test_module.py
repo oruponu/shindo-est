@@ -15,6 +15,8 @@ import unittest
 import shindo_est
 
 _STUB = pathlib.Path(__file__).resolve().parents[1] / "shindo_est.pyi"
+# The default that `_parameters` gives a parameter without one.
+_REQUIRED = "(required)"
 
 
 def _is_public(name):
@@ -38,6 +40,100 @@ def _defined_names(body):
         elif isinstance(node, ast.AnnAssign):
             names.add(node.target.id)
     return names
+
+
+def _stub_parameters(function):
+    """Returns the parameters of a stub function, as `_parameters` does.
+
+    Args:
+        function: The `ast.FunctionDef` of the function.
+
+    Returns:
+        A list with the name, kind, and default of each parameter.
+    """
+    args = function.args
+    positional = [
+        (arg, inspect.Parameter.POSITIONAL_ONLY) for arg in args.posonlyargs
+    ] + [(arg, inspect.Parameter.POSITIONAL_OR_KEYWORD) for arg in args.args]
+    if positional and positional[0][0].arg in ("self", "cls"):
+        positional = positional[1:]
+    defaults = [_REQUIRED] * (len(positional) - len(args.defaults))
+    defaults += [ast.literal_eval(value) for value in args.defaults]
+    parameters = [
+        (arg.arg, kind.description, default)
+        for (arg, kind), default in zip(positional, defaults)
+    ]
+    if args.vararg is not None:
+        parameters.append(
+            (
+                args.vararg.arg,
+                inspect.Parameter.VAR_POSITIONAL.description,
+                _REQUIRED,
+            )
+        )
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        value = _REQUIRED if default is None else ast.literal_eval(default)
+        parameters.append(
+            (arg.arg, inspect.Parameter.KEYWORD_ONLY.description, value)
+        )
+    if args.kwarg is not None:
+        parameters.append(
+            (
+                args.kwarg.arg,
+                inspect.Parameter.VAR_KEYWORD.description,
+                _REQUIRED,
+            )
+        )
+    return parameters
+
+
+def _parameters(function):
+    """Returns the parameters of a function of the module.
+
+    Args:
+        function: The function or method.
+
+    Returns:
+        A list with the name of each parameter, its kind as
+        `inspect.Parameter.kind.description` words it, such as
+        "positional-only", and its default, or `_REQUIRED` when it has none.
+        `self` is left out.
+    """
+    parameters = []
+    for parameter in inspect.signature(function).parameters.values():
+        if parameter.name == "self":
+            continue
+        default = parameter.default
+        if default is inspect.Parameter.empty:
+            default = _REQUIRED
+        parameters.append((parameter.name, parameter.kind.description, default))
+    return parameters
+
+
+def _stub_functions():
+    """Yields the public functions and methods of the stub.
+
+    Properties and special methods are left out.
+
+    Yields:
+        The dotted name of each function, as in `Model.predict`, and its
+        `ast.FunctionDef`.
+    """
+    for node in _stub_tree().body:
+        if isinstance(node, ast.FunctionDef) and _is_public(node.name):
+            yield node.name, node
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for member in node.body:
+            if not isinstance(member, ast.FunctionDef):
+                continue
+            decorators = [
+                decorator.id
+                for decorator in member.decorator_list
+                if isinstance(decorator, ast.Name)
+            ]
+            if _is_public(member.name) and "property" not in decorators:
+                yield f"{node.name}.{member.name}", member
 
 
 def _module_names():
@@ -127,6 +223,18 @@ class StubTest(unittest.TestCase):
                 }
                 members = {name for name in vars(cls) if _is_public(name)}
                 self.assertEqual(stub_members, members)
+
+    def test_stub_parameters_match_the_functions(self):
+        names = []
+        for name, node in _stub_functions():
+            names.append(name)
+            with self.subTest(name=name):
+                function = shindo_est
+                for part in name.split("."):
+                    function = getattr(function, part)
+                self.assertEqual(_stub_parameters(node), _parameters(function))
+        self.assertIn("Model.predict", names)
+        self.assertIn("Model.station_term", names)
 
     def test_public_objects_have_docstrings(self):
         for name in _module_names():

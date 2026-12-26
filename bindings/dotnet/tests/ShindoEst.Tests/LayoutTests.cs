@@ -16,7 +16,7 @@ public class LayoutTests
     public void StructsMatchTheCLayout()
     {
         Assert.AreEqual(32, Unsafe.SizeOf<Hypocenter>());
-        Assert.AreEqual(24, Unsafe.SizeOf<Site>());
+        Assert.AreEqual(32, Unsafe.SizeOf<Site>());
         Assert.AreEqual(32, Unsafe.SizeOf<SiteResult>());
         Assert.AreEqual(24, Unsafe.SizeOf<Native.Options>());
 
@@ -30,7 +30,8 @@ public class LayoutTests
             typeof(Site),
             ("<Latitude>k__BackingField", typeof(double), 0),
             ("<Longitude>k__BackingField", typeof(double), 8),
-            ("<Arv>k__BackingField", typeof(double), 16));
+            ("<Arv>k__BackingField", typeof(double), 16),
+            ("<StationTerm>k__BackingField", typeof(double), 24));
         CheckFields(
             typeof(SiteResult),
             ("<Status>k__BackingField", typeof(SiteStatus), 0),

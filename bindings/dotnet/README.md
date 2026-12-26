@@ -1,15 +1,15 @@
 # ShindoEst for .NET
 
-This folder contains the .NET binding for shindo-est: the `ShindoEst` package (version 0.1.0, target framework `net10.0`) and its tests. The package calls functions in the `shindo_est_ffi` shared library through the [C ABI](../../README.md#c-abi) and bundles the library for six runtime identifiers: `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-x64`, and `osx-arm64`. The Linux libraries are built on Ubuntu 24.04 and require glibc 2.34 or later and `libgcc_s.so.1`; musl-based distributions such as Alpine are not supported. The package is built in continuous integration (CI) but is not published to any package feed. It does not contain a model file.
+This folder contains the .NET binding for shindo-est: the `ShindoEst` package (version 0.2.0, target framework `net10.0`) and its tests. The package calls functions in the `shindo_est_ffi` shared library through the [C ABI](../../README.md#c-abi) and bundles the library for six runtime identifiers: `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-x64`, and `osx-arm64`. The Linux libraries are built on Ubuntu 24.04 and require glibc 2.34 or later and `libgcc_s.so.1`; musl-based distributions such as Alpine are not supported. The package is built in continuous integration (CI) but is not published to any package feed. It does not contain a model file.
 
-The public API is in [src/ShindoEst](src/ShindoEst): `Model` (`Open`, `FromBytes`, `Predict`, `ModelId`, `Manifest`, `Dispose`), `Library` (`Version`, `AbiVersion`, `SupportedAbiVersion`), `Intensity`, and the types `Hypocenter`, `Site`, `SiteResult`, and `SiteStatus`. See the [README](../../README.md#net) at the repository root for an example.
+The public API is in [src/ShindoEst](src/ShindoEst). It includes `Model` (`Open`, `FromBytes`, `Predict`, `StationTerm`, `ModelId`, `Manifest`, `Dispose`), `Library` (`Version`, `AbiVersion`, `SupportedAbiVersion`), `Intensity`, and the types `Hypocenter`, `Site`, `SiteResult`, and `SiteStatus`. See the [README](../../README.md#net) at the repository root for an example, the meaning of each input, and the changes from 0.1.0.
 
 ## Contents
 
 | Path | Contents |
 |---|---|
 | `src/ShindoEst` | The library and its package definition. |
-| `tests/ShindoEst.Tests` | Unit tests. They also check the predictions against [tests/fixtures/bundle/expected.csv](../../tests/fixtures/bundle/expected.csv) bit for bit. |
+| `tests/ShindoEst.Tests` | Unit tests. They also check the predictions bit for bit against [tests/fixtures/bundle/expected.csv](../../tests/fixtures/bundle/expected.csv) and [tests/fixtures/station-term-bundle/expected.csv](../../tests/fixtures/station-term-bundle/expected.csv), treating two NaN values as equal. |
 | `tests/ShindoEst.PackageCheck` | A console program that restores `ShindoEst` from the local feed in its `packages/` folder (see its `nuget.config`) and runs the same check, so the native library can come only from the package. |
 | `tests/Shared` | Code shared by the two test projects. |
 | `global.json` | Pins the SDK (10.0.400, with roll-forward to the latest patch) and the MSTest SDK. |
@@ -49,20 +49,21 @@ dotnet pack src/ShindoEst -c Release -p:NativeAssetsDirectory=/path/to/native-as
 
 `dotnet pack` fails and lists the missing files if a library is absent. A relative path in `NativeAssetsDirectory` is resolved against the directory from which `dotnet` is run.
 
-In CI, the `test` job of [.github/workflows/ci.yml](../../.github/workflows/ci.yml) uploads one `native-<rid>` artifact per platform, each with the library, `LICENSE`, and `THIRD-PARTY-NOTICES.txt`. The `pack` job arranges them in this layout, builds the package, checks its contents and the imports of the two Windows DLLs, and uploads it as the `ShindoEst-nupkg` artifact, which is kept for one day. The `package` job then runs PackageCheck on each platform.
+In CI, the `test` job of [.github/workflows/ci.yml](../../.github/workflows/ci.yml) uploads one `native-<rid>` artifact per platform, each with the library, `LICENSE`, and `THIRD-PARTY-NOTICES.txt`. The `pack` job arranges them in this layout, builds the package, checks its contents and the imports of the two Windows DLLs, and uploads it as the `ShindoEst-nupkg` artifact, which is kept for one day. The `package` job then runs PackageCheck on each platform for both fixtures (`tests/fixtures/bundle` and `tests/fixtures/station-term-bundle`).
 
 ## Run PackageCheck
 
-Copy the `.nupkg` into `tests/ShindoEst.PackageCheck/packages/` (the folder is ignored by Git) and run PackageCheck with an empty global packages folder, because NuGet does not extract a package again when that folder already contains a package with the same ID and version:
+From the repository root, create `bindings/dotnet/tests/ShindoEst.PackageCheck/packages/` if it does not exist, and copy the `.nupkg` into it (the folder is ignored by Git). NuGet does not extract a package again if the global packages folder already contains a package with the same ID and version, so start with an empty global packages folder and use it for both runs of PackageCheck:
 
 ```sh
 cd bindings/dotnet
 export NUGET_PACKAGES="$(mktemp -d)"
 export SHINDO_EST_EXPECTED_ARCH=x64   # or arm64
 dotnet run --project tests/ShindoEst.PackageCheck -c Release -- ../../tests/fixtures/bundle
+dotnet run --project tests/ShindoEst.PackageCheck -c Release -- ../../tests/fixtures/station-term-bundle
 ```
 
-It prints the ABI version, the library version, the process architecture, and the runtime identifier, and ends with `package check: ok (<rows> rows)` when every row of `expected.csv` matches. The project fails before it runs if the restored package is not the one in `packages/`.
+Each run checks the fixture in the given folder. It prints the ABI version, the library version, the process architecture, and the runtime identifier. It ends with `package check: ok (<rows> rows)` when the predictions match the expected results in every row of `expected.csv`. The project fails before it runs if the restored package is not the one in `packages/`.
 
 ## Windows libraries
 

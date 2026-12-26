@@ -20,7 +20,9 @@ internal static class CallInputs
     /// <summary>The sites of <paramref name="rows"/>, in order.</summary>
     internal static Site[] SitesOf(IEnumerable<ExpectedCsv.Row> rows)
     {
-        return rows.Select(row => new Site(row.SiteLatitude, row.SiteLongitude, row.SiteArv))
+        return rows.Select(
+                row => new Site(
+                    row.SiteLatitude, row.SiteLongitude, row.SiteArv, row.SiteStationTerm))
             .ToArray();
     }
 

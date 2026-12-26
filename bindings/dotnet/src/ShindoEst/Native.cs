@@ -63,6 +63,12 @@ internal static unsafe partial class Native
     [LibraryImport(LibraryName, EntryPoint = "shindo_est_model_manifest")]
     internal static partial nint ModelManifest(ModelHandle model);
 
+    [LibraryImport(
+        LibraryName, EntryPoint = "shindo_est_model_station_term",
+        StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int ModelStationTerm(
+        ModelHandle model, string number, out double term);
+
     [LibraryImport(LibraryName, EntryPoint = "shindo_est_predict")]
     internal static partial int Predict(
         ModelHandle model, Hypocenter* hypocenter, Site* sites, nuint count, Options* options,

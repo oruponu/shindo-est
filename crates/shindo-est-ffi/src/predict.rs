@@ -39,6 +39,7 @@ use crate::{
 ///   bytes, and to `options->size` bytes when that size is valid, within one
 ///   allocation, valid for reading, which nothing writes during the call.
 #[unsafe(no_mangle)]
+#[must_use]
 pub unsafe extern "C" fn shindo_est_predict(
     model: *const shindo_est_model,
     hypocenter: *const shindo_est_hypocenter,

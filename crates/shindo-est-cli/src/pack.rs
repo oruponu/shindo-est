@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
-use shindo_est::{Manifest, ModelBundle, SlabGeometry, SlabGrid, lightgbm_text};
+use shindo_est::{Manifest, ModelBundle, SlabGeometry, SlabGrid, StationTerms, lightgbm_text};
 
 use crate::args::PackPaths;
 use crate::report::FileError;
@@ -23,12 +23,17 @@ pub(crate) fn run(paths: &PackPaths) -> Result<String, Box<dyn Error>> {
         load(&paths.kuril, SlabGrid::parse)?,
         load(&paths.izu_bonin, SlabGrid::parse)?,
     );
+    let station_terms = match &paths.station_terms {
+        Some(path) => Some(load(path, StationTerms::parse)?),
+        None => None,
+    };
     let out = &paths.out;
     let bundle = ModelBundle::new(
         load(&paths.manifest, Manifest::parse)?,
         load(&paths.classifier, lightgbm_text::parse)?,
         load(&paths.regressor, lightgbm_text::parse)?,
         slabs,
+        station_terms,
     )
     .map_err(|error| FileError::new(out, error.into()))?;
     let bytes = bundle.to_bytes();

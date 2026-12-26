@@ -3,6 +3,10 @@
 /*
  * C interface of shindo-est, which predicts JMA seismic intensities.
  *
+ * - ABI version: before calling any other function, check that
+ *   shindo_est_abi_version() equals SHINDO_EST_ABI_VERSION, and do not use the
+ *   library if they differ. Struct layouts can differ between ABI versions,
+ *   and the library cannot detect a caller built for another one.
  * - Ownership: a model handle is opened by the library and freed with its
  *   close function. Strings the library returns are static, or owned by the
  *   handle and valid until it is closed. Prediction results go into memory
@@ -16,7 +20,7 @@
  *   `shindo_est_options options = { .size = sizeof options };`. The library
  *   reads only the fields that fit in that size and takes defaults for the
  *   rest, and it rejects a nonzero field it does not know, so callers built
- *   against older or newer headers keep working.
+ *   against older or newer headers with the same ABI version keep working.
  */
 
 #ifndef SHINDO_EST_H
@@ -77,6 +81,9 @@
 // The file cannot be opened or read.
 #define SHINDO_EST_ERROR_IO 21
 
+// The station number is not valid UTF-8.
+#define SHINDO_EST_ERROR_INVALID_STATION_NUMBER 22
+
 // The bytes are not a model file.
 #define SHINDO_EST_ERROR_NOT_A_MODEL_FILE 30
 
@@ -87,7 +94,8 @@
 #define SHINDO_EST_ERROR_UNSUPPORTED_FEATURE_VERSION 32
 
 // The model file is invalid in another way: a wrong checksum, missing or
-// extra bytes, or an invalid section, tree, grid, or manifest.
+// extra bytes, or an invalid section, tree, grid, station term table, or
+// manifest.
 #define SHINDO_EST_ERROR_INVALID_MODEL_FILE 33
 
 // The library panicked, which is a bug in the library.
@@ -100,15 +108,15 @@
 // site got no intensity.
 #define SHINDO_EST_STATUS_OUT_OF_SCOPE 1
 
-// The site has an invalid latitude, longitude, or ARV, so it got no
-// intensity.
+// The site has an invalid latitude, longitude, ARV, or station term, so it
+// got no intensity.
 #define SHINDO_EST_STATUS_INVALID_INPUT 2
 
 // Version of the ABI: the functions, the layouts of the structs, and the
 // meanings of the constants. It changes only when one of them changes in a
 // way that breaks callers; adding a function or a field of
 // `shindo_est_options` keeps it.
-#define SHINDO_EST_ABI_VERSION 1
+#define SHINDO_EST_ABI_VERSION 2
 
 // An open model. C callers see only pointers to it, which
 // `shindo_est_model_open` and `shindo_est_model_open_file` return and
@@ -127,7 +135,10 @@ typedef struct shindo_est_hypocenter {
   double magnitude;
 } shindo_est_hypocenter;
 
-// A place where the intensity is predicted.
+// A place where the intensity is predicted. A model uses either the ARV or
+// the station term, but both must be valid for every model. `feature_names`
+// in the manifest of a model has `log_arv` if it uses the ARV, and
+// `station_term` if it uses the station term.
 typedef struct shindo_est_site {
   // Latitude in degrees, -90 to 90.
   double latitude;
@@ -136,13 +147,20 @@ typedef struct shindo_est_site {
   // Amplification of peak ground velocity relative to engineering bedrock.
   // Must be finite and positive.
   double arv;
+  // Station term: an estimate of the typical difference between the
+  // instrumental intensity at a station and the intensity expected there
+  // from observations at nearby stations. Positive if the station typically
+  // records a higher intensity than expected.
+  // `shindo_est_model_station_term` looks it up by station number. Must be
+  // finite; 0 if unknown.
+  double station_term;
 } shindo_est_site;
 
 // Options of a prediction. Every field but `size` is 0 by default, so a C
 // caller writes `shindo_est_options options = { .size = sizeof options };`
-// and then sets the fields it needs. A library too old to know a field rejects a
-// nonzero value in it with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` rather than
-// ignoring it.
+// and then sets the fields it needs. A library too old to know a field rejects
+// the field with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` if any of its bytes is
+// nonzero, rather than ignoring it.
 typedef struct shindo_est_options {
   // `sizeof(shindo_est_options)` in the header the caller was built with: a
   // multiple of 8 from 8 to 4096. The library reads only the fields that
@@ -188,10 +206,11 @@ extern "C" {
 const char *shindo_est_error_message(int32_t code);
 
 // Returns `SHINDO_EST_ABI_VERSION` of the library, which can differ from the
-// one in the header the caller was built with.
+// one in the header the caller was built with. If they differ, the caller must
+// not call any other function.
 uint32_t shindo_est_abi_version(void);
 
-// Returns the version of the library, such as "0.1.0", as a static string.
+// Returns the version of the library, such as "0.2.0", as a static string.
 // A caller that relies on a function or an options field added in some
 // version checks this.
 const char *shindo_est_version(void);
@@ -267,6 +286,39 @@ const char *shindo_est_model_id(const struct shindo_est_model *model);
 //
 // `model` must be NULL or an open handle.
 const char *shindo_est_model_manifest(const struct shindo_est_model *model);
+
+// Looks up the station term of the station with exactly the NUL-terminated
+// UTF-8 number `utf8_number`, to give as `station_term` of a site. Writes 0 to
+// `*out` for a number that is not in the model file's table, an empty one
+// included, and for every number if the file has no table.
+//
+// The number ends at the first NUL. A caller that has a string with a length
+// must make sure itself that there is no NUL inside, or it gets the station
+// term of the part before the NUL.
+//
+// Returns `SHINDO_EST_OK`, or the code of the first error found, checking in
+// this order: `out`, `model`, whether `utf8_number` is NULL, and then whether
+// it is valid UTF-8, which is checked for every model. On any error, writes
+// NaN to `*out`, unless `out` itself is NULL or misaligned.
+//
+// Any number of threads may call this with the same model at once.
+//
+// # Safety
+//
+// The library checks NULL pointers and alignment and returns an error for
+// them. Beyond that:
+//
+// - `model` must be NULL or an open handle, which no thread closes during
+//   the call.
+// - If `utf8_number` is not NULL, it must point to a NUL-terminated string
+//   within one allocation (such as one array) and at most `PTRDIFF_MAX`
+//   bytes with the NUL, which nothing writes during the call.
+// - If `out` is not NULL and is aligned, it must be valid for writing one
+//   double outside that string, which nothing else reads or writes during
+//   the call.
+int32_t shindo_est_model_station_term(const struct shindo_est_model *model,
+                                      const char *utf8_number,
+                                      double *out);
 
 // Predicts the JMA intensity at `count` sites for one hypocenter, writing
 // one result per site to `out` in the order of `sites`. A NULL `options`

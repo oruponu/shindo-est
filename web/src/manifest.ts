@@ -31,11 +31,18 @@ export function manifestValue(manifest: string, key: string): string | null {
 }
 
 /**
- * Tells whether a model needs the ARV of each site: false only when its
- * arv_source starts with none, which marks models trained with an ARV of
- * 1.0 at every site.
+ * Tells whether a model needs the ARV of each site: false when it takes the
+ * station term instead, and otherwise only when its arv_source starts with
+ * none, which marks models trained with an ARV of 1.0 at every site.
+ * @param model The model's manifest and whether it takes the station term.
  */
-export function modelUsesArv(manifest: string): boolean {
-  const source = manifestValue(manifest, 'arv_source');
+export function modelUsesArv(model: {
+  manifest: string;
+  usesStationTerm: boolean;
+}): boolean {
+  if (model.usesStationTerm) {
+    return false;
+  }
+  const source = manifestValue(model.manifest, 'arv_source');
   return source === null || !source.startsWith(NO_ARV_SOURCE);
 }

@@ -11,7 +11,7 @@ use crate::guard;
 /// meanings of the constants. It changes only when one of them changes in a
 /// way that breaks callers; adding a function or a field of
 /// `shindo_est_options` keeps it.
-pub const SHINDO_EST_ABI_VERSION: u32 = 1;
+pub const SHINDO_EST_ABI_VERSION: u32 = 2;
 
 /// Intensity class of a NaN instrumental intensity.
 const NO_INTENSITY_CLASS: i32 = -1;
@@ -41,14 +41,15 @@ fn label(intensity_class: i32) -> Option<&'static CStr> {
 }
 
 /// Returns `SHINDO_EST_ABI_VERSION` of the library, which can differ from the
-/// one in the header the caller was built with.
+/// one in the header the caller was built with. If they differ, the caller must
+/// not call any other function.
 #[unsafe(no_mangle)]
 #[must_use]
 pub extern "C" fn shindo_est_abi_version() -> u32 {
     guard::catch(SHINDO_EST_ABI_VERSION, || SHINDO_EST_ABI_VERSION)
 }
 
-/// Returns the version of the library, such as "0.1.0", as a static string.
+/// Returns the version of the library, such as "0.2.0", as a static string.
 /// A caller that relies on a function or an options field added in some
 /// version checks this.
 #[unsafe(no_mangle)]
@@ -81,8 +82,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn abi_version_is_1() {
-        assert_eq!(shindo_est_abi_version(), 1);
+    fn abi_version_is_2() {
+        assert_eq!(shindo_est_abi_version(), 2);
         assert_eq!(shindo_est_abi_version(), SHINDO_EST_ABI_VERSION);
     }
 

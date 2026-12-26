@@ -1,5 +1,6 @@
-//! Sends every call in `expected.csv` to `shindo-est predict` as a JSON Lines
-//! request and compares the answers with the file, bit for bit.
+//! Sends every call in the `expected.csv` of each model file fixture to
+//! `shindo-est predict` as a JSON Lines request and compares the answers with
+//! the file, bit for bit.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -32,51 +33,80 @@ const RESULT_KEYS: [&str; 5] = [
     "regression",
 ];
 
-/// The calls of `expected.csv` with the answer to each.
+/// A model file fixture.
+struct Fixture {
+    folder: &'static str,
+    /// The text of its `expected.csv`.
+    expected: &'static str,
+    /// False for the model that does not take them, as requests may omit them.
+    sends_station_terms: bool,
+}
+
+const FIXTURES: [Fixture; 2] = [
+    Fixture {
+        folder: "bundle",
+        expected: expected_csv::TEXT,
+        sends_station_terms: false,
+    },
+    Fixture {
+        folder: "station-term-bundle",
+        expected: expected_csv::STATION_TERM_TEXT,
+        sends_station_terms: true,
+    },
+];
+
+/// The calls of an `expected.csv` with the answer to each.
 struct Answered {
     calls: Vec<Call>,
     answers: Vec<Value>,
 }
 
-fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/bundle")
-        .join(name)
-}
-
-/// Returns the JSON request line for `call` with the sites of `rows`.
-fn request(id: usize, call: &Call, rows: &[&Row]) -> String {
-    let mut sites = Vec::new();
-    for row in rows {
-        sites.push(serde_json::json!({
-            "latitude": row.site_latitude,
-            "longitude": row.site_longitude,
-            "arv": row.site_arv,
-        }));
+impl Fixture {
+    fn model(&self) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures")
+            .join(self.folder)
+            .join("model.bin")
     }
-    // A NaN becomes null, as the requests write unknown values.
-    let request = serde_json::json!({
-        "id": id,
-        "hypocenter": {
-            "latitude": call.latitude,
-            "longitude": call.longitude,
-            "depth": call.depth,
-            "magnitude": call.magnitude,
-        },
-        "sites": sites,
-        "options": {"offset": call.offset},
-    });
-    request.to_string()
+
+    /// Returns the JSON request line for `call` with the sites of `rows`.
+    fn request(&self, id: usize, call: &Call, rows: &[&Row]) -> String {
+        // A NaN becomes null, as the requests write unknown values.
+        let mut sites = Vec::new();
+        for row in rows {
+            let mut site = serde_json::json!({
+                "latitude": row.site_latitude,
+                "longitude": row.site_longitude,
+                "arv": row.site_arv,
+            });
+            if self.sends_station_terms {
+                site["station_term"] = Value::from(row.site_station_term);
+            }
+            sites.push(site);
+        }
+        let request = serde_json::json!({
+            "id": id,
+            "hypocenter": {
+                "latitude": call.latitude,
+                "longitude": call.longitude,
+                "depth": call.depth,
+                "magnitude": call.magnitude,
+            },
+            "sites": sites,
+            "options": {"offset": call.offset},
+        });
+        request.to_string()
+    }
 }
 
-/// Runs `predict` on the fixture with `input` until the input ends.
-fn run(input: String) -> Output {
+/// Runs `predict` on `fixture` with `input` until the input ends.
+fn run(fixture: &Fixture, input: String) -> Output {
     use std::io::Write;
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_shindo-est"))
         .arg("predict")
         .arg("--model")
-        .arg(fixture("model.bin"))
+        .arg(fixture.model())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -96,15 +126,16 @@ fn run(input: String) -> Output {
     output
 }
 
-/// Sends every call of `expected.csv` in one run and reads the answers.
-fn answered() -> Answered {
-    let calls = expected_csv::parse(expected_csv::TEXT);
+/// Sends every call of the `expected.csv` of `fixture` in one run and reads the
+/// answers.
+fn answered(fixture: &Fixture) -> Answered {
+    let calls = expected_csv::parse(fixture.expected);
     let mut input = String::new();
     for (id, call) in calls.iter().enumerate() {
-        input.push_str(&request(id, call, &expected_csv::rotated(&call.rows, id)));
+        input.push_str(&fixture.request(id, call, &expected_csv::rotated(&call.rows, id)));
         input.push('\n');
     }
-    let output = run(input);
+    let output = run(fixture, input);
     let errors = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{errors}");
     let stdout = String::from_utf8(output.stdout).expect("the answers are UTF-8");
@@ -152,58 +183,72 @@ fn class(intensity_class: i32, context: &str) -> Value {
     Value::from(*label)
 }
 
+/// Asserts that `result`, an entry of `results`, is what `row` expects.
+fn assert_result(result: &Value, row: &Row, context: &str) {
+    for key in RESULT_KEYS {
+        field(result, key);
+    }
+    let status = usize::try_from(row.status).expect("statuses are 0 to 2");
+    assert_eq!(field(result, "status"), STATUSES[status], "{context}");
+    assert_eq!(
+        field(result, "class"),
+        &class(row.intensity_class, context),
+        "{context}"
+    );
+    assert_number(field(result, "instrumental"), row.instrumental, context);
+    assert_number(field(result, "probability"), row.probability, context);
+    assert_number(field(result, "regression"), row.regression, context);
+}
+
 #[test]
 fn answers_match_expected_csv() {
-    let Answered { calls, answers } = answered();
+    for fixture in &FIXTURES {
+        let Answered { calls, answers } = answered(fixture);
+        let folder = fixture.folder;
 
-    let pairs = calls.iter().zip(&answers);
-    for (id, (call, answer)) in pairs.enumerate() {
-        assert_eq!(field(answer, "id"), &Value::from(id), "{answer}");
-        assert_number(field(answer, "offset"), call.offset, &format!("call {id}"));
-        let results = field(answer, "results")
-            .as_array()
-            .unwrap_or_else(|| panic!("results is not an array in {answer}"));
-        let sent = expected_csv::rotated(&call.rows, id);
-        assert_eq!(results.len(), sent.len(), "call {id}");
-        let rows = results.iter().zip(sent);
-        for (row_index, (result, row)) in rows.enumerate() {
-            let context = format!("call {id}, row {row_index}");
-            for key in RESULT_KEYS {
-                field(result, key);
+        let pairs = calls.iter().zip(&answers);
+        for (id, (call, answer)) in pairs.enumerate() {
+            let context = format!("{folder}, call {id}");
+            assert_eq!(field(answer, "id"), &Value::from(id), "{context}: {answer}");
+            assert_number(field(answer, "offset"), call.offset, &context);
+            let results = field(answer, "results")
+                .as_array()
+                .unwrap_or_else(|| panic!("results is not an array in {answer}"));
+            let sent = expected_csv::rotated(&call.rows, id);
+            assert_eq!(results.len(), sent.len(), "{context}");
+            let rows = results.iter().zip(sent);
+            for (row_index, (result, row)) in rows.enumerate() {
+                assert_result(result, row, &format!("{context}, row {row_index}"));
             }
-            let status = usize::try_from(row.status).expect("statuses are 0 to 2");
-            assert_eq!(field(result, "status"), STATUSES[status], "{context}");
-            assert_eq!(
-                field(result, "class"),
-                &class(row.intensity_class, &context),
-                "{context}"
-            );
-            assert_number(field(result, "instrumental"), row.instrumental, &context);
-            assert_number(field(result, "probability"), row.probability, &context);
-            assert_number(field(result, "regression"), row.regression, &context);
         }
     }
 }
 
 #[test]
 fn expected_csv_has_rows_without_values() {
-    let Answered { calls, answers } = answered();
-    let mut rows_without_values = 0;
+    for fixture in &FIXTURES {
+        let Answered { calls, answers } = answered(fixture);
+        let mut rows_without_values = 0;
 
-    let pairs = calls.iter().zip(&answers);
-    for (id, (call, answer)) in pairs.enumerate() {
-        let results = field(answer, "results")
-            .as_array()
-            .expect("results is an array");
-        let rows = results.iter().zip(expected_csv::rotated(&call.rows, id));
-        for (result, row) in rows {
-            if row.instrumental.is_nan() {
-                rows_without_values += 1;
-                assert!(field(result, "instrumental").is_null(), "{result}");
-                assert!(field(result, "class").is_null(), "{result}");
+        let pairs = calls.iter().zip(&answers);
+        for (id, (call, answer)) in pairs.enumerate() {
+            let context = format!("{}, call {id}", fixture.folder);
+            let results = field(answer, "results")
+                .as_array()
+                .expect("results is an array");
+            let rows = results.iter().zip(expected_csv::rotated(&call.rows, id));
+            for (result, row) in rows {
+                if row.instrumental.is_nan() {
+                    rows_without_values += 1;
+                    assert!(
+                        field(result, "instrumental").is_null(),
+                        "{context}: {result}"
+                    );
+                    assert!(field(result, "class").is_null(), "{context}: {result}");
+                }
             }
         }
-    }
 
-    assert!(rows_without_values > 0, "{rows_without_values}");
+        assert!(rows_without_values > 0, "{}", fixture.folder);
+    }
 }

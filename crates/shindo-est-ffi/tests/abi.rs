@@ -11,15 +11,20 @@ use std::ptr::{self, NonNull};
 use shindo_est::ModelBundle;
 use shindo_est::bundle::MAGIC;
 use shindo_est_ffi::{
-    SHINDO_EST_ERROR_INVALID_MODEL_FILE, SHINDO_EST_ERROR_INVALID_PATH, SHINDO_EST_ERROR_IO,
+    SHINDO_EST_ERROR_INVALID_MODEL_FILE, SHINDO_EST_ERROR_INVALID_PATH,
+    SHINDO_EST_ERROR_INVALID_STATION_NUMBER, SHINDO_EST_ERROR_IO,
     SHINDO_EST_ERROR_MISALIGNED_POINTER, SHINDO_EST_ERROR_NOT_A_MODEL_FILE,
     SHINDO_EST_ERROR_NULL_POINTER, SHINDO_EST_OK, shindo_est_model, shindo_est_model_close,
     shindo_est_model_id, shindo_est_model_manifest, shindo_est_model_open,
-    shindo_est_model_open_file,
+    shindo_est_model_open_file, shindo_est_model_station_term,
 };
 
-/// The synthetic model file of the core's tests.
+/// A synthetic model file without a table of station terms.
 const MODEL: &[u8] = include_bytes!("../../../tests/fixtures/bundle/model.bin");
+
+/// The synthetic model file with a table of station terms.
+const STATION_TERM_MODEL: &[u8] =
+    include_bytes!("../../../tests/fixtures/station-term-bundle/model.bin");
 
 /// Opens a model from `bytes` and returns the code and the written handle.
 fn open(bytes: &[u8]) -> (i32, *mut shindo_est_model) {
@@ -61,18 +66,21 @@ fn manifest(model: *const shindo_est_model) -> *const c_char {
     unsafe { shindo_est_model_manifest(model) }
 }
 
-/// Returns a pointer one byte past the start of `words`, which no pointer
-/// type with an alignment above 1 accepts.
-#[expect(
-    clippy::cast_ptr_alignment,
-    reason = "the test needs a misaligned pointer"
-)]
-fn misaligned(words: &mut [u64; 2]) -> *mut *mut shindo_est_model {
-    words
-        .as_mut_ptr()
-        .cast::<u8>()
-        .wrapping_add(1)
-        .cast::<*mut shindo_est_model>()
+/// Looks up a station term and returns the code and the written value, which
+/// starts as a value that no lookup writes.
+fn station_term(model: *const shindo_est_model, number: Option<&CStr>) -> (i32, f64) {
+    let mut term = 77.0;
+    let number = number.map_or(ptr::null(), CStr::as_ptr);
+    // SAFETY: `model` is NULL or an open handle, `number` is NULL or
+    // NUL-terminated, and `term` is valid for writing.
+    let code = unsafe { shindo_est_model_station_term(model, number, &raw mut term) };
+    (code, term)
+}
+
+/// Returns a pointer one byte past the start of `words`, which no type with an
+/// alignment above 1 accepts.
+fn misaligned<T>(words: &mut [u64; 2]) -> *mut T {
+    words.as_mut_ptr().cast::<u8>().wrapping_add(1).cast::<T>()
 }
 
 #[test]
@@ -175,6 +183,128 @@ fn strings_of_a_null_model_are_null() {
 
     assert!(id.is_null(), "{id:?}");
     assert!(contents.is_null(), "{contents:?}");
+}
+
+#[test]
+fn station_terms_come_from_the_table() {
+    let (code, model) = open(STATION_TERM_MODEL);
+    assert_eq!(code, SHINDO_EST_OK);
+
+    let cases = [
+        (c"0990003", 0.125_f64),
+        (c"99900", -0.0),
+        (c"9990001", 0.4),
+        (c"9990002", -0.3),
+        // Not in the table, which is 0 and not an error.
+        (c"1234567", 0.0),
+        (c"990003", 0.0),
+        (c"", 0.0),
+        (c"\u{89b3}\u{6e2c}\u{70b9}", 0.0),
+    ];
+    for (number, expected) in cases {
+        let (code, term) = station_term(model, Some(number));
+        assert_eq!(code, SHINDO_EST_OK, "{number:?}");
+        assert_eq!(term.to_bits(), expected.to_bits(), "{number:?}: {term}");
+    }
+    close(model);
+}
+
+#[test]
+fn station_number_ends_at_the_first_nul() {
+    let (code, model) = open(STATION_TERM_MODEL);
+    assert_eq!(code, SHINDO_EST_OK);
+    // The bytes after the NUL are not even UTF-8.
+    let bytes = b"9990001\0\xff\0";
+    let mut term = 77.0;
+
+    // SAFETY: the handle is open, `bytes` has a NUL, and `term` is valid for
+    // writing.
+    let code =
+        unsafe { shindo_est_model_station_term(model, bytes.as_ptr().cast(), &raw mut term) };
+
+    assert_eq!(code, SHINDO_EST_OK);
+    assert_eq!(term.to_bits(), 0.4_f64.to_bits(), "{term}");
+    close(model);
+}
+
+#[test]
+fn station_terms_are_0_without_a_table() {
+    let (code, model) = open(MODEL);
+    assert_eq!(code, SHINDO_EST_OK);
+
+    for number in [c"9990001", c"1234567", c""] {
+        let (code, term) = station_term(model, Some(number));
+        assert_eq!(code, SHINDO_EST_OK, "{number:?}");
+        assert_eq!(term.to_bits(), 0.0_f64.to_bits(), "{number:?}: {term}");
+    }
+    close(model);
+}
+
+#[test]
+fn station_term_errors_write_nan() {
+    for (name, bytes) in [("layout 1", MODEL), ("layout 2", STATION_TERM_MODEL)] {
+        let (code, model) = open(bytes);
+        assert_eq!(code, SHINDO_EST_OK, "{name}");
+        let model = model.cast_const();
+        let invalid = Some(c"9990001\xff");
+
+        let cases = [
+            (
+                "NULL model",
+                ptr::null(),
+                Some(c"9990001"),
+                SHINDO_EST_ERROR_NULL_POINTER,
+            ),
+            ("NULL number", model, None, SHINDO_EST_ERROR_NULL_POINTER),
+            (
+                "number not in UTF-8",
+                model,
+                invalid,
+                SHINDO_EST_ERROR_INVALID_STATION_NUMBER,
+            ),
+            // The model comes before the number.
+            (
+                "NULL model and number not in UTF-8",
+                ptr::null(),
+                invalid,
+                SHINDO_EST_ERROR_NULL_POINTER,
+            ),
+        ];
+        for (case, model, number, expected) in cases {
+            let (code, term) = station_term(model, number);
+            assert_eq!(code, expected, "{name}, {case}");
+            assert!(term.is_nan(), "{name}, {case}: {term}");
+        }
+        close(model.cast_mut());
+    }
+}
+
+#[test]
+fn station_term_checks_out_first() {
+    let mut words = [0_u64; 2];
+    let cases = [
+        ("NULL", ptr::null_mut(), SHINDO_EST_ERROR_NULL_POINTER),
+        (
+            "misaligned",
+            misaligned::<f64>(&mut words),
+            SHINDO_EST_ERROR_MISALIGNED_POINTER,
+        ),
+    ];
+    let (code, model) = open(STATION_TERM_MODEL);
+    assert_eq!(code, SHINDO_EST_OK);
+    for (name, out, expected) in cases {
+        // SAFETY: the handle is open and the number is NUL-terminated; the
+        // library checks `out` before it writes there.
+        let code = unsafe { shindo_est_model_station_term(model, c"9990001".as_ptr(), out) };
+        assert_eq!(code, expected, "{name}");
+
+        // SAFETY: the library checks `out`, and also the model and the number,
+        // which are NULL.
+        let code = unsafe { shindo_est_model_station_term(ptr::null(), ptr::null(), out) };
+        assert_eq!(code, expected, "{name}, with a NULL model and number");
+    }
+    assert_eq!(words, [0, 0]);
+    close(model);
 }
 
 #[test]

@@ -1,0 +1,85 @@
+{
+  "model": "4c6dd4b01ca571b62485262e48d753f3b1fe180829fe5c0c85f90cd7e432c48c",
+  "quakes": {
+    "20261108010434": {
+      "siteCount": 4361,
+      "sha256": "a3c9c9c1458c1b33c8ef1df8692269058f83fbf2ee6074e091d3437d1ac2994d"
+    },
+    "20261101071501": {
+      "siteCount": 4361,
+      "sha256": "8525c430af70e12ffcdce2aa156c3ab721a60d5d1cdce010cb3a389d6d254ce6"
+    },
+    "20261025110922": {
+      "siteCount": 4361,
+      "sha256": "ceca56ea126269b806c1eb31e322acf9087e01f898032cfc077df7998fe73864"
+    },
+    "20260823020040": {
+      "siteCount": 4361,
+      "sha256": "a4c0da695511b814394cb7f9cacf193f5136ac376d3658d132ad7da37d66b128"
+    },
+    "20260728162715": {
+      "siteCount": 4361,
+      "sha256": "6556977c74a2b8ca7af36a3cedb69803550bb700c1b9fc31762dc68e5878c5ab"
+    },
+    "20260626222859": {
+      "siteCount": 4373,
+      "sha256": "85008658c2033942094335e50d4d7fec87ed6880a15abb3e1f431f3171e89022"
+    },
+    "20260520114625": {
+      "siteCount": 4373,
+      "sha256": "d343277c5edbda0845c62beb5cce86f279035f56409604ab2bcb639fd7a008f2"
+    },
+    "20260502182841": {
+      "siteCount": 4373,
+      "sha256": "62ded65b2c85b9b6e4ad32b29db2fb5e01a0ccc154c41889aa9edd9ba746d05d"
+    },
+    "20260427052356": {
+      "siteCount": 4373,
+      "sha256": "2f4c2beb328d0899dc1c634571c348463748b2ff1913ad7715516bbf0abfa081"
+    },
+    "20260420165258": {
+      "siteCount": 4373,
+      "sha256": "d58464a564f700c98bd11e9409492c0e0c050430ab833a9958cd18b3de4ac14b"
+    },
+    "20260106101848": {
+      "siteCount": 4370,
+      "sha256": "ebbe6271a1499f068eb4268ff7120acd06d20837a2aaaf5f2715e9b5393e7cd3"
+    },
+    "20251208231510": {
+      "siteCount": 4370,
+      "sha256": "598b3d67a57b7c9c0fa236db29ea5799555037216d38c94483874049850ab979"
+    },
+    "20250703161301": {
+      "siteCount": 4369,
+      "sha256": "5b0db8f185a7f25a9187ff422c9d6c24d1ec1b0a0b2be83e922e8237285b58b8"
+    },
+    "20250123080903": {
+      "siteCount": 4369,
+      "sha256": "20760665ffbd54e65a7abff7f9c6c5077598d529b63272cf0a435ea2732f035d"
+    },
+    "20250113211932": {
+      "siteCount": 4369,
+      "sha256": "d707eff914fdbe8cd1f8af65110929cfb880e081e9ea97ae70c98b45dc40a8ce"
+    },
+    "20240101161022": {
+      "siteCount": 4372,
+      "sha256": "ef2e52fab3ef9c082131b01b813990b992ddbfadec26fedcaa5df3f3ac298cf5"
+    },
+    "20180906030759": {
+      "siteCount": 4374,
+      "sha256": "13f3596674ec2ec3add4e1393ba73ffb4e5eeec87399e60ce9e5cf877faefe54"
+    },
+    "20160416012505": {
+      "siteCount": 4394,
+      "sha256": "56daf5e0c2f352153d3421d3da460da899ea5ec2095db8c02c5ba90fd70208c8"
+    },
+    "20150530202302": {
+      "siteCount": 4387,
+      "sha256": "ee34997e25c56bca4bcafa26e49518e077af2000052d451565f883b36957faba"
+    },
+    "20110311144618": {
+      "siteCount": 4271,
+      "sha256": "5c3215713418e0d4d4f1189c23abbd7cbeccee66b214badd9e29f521a2249030"
+    }
+  }
+}

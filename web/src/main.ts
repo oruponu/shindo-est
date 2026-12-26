@@ -32,7 +32,7 @@ import {
 } from './details';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
-import {PredictionColumns, predictionCsv} from './export';
+import {predictionCsv} from './export';
 import {Field, errorMessage, placementsOf} from './files';
 import {
   DataIndex,
@@ -91,6 +91,7 @@ import {
   tabbedMap,
 } from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
+import {predictColumns} from './predict';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {
   LoadedData,
@@ -310,7 +311,7 @@ async function loadData(index: DataIndex): Promise<Data> {
     Promise.all(index.quakes.map(name => text(name).then(parseQuake))),
   ]);
   const model = Model.fromBytes(new Uint8Array(await modelFile.arrayBuffer()));
-  if (modelUsesArv(model.manifest)) {
+  if (modelUsesArv(model)) {
     model.free();
     throw new Error('the model takes an ARV table, which the data lacks');
   }
@@ -336,7 +337,7 @@ async function readLoaded(
   switch (field) {
     case 'model': {
       const model = Model.fromBytes(new Uint8Array(await file.arrayBuffer()));
-      return {field, model, usesArv: modelUsesArv(model.manifest)};
+      return {field, model, usesArv: modelUsesArv(model)};
     }
     case 'arv':
       return {field, table: parseArvTable(await file.text())};
@@ -348,36 +349,6 @@ async function readLoaded(
       const unknown: never = field;
       throw new Error(`no reader for the field ${String(unknown)}`);
     }
-  }
-}
-
-/** Predicts every column of the model at the sites for a hypocenter. */
-function predictColumns(
-  model: Model,
-  hypocenter: Hypocenter,
-  sites: SiteSet,
-  offset: number,
-): PredictionColumns {
-  const prediction = model.predict(
-    hypocenter.latitude,
-    hypocenter.longitude,
-    hypocenter.depth,
-    hypocenter.magnitude,
-    sites.latitude,
-    sites.longitude,
-    sites.arv,
-    offset,
-  );
-  try {
-    return {
-      status: prediction.status,
-      intensityClass: prediction.intensityClass,
-      instrumental: prediction.instrumental,
-      probability: prediction.probability,
-      regression: prediction.regression,
-    };
-  } finally {
-    prediction.free();
   }
 }
 

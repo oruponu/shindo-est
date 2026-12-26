@@ -4,6 +4,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::features::SiteInput;
 use crate::hurdle::HurdleParams;
 
 /// The keys of a manifest.
@@ -16,6 +17,8 @@ mod keys {
     pub(super) const UNFELT_CEILING: &str = "hurdle_unfelt_ceiling";
     pub(super) const LOGIT_PER_INTENSITY: &str = "hurdle_logit_per_intensity";
     pub(super) const ARV_SOURCE: &str = "arv_source";
+    /// The key that only models that take the station term have.
+    pub(super) const STATION_TERM_SOURCE: &str = "station_term_source";
     pub(super) const TRAINING_PERIOD: &str = "training_period";
     pub(super) const TRAINING_CONDITIONS: &str = "training_conditions";
     /// The one key that may appear any number of times, in order.
@@ -34,6 +37,9 @@ pub struct Manifest {
     feature_names: Vec<String>,
     hurdle: HurdleParams,
     arv_source: String,
+    // `Some` exactly when the feature version is that of
+    // `SiteInput::StationTerm`.
+    station_term_source: Option<String>,
     training_period: String,
     training_conditions: String,
     sources: Vec<String>,
@@ -49,7 +55,7 @@ pub enum ManifestError {
         /// Line number, starting at 1.
         line: usize,
     },
-    /// The key is not one a manifest has.
+    /// The key is not one a manifest of its feature version has.
     UnknownKey {
         /// Line number, starting at 1.
         line: usize,
@@ -135,6 +141,7 @@ struct Entries<'a> {
     unfelt_ceiling: Option<Entry<'a>>,
     logit_per_intensity: Option<Entry<'a>>,
     arv_source: Option<Entry<'a>>,
+    station_term_source: Option<Entry<'a>>,
     training_period: Option<Entry<'a>>,
     training_conditions: Option<Entry<'a>>,
 }
@@ -151,6 +158,7 @@ impl<'a> Entries<'a> {
             keys::UNFELT_CEILING => Some(&mut self.unfelt_ceiling),
             keys::LOGIT_PER_INTENSITY => Some(&mut self.logit_per_intensity),
             keys::ARV_SOURCE => Some(&mut self.arv_source),
+            keys::STATION_TERM_SOURCE => Some(&mut self.station_term_source),
             keys::TRAINING_PERIOD => Some(&mut self.training_period),
             keys::TRAINING_CONDITIONS => Some(&mut self.training_conditions),
             _ => None,
@@ -167,9 +175,11 @@ impl Manifest {
     /// Reads a manifest from `key=value` lines.
     ///
     /// Each key other than `source` appears exactly once, and `source` any
-    /// number of times. Empty lines are skipped, a leading byte order mark is
-    /// ignored, and CRLF line endings are accepted. Whether the hurdle
-    /// settings are valid is checked where the models are put together.
+    /// number of times. `station_term_source` is a key only with the feature
+    /// version of [`SiteInput::StationTerm`]. Empty lines are skipped, a
+    /// leading byte order mark is ignored, and CRLF line endings are accepted.
+    /// Whether the hurdle settings are valid is checked where the models are
+    /// put together.
     ///
     /// # Errors
     ///
@@ -205,11 +215,19 @@ impl Manifest {
             *slot = Some(entry);
         }
 
+        let model_id = required(entries.model_id, keys::MODEL_ID)?.text()?;
+        let feature_version: u32 =
+            required(entries.feature_version, keys::FEATURE_VERSION)?.number()?;
+        let takes_station_term =
+            SiteInput::from_feature_version(feature_version) == Some(SiteInput::StationTerm);
+        if let Some(entry) = entries.station_term_source
+            && !takes_station_term
+        {
+            return Err(ManifestError::UnknownKey { line: entry.line });
+        }
         Ok(Self {
-            model_id: required(entries.model_id, keys::MODEL_ID)?
-                .text()?
-                .to_owned(),
-            feature_version: required(entries.feature_version, keys::FEATURE_VERSION)?.number()?,
+            model_id: model_id.to_owned(),
+            feature_version,
             feature_names: required(entries.feature_names, keys::FEATURE_NAMES)?.names()?,
             hurdle: HurdleParams {
                 felt_probability: required(entries.felt_probability, keys::FELT_PROBABILITY)?
@@ -225,6 +243,12 @@ impl Manifest {
             arv_source: required(entries.arv_source, keys::ARV_SOURCE)?
                 .text()?
                 .to_owned(),
+            station_term_source: if takes_station_term {
+                let entry = required(entries.station_term_source, keys::STATION_TERM_SOURCE)?;
+                Some(entry.text()?.to_owned())
+            } else {
+                None
+            },
             training_period: required(entries.training_period, keys::TRAINING_PERIOD)?
                 .text()?
                 .to_owned(),
@@ -242,7 +266,8 @@ impl Manifest {
     }
 
     /// Returns the version of the feature computation the models were trained
-    /// with, to compare with [`FEATURE_VERSION`](crate::features::FEATURE_VERSION).
+    /// with, to look up with
+    /// [`SiteInput::from_feature_version`](crate::SiteInput::from_feature_version).
     #[must_use]
     pub fn feature_version(&self) -> u32 {
         self.feature_version
@@ -260,11 +285,18 @@ impl Manifest {
         self.hurdle
     }
 
-    /// Returns where the ARVs the models were trained with came from. ARVs
-    /// from another source shift the predictions.
+    /// Returns where the ARVs the models were trained with came from. If the
+    /// models use the ARV, ARVs from another source shift the predictions.
     #[must_use]
     pub fn arv_source(&self) -> &str {
         &self.arv_source
+    }
+
+    /// Returns where the station terms in the file came from, or `None` for
+    /// models that do not take the station term.
+    #[must_use]
+    pub fn station_term_source(&self) -> Option<&str> {
+        self.station_term_source.as_deref()
     }
 
     /// Returns the period of the earthquakes the models were trained on.
@@ -338,6 +370,9 @@ impl fmt::Display for Manifest {
             hurdle.logit_per_intensity
         )?;
         writeln!(f, "{}={}", keys::ARV_SOURCE, self.arv_source)?;
+        if let Some(source) = &self.station_term_source {
+            writeln!(f, "{}={source}", keys::STATION_TERM_SOURCE)?;
+        }
         writeln!(f, "{}={}", keys::TRAINING_PERIOD, self.training_period)?;
         writeln!(
             f,
@@ -370,13 +405,33 @@ training_conditions=Synthetic rows for tests
 source=Trees written by hand for tests
 source=Slab grids written by hand for tests
 ";
+
+    /// [`CANONICAL`] for models that take the station term.
+    pub const STATION_TERM_CANONICAL: &str = "\
+model_id=synthetic-2026-10
+feature_version=2
+feature_names=mj depth qlat qlon slat slon log_hypo epi az_sin az_cos station_term slab_top updip path_frac
+hurdle_felt_probability=0.35
+hurdle_felt_floor=0.5
+hurdle_unfelt_ceiling=0.49
+hurdle_logit_per_intensity=1.5
+arv_source=none
+station_term_source=Synthetic station terms for tests
+training_period=2004-01-01 to 2016-12-31
+training_conditions=Synthetic rows for tests
+source=Trees written by hand for tests
+source=Slab grids written by hand for tests
+";
 }
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::CANONICAL;
+    use super::test_support::{CANONICAL, STATION_TERM_CANONICAL};
     use super::*;
-    use crate::features::{FEATURE_NAMES, FEATURE_VERSION};
+
+    /// The `station_term_source` line of [`STATION_TERM_CANONICAL`].
+    const STATION_TERM_SOURCE_LINE: &str =
+        "station_term_source=Synthetic station terms for tests\n";
 
     fn canonical() -> Manifest {
         Manifest::parse(CANONICAL).expect("the canonical manifest should be valid")
@@ -406,7 +461,7 @@ mod tests {
 
         assert_eq!(manifest.model_id(), "synthetic-2026-10");
         assert_eq!(manifest.feature_version(), 1);
-        assert_eq!(manifest.feature_names(), FEATURE_NAMES);
+        assert_eq!(manifest.feature_names(), SiteInput::Arv.feature_names());
         assert_eq!(
             manifest.hurdle(),
             HurdleParams {
@@ -543,6 +598,26 @@ mod tests {
     }
 
     #[test]
+    fn writes_each_number_in_one_way() {
+        for (read, written) in [
+            ("1.0000000000000003", "1.0000000000000002"),
+            // The value of 2^-25 is halfway between the two.
+            ("2.9802322387695312e-8", "2.9802322387695313e-8"),
+            ("12e-6", "1.2e-5"),
+            ("1.0e-05", "1e-5"),
+            ("10E+15", "1e16"),
+        ] {
+            let text = replaced(
+                "hurdle_felt_floor=0.5",
+                &format!("hurdle_felt_floor={read}"),
+            );
+            let manifest = Manifest::parse(&text).expect("the manifest should be valid");
+            let line = format!("hurdle_felt_floor={written}\n");
+            assert!(manifest.to_string().contains(&line), "{read}");
+        }
+    }
+
+    #[test]
     fn crlf_and_a_bom_read_the_same() {
         let windows = format!("\u{feff}{}", CANONICAL.replace('\n', "\r\n"));
         assert_eq!(Manifest::parse(&windows), Ok(canonical()));
@@ -591,6 +666,77 @@ mod tests {
     }
 
     #[test]
+    fn round_trips_a_station_term_source() {
+        let manifest =
+            Manifest::parse(STATION_TERM_CANONICAL).expect("the manifest should be valid");
+
+        assert_eq!(
+            manifest.station_term_source(),
+            Some("Synthetic station terms for tests")
+        );
+        assert_eq!(manifest.to_string(), STATION_TERM_CANONICAL);
+        assert_eq!(canonical().station_term_source(), None);
+    }
+
+    #[test]
+    fn requires_a_station_term_source_in_version_2() {
+        let missing = STATION_TERM_CANONICAL.replace(STATION_TERM_SOURCE_LINE, "");
+        assert_eq!(
+            Manifest::parse(&missing),
+            Err(ManifestError::MissingKey {
+                key: "station_term_source"
+            })
+        );
+        let empty =
+            STATION_TERM_CANONICAL.replace(STATION_TERM_SOURCE_LINE, "station_term_source=\n");
+        assert_eq!(
+            Manifest::parse(&empty),
+            Err(ManifestError::InvalidValue { line: 9 })
+        );
+    }
+
+    #[test]
+    fn rejects_a_station_term_source_in_other_versions() {
+        for version in [0, 1, 3] {
+            let text = STATION_TERM_CANONICAL
+                .replace("feature_version=2", &format!("feature_version={version}"));
+            assert_eq!(
+                Manifest::parse(&text),
+                Err(ManifestError::UnknownKey { line: 9 }),
+                "version {version}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_a_station_term_source_before_the_feature_version() {
+        let version_2 = STATION_TERM_CANONICAL.replace(STATION_TERM_SOURCE_LINE, "");
+        let manifest = Manifest::parse(&format!("{STATION_TERM_SOURCE_LINE}{version_2}"))
+            .expect("the manifest should be valid");
+        assert_eq!(manifest.to_string(), STATION_TERM_CANONICAL);
+
+        let cases = [
+            (CANONICAL.to_owned(), ManifestError::UnknownKey { line: 1 }),
+            (
+                without("feature_version="),
+                ManifestError::MissingKey {
+                    key: "feature_version",
+                },
+            ),
+            (
+                replaced("feature_version=1", "feature_version=x"),
+                ManifestError::InvalidValue { line: 3 },
+            ),
+        ];
+        for (rest, error) in cases {
+            assert_eq!(
+                Manifest::parse(&format!("{STATION_TERM_SOURCE_LINE}{rest}")),
+                Err(error)
+            );
+        }
+    }
+
+    #[test]
     fn states_the_feature_version_of_a_manifest_it_cannot_parse() {
         let text = "\u{feff}feature_version=2\r\ncomment=x\r\n";
         assert_eq!(super::stated_feature_version(text), Some(2));
@@ -632,8 +778,9 @@ mod tests {
     fn rejects_unreadable_numbers() {
         let cases = [
             ("feature_version=1", "feature_version=-1", 2),
-            ("feature_version=1", "feature_version=1.5", 2),
+            ("feature_version=1", "feature_version=1.0", 2),
             ("hurdle_felt_floor=0.5", "hurdle_felt_floor=x", 5),
+            ("hurdle_felt_floor=0.5", "hurdle_felt_floor= 0.5", 5),
         ];
         for (old, new, line) in cases {
             assert_eq!(
@@ -651,10 +798,5 @@ mod tests {
             Manifest::parse(&text),
             Err(ManifestError::InvalidValue { line: 3 })
         );
-    }
-
-    #[test]
-    fn feature_version_is_1() {
-        assert_eq!(FEATURE_VERSION, 1);
     }
 }
