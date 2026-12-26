@@ -194,7 +194,7 @@ print(features.shape, slab_top.round(1))
 (2, 14) [66.6 78.9]
 ```
 
-`features` does not validate its inputs. NaN inputs propagate to the features that depend on them, except that `path_frac` is 0 when any latitude, longitude, or depth is NaN. Convert the features to float32 before passing them to LightGBM, which rounds them to float32 when it compares them in its trees.
+`features` does not validate its inputs. NaN inputs propagate to the features that depend on them, except that `path_frac` is 0 when any latitude, longitude, or depth is NaN. Convert the features to float32 before passing them to LightGBM: the models are trained on float32 features, and shindo-est rounds every feature to float32 before evaluating the trees.
 
 ## .NET
 

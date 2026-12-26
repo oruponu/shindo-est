@@ -138,8 +138,9 @@ def compute(
     """Computes the features of many rows in chunks on several threads.
 
     Each row pairs a hypocenter with a site. The features are rounded to
-    float32, as LightGBM compares them. Calls check_extension first, so an
-    out-of-date extension never computes features for training.
+    float32 because the models are trained and evaluated on float32
+    features. Calls check_extension first, so an out-of-date extension
+    never computes features for training.
 
     Args:
         slabs: The slab geometry.

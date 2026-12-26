@@ -73,8 +73,9 @@ impl SlabGeometry {
     /// is 0 when any latitude, longitude, or depth is NaN. The rows are
     /// computed on one thread with the GIL released, so Python threads that
     /// each take a part of the rows compute in parallel. Convert the result
-    /// to float32 before passing it to LightGBM, which rounds the features to
-    /// float32 when it compares them in its trees.
+    /// to float32 before passing it to LightGBM: the models are trained on
+    /// float32 features, and shindo-est rounds every feature to float32 before
+    /// evaluating the trees.
     ///
     /// Args:
     ///     hypocenter_latitude: The latitude of the hypocenter of each row in
