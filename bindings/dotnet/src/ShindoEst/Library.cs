@@ -22,7 +22,7 @@ public static class Library
     public static int AbiVersion => (int)Native.AbiVersion();
 
     /// <summary>
-    /// The version of the native library, such as "0.1.0". It is not checked against the ABI
+    /// The version of the native library, such as "0.2.0". It is not checked against the ABI
     /// version.
     /// </summary>
     public static string Version => Marshal.PtrToStringUTF8(Native.Version())!;

@@ -208,7 +208,7 @@ const char *shindo_est_error_message(int32_t code);
 // not call any other function.
 uint32_t shindo_est_abi_version(void);
 
-// Returns the version of the library, such as "0.1.0", as a static string.
+// Returns the version of the library, such as "0.2.0", as a static string.
 // A caller that relies on a function or an options field added in some
 // version checks this.
 const char *shindo_est_version(void);

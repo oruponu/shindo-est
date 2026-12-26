@@ -25,7 +25,7 @@ public class LibraryTests
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         Assert.IsNotNull(informational);
         string expected = informational.Split('+')[0];
-        Assert.AreEqual("0.1.0", expected);
+        Assert.AreEqual("0.2.0", expected);
         Assert.AreEqual(expected, Library.Version);
     }
 

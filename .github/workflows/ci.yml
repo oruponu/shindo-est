@@ -667,7 +667,7 @@ jobs:
           path: bindings/dotnet/tests/ShindoEst.PackageCheck/packages
 
       # NuGet looks in the global packages folder before the feed, and the
-      # runner image could have a ShindoEst 0.1.0 there, so start it empty.
+      # runner image could have a ShindoEst 0.2.0 there, so start it empty.
       - name: Check the package
         working-directory: bindings/dotnet
         env:

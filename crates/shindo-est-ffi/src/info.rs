@@ -49,7 +49,7 @@ pub extern "C" fn shindo_est_abi_version() -> u32 {
     guard::catch(SHINDO_EST_ABI_VERSION, || SHINDO_EST_ABI_VERSION)
 }
 
-/// Returns the version of the library, such as "0.1.0", as a static string.
+/// Returns the version of the library, such as "0.2.0", as a static string.
 /// A caller that relies on a function or an options field added in some
 /// version checks this.
 #[unsafe(no_mangle)]
