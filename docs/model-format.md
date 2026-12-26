@@ -3,10 +3,11 @@
 A model file holds everything shindo-est needs to predict intensities: a
 manifest, the felt classifier and the intensity regressor (two LightGBM
 forests), and the Kuril and Izu-Bonin Slab2 grids of the Pacific slab. Layout
-version 2 also includes a table of station terms. A station term is how much
-higher or lower the instrumental intensity at a station typically is than at
-the stations around it. This document specifies layout versions 1 and 2 for
-implementations in any language.
+version 2 also includes a table of station terms. A station term estimates the
+typical difference between the instrumental intensity at a station and the
+intensity expected there from observations at nearby stations. A positive value
+means that the station typically records a higher intensity than expected. This
+document specifies layout versions 1 and 2 for implementations in any language.
 
 Only the following combinations of layout version, `feature_version`, and site
 input are valid:
@@ -52,9 +53,10 @@ Each section has this structure:
 | 5 | `SLBI` | The Izu-Bonin grid, as a grid section |
 | 6 | `STTM` | The station terms, as a station term section; layout 2 only |
 
-Writers must not write anything beyond what this document describes. With
-the manifest in its canonical form and every `f64` stored bit for bit, the
-same models then always give the same bytes.
+Writers must not write anything beyond what this document describes. With the
+manifest in its canonical form and every `f64` stored bit for bit, the same
+manifest, models, grids, and (in layout 2) table of station terms always give
+the same bytes.
 
 ## Manifest
 
@@ -80,23 +82,27 @@ keep their order. A value must not be empty or contain a control character.
 
 The four hurdle values are decimal numbers and must be finite.
 
-A value of `arv_source` that starts with `none` indicates that the models do
-not use ARV, and any positive ARV gives the same predictions. With
-`feature_version` 1, such models were trained with an ARV of 1.0 at every site.
-With `feature_version` 2, writers must start the value with `none`, because the
-ARV is not a feature. The library does not use `arv_source` in predictions and
-does not check this rule.
+A value of `arv_source` that starts with `none` (in lowercase) indicates that
+the models do not use ARV. For such models, any finite, positive ARV gives the
+same predictions. With `feature_version` 1, these models were trained with an
+ARV of 1.0 at every site. With `feature_version` 2, the value of `arv_source`
+must start with `none` because no feature is computed from the ARV. The library
+does not use `arv_source` in predictions and does not check this rule.
 
 Readers skip empty lines, ignore a leading byte order mark, accept CR LF line
-endings, and accept the keys in any order. They accept numbers in these
+endings, and accept the keys in any order. They parse numbers in these
 notations, in ASCII and without spaces:
 
 - `feature_version`: decimal digits, optionally after a `+` (`2`, `+02`, but
   not `2.0`);
-- a hurdle value: an optional sign, decimal digits with an optional point
-  before, among, or after them, and an optional exponent, which is `e` or `E`,
-  an optional sign, and decimal digits (`.5`, `5.`, `+1E-2`). It is rounded to
-  the nearest binary64 value, ties to even.
+- a hurdle value: an optional sign, one or more decimal digits with an optional
+  point before, between, or after them, and an optional exponent. The exponent
+  consists of `e` or `E` followed by an optional sign and decimal digits.
+  Examples of hurdle values are `.5`, `5.`, and `+1E-2`. The hurdle value is
+  rounded to the nearest binary64 value, ties to even. Readers also parse `inf`,
+  `infinity`, and `nan` in any letter case, with an optional sign. Item 12 under
+  [Checks and limits](#checks-and-limits) rejects these and any value that
+  rounds to infinity.
 
 Writers use the canonical form:
 
@@ -210,13 +216,14 @@ Each row has this structure:
 | Size | Content |
 |---|---|
 | 1 | `N`, the length of the station number (`u8`), 1 to 32 |
-| `N` | Station number, in ASCII letters and digits |
+| `N` | Station number, in ASCII alphanumeric characters |
 | 8 | Station term (`f64`), finite |
 
 A station number is a string, not an integer: `0990003` and `990003` are
-different stations, and so are numbers that differ in case. The rows are in
-strictly ascending order of the bytes of their station numbers, so no number
-appears twice. A station that is not in the table has a station term of 0.
+different station numbers. Station numbers are case-sensitive. The rows are in
+strictly ascending lexicographic order of the bytes of their station numbers, so
+no number appears twice. A lookup for a station number that is not in the table
+gives 0.
 
 ## Checks and limits
 
@@ -231,24 +238,27 @@ A reader checks, in this order:
    are left over, and none past its end are read. The manifest is read first,
    and items 6 and 7 are checked before any other section is read.
 6. The manifest has at most 65,536 bytes and is valid UTF-8. If its first
-   `feature_version` line specifies a version other than 1 or 2, the reader
-   rejects the file and reports that version, even if the rest of the
-   manifest violates the rules above. Otherwise, the manifest follows the
-   rules above, with the 14 feature names of its `feature_version`, and also
-   has at most 65,536 bytes in canonical form.
+   `feature_version` line specifies a valid `u32` other than 1 or 2, the reader
+   rejects the file and reports that version, even if the rest of the manifest
+   violates the rules above. Otherwise, the manifest follows the rules in
+   [Manifest](#manifest) that apply to readers. For the hurdle values, the
+   reader checks only the notation at this stage (item 12 checks the values).
+   The manifest also lists the 14 feature names in the order given above for its
+   `feature_version`. The canonical form of the manifest has at most 65,536
+   bytes.
 7. The layout version is the one for the `feature_version`.
-8. Each forest: 1 to 65,536 trees, 1 to 131,072 leaves per tree, the
-   declared number of trees, all within the section, finite leaf values, no
-   NaN thresholds, no categorical splits or unknown decision types, children
-   as described, and feature indices below the number of features.
+8. Each forest: an objective of 0 or 1, a declared tree count of 1 to 65,536,
+   exactly that many trees within the section, 1 to 131,072 leaves per tree,
+   finite leaf values, no NaN thresholds, no categorical splits or unknown
+   decision types, children as described, feature indices below the number of
+   features, and a feature count of 14.
 9. Each grid: at least 2 rows and 2 columns, at most 4,000,000 nodes, and axes
    as described.
 10. In layout 2, the station terms: 1 to 65,536 rows, all within the section,
     and station numbers and station terms as described.
 11. No bytes follow the last section before the checksum.
-12. The classifier and regressor have their objectives, and the hurdle values
-    are finite and satisfy the bounds in the manifest table. For these values,
-    item 6 covers only the notation.
+12. The classifier has objective 1, and the regressor has objective 0. The
+    hurdle values are finite and satisfy the bounds in the manifest table.
 
 A writer must not write a file that a reader would reject: in particular, no
 manifest of more than 65,536 bytes in canonical form, no forest with more

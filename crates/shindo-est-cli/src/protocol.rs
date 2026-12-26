@@ -647,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_unknown_and_mistyped_fields() {
+    fn rejects_missing_unknown_duplicate_and_mistyped_fields() {
         let without_depth = r#"{"latitude": 35.02, "longitude": 140.02, "magnitude": 6.5}"#;
         let misspelled =
             r#"{"latitude": 35.02, "longitude": 140.02, "depth": 80.0, "magnitde": 6.5}"#;
@@ -659,6 +659,7 @@ mod tests {
         let text_station_term =
             r#"[{"latitude": 35.02, "longitude": 140.02, "arv": 1.0, "station_term": "0.1"}]"#;
         let without_arv = r#"[{"latitude": 35.02, "longitude": 140.02, "station_term": 0.1}]"#;
+        let repeated_station_term = r#"[{"latitude": 35.02, "longitude": 140.02, "arv": 1.0, "station_term": 0.1, "station_term": 0.2}]"#;
         let lines = [
             request(without_depth, SITES),
             request(misspelled, SITES),
@@ -668,9 +669,11 @@ mod tests {
             request(HYPOCENTER, extra_site),
             request(HYPOCENTER, text_station_term),
             request(HYPOCENTER, without_arv),
+            request(HYPOCENTER, repeated_station_term),
             request("[35.02, 140.02, 80.0, 6.5]", SITES),
             request(HYPOCENTER, "[[35.02, 140.02, 1.0]]"),
             format!(r#"{{"id": 7, "hypocenter": {HYPOCENTER}, "sites": [], "foo": 1}}"#),
+            format!(r#"{{"id": 7, "hypocenter": {HYPOCENTER}, "sites": [], "sites": []}}"#),
             format!(
                 r#"{{"id": 7, "hypocenter": {HYPOCENTER}, "sites": [], "options": {{"offst": 0.2}}}}"#
             ),

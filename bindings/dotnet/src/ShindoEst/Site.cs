@@ -17,9 +17,10 @@ namespace ShindoEst;
 /// positive.
 /// </param>
 /// <param name="StationTerm">
-/// Station term: how much higher or lower the instrumental intensity at a station typically is
-/// than at the stations around it. <see cref="Model.StationTerm"/> looks it up by station number.
-/// Must be finite; 0 if unknown.
+/// Station term: an estimate of the typical difference between the instrumental intensity at a
+/// station and the intensity expected there from observations at nearby stations. Positive if the
+/// station typically records a higher intensity than expected.
+/// <see cref="Model.StationTerm"/> looks it up by station number. Must be finite; 0 if unknown.
 /// </param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct Site(

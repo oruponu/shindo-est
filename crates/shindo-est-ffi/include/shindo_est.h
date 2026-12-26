@@ -147,8 +147,10 @@ typedef struct shindo_est_site {
   // Amplification of peak ground velocity relative to engineering bedrock.
   // Must be finite and positive.
   double arv;
-  // Station term: how much higher or lower the instrumental intensity at a
-  // station typically is than at the stations around it.
+  // Station term: an estimate of the typical difference between the
+  // instrumental intensity at a station and the intensity expected there
+  // from observations at nearby stations. Positive if the station typically
+  // records a higher intensity than expected.
   // `shindo_est_model_station_term` looks it up by station number. Must be
   // finite; 0 if unknown.
   double station_term;
@@ -156,9 +158,9 @@ typedef struct shindo_est_site {
 
 // Options of a prediction. Every field but `size` is 0 by default, so a C
 // caller writes `shindo_est_options options = { .size = sizeof options };`
-// and then sets the fields it needs. A library too old to know a field rejects a
-// nonzero value in it with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` rather than
-// ignoring it.
+// and then sets the fields it needs. A library too old to know a field rejects
+// the field with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` if any of its bytes is
+// nonzero, rather than ignoring it.
 typedef struct shindo_est_options {
   // `sizeof(shindo_est_options)` in the header the caller was built with: a
   // multiple of 8 from 8 to 4096. The library reads only the fields that

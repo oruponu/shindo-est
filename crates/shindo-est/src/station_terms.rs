@@ -35,8 +35,8 @@ pub struct StationTerms {
 pub enum StationTermsError {
     /// The first line is not `number,station_term`.
     WrongHeader,
-    /// The line is not a station number of 1 to 32 ASCII letters and digits
-    /// and a finite station term, separated by a comma.
+    /// The line is not a station number of 1 to 32 ASCII alphanumeric
+    /// characters and a finite station term, separated by a comma.
     InvalidLine {
         /// Line number, starting at 1.
         line: usize,
@@ -58,8 +58,8 @@ impl fmt::Display for StationTermsError {
             Self::WrongHeader => write!(f, "line 1: expected the header {HEADER}"),
             Self::InvalidLine { line } => write!(
                 f,
-                "line {line}: expected a station number of 1 to {MAX_NUMBER_LENGTH} ASCII letters \
-                 and digits, and a finite station term"
+                "line {line}: expected a station number of 1 to {MAX_NUMBER_LENGTH} ASCII \
+                 alphanumeric characters, and a finite station term"
             ),
             Self::RepeatedNumber { line } => {
                 write!(f, "line {line}: the station number appears again")
@@ -76,10 +76,10 @@ impl StationTerms {
     /// Reads a table from CSV text: the header `number,station_term`, then a
     /// row for each station, in any order.
     ///
-    /// A station number is 1 to 32 ASCII letters and digits. It is kept as
+    /// A station number is 1 to 32 ASCII alphanumeric characters. It is kept as
     /// written, with its leading zeros, and is case-sensitive. A station term
-    /// is a finite number. Spaces and quotation marks are not removed, so a
-    /// row that has them is malformed.
+    /// is a finite number. Spaces and quotation marks are not removed, so a row
+    /// that has them is malformed.
     ///
     /// Empty lines after the header are skipped, and CRLF line endings are
     /// accepted, but a leading byte order mark is not.

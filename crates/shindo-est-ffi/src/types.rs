@@ -58,8 +58,10 @@ pub struct shindo_est_site {
     /// Amplification of peak ground velocity relative to engineering bedrock.
     /// Must be finite and positive.
     pub arv: f64,
-    /// Station term: how much higher or lower the instrumental intensity at a
-    /// station typically is than at the stations around it.
+    /// Station term: an estimate of the typical difference between the
+    /// instrumental intensity at a station and the intensity expected there
+    /// from observations at nearby stations. Positive if the station typically
+    /// records a higher intensity than expected.
     /// `shindo_est_model_station_term` looks it up by station number. Must be
     /// finite; 0 if unknown.
     pub station_term: f64,
@@ -78,9 +80,9 @@ impl From<shindo_est_site> for Site {
 
 /// Options of a prediction. Every field but `size` is 0 by default, so a C
 /// caller writes `shindo_est_options options = { .size = sizeof options };`
-/// and then sets the fields it needs. A library too old to know a field rejects a
-/// nonzero value in it with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` rather than
-/// ignoring it.
+/// and then sets the fields it needs. A library too old to know a field rejects
+/// the field with `SHINDO_EST_ERROR_UNSUPPORTED_OPTION` if any of its bytes is
+/// nonzero, rather than ignoring it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct shindo_est_options {

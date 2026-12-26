@@ -1,13 +1,13 @@
 # Model file fixture with station terms
 
 This directory contains a small model file in layout 2 and the text files used
-to pack it, apart from the slab grids. The classifier and the regressor use
-each site's station term in place of its ARV. Like the
+to pack it, apart from the slab grids. The classifier and the regressor use each
+site's station term in place of its ARV. Like the
 [layout 1 fixture](../bundle/README.md), this fixture helps detect unintended
-changes to the model file layout or to model predictions. The text files are
-synthetic and were written by hand for this repository. The station numbers
-and the station terms are fictional, and no real earthquake, station, or Slab2
-data is used.
+changes to the model file layout or to model predictions. The text files used to
+pack the model file are synthetic and were written by hand for this repository.
+The station numbers and the station terms are fictional, and no real earthquake,
+station, or Slab2 data is used.
 
 Files:
 
@@ -28,11 +28,9 @@ Files:
 - `expected.csv`: reference values for `model.bin`, in the form of
   `expected.csv` in `../bundle`, with two differences: the column
   `site_station_term` follows `site_arv`, and `feature_station_term` takes the
-  place of `feature_log_arv`. Two of the sites are invalid: one has an ARV of
-  0, and the other has a station term of NaN. Like the core library tests, the
-  command-line tests (`crates/shindo-est-cli/tests/expected.rs`) compare
-  predictions against the reference values in `expected.csv`. They read the
-  file using `tests/rust/expected_csv.rs`.
+  place of `feature_log_arv`. Two of the sites are invalid: one has an ARV of 0,
+  and the other has a station term of NaN. The same tests as for
+  [`../bundle`](../bundle/README.md) compare their predictions with it.
 
 ## Regenerating
 
@@ -49,16 +47,17 @@ cargo run --release -p shindo-est-cli -- pack \
     tests/fixtures/station-term-bundle/model.bin
 ```
 
-The same text files always give the same bytes.
+The same text files always give the same bytes. A test in
 `crates/shindo-est/tests/model_bundle.rs` fails when the packed bytes differ
 from `model.bin`. If the change is intentional, regenerate `model.bin` and
 review the test expectations. A change that breaks compatibility with
 existing readers also requires a new layout version (see
 `docs/model-format.md`).
 
-It also fails when the library's values differ from `expected.csv`.
-If the change is intentional, regenerate the file and review the differences.
-This command regenerates `expected.csv` for both fixtures:
+Another test in `crates/shindo-est/tests/model_bundle.rs` fails when the
+library's features or predictions differ from the values in `expected.csv`.
+If the change is intentional, regenerate `expected.csv` and review the
+differences. This command regenerates `expected.csv` for both fixtures:
 
 ```sh
 SHINDO_EST_WRITE_EXPECTED=1 cargo test -p shindo-est --test model_bundle \
