@@ -501,7 +501,11 @@ fn fixture_sites_take_every_branch() {
             );
         }
         let invalid = &results[fixture.raw_scores.len()..];
-        assert!(!invalid.is_empty(), "{}", fixture.folder);
+        assert!(
+            !invalid.is_empty(),
+            "{} has no invalid site, so the loop below would check nothing",
+            fixture.folder
+        );
         for (index, result) in invalid.iter().enumerate() {
             assert_eq!(
                 result.status,

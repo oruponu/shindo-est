@@ -31,8 +31,9 @@ Files:
   `expected.csv` in `../bundle`, with two differences: the column
   `site_station_term` follows `site_arv`, and `feature_station_term` takes the
   place of `feature_log_arv`. Two of the sites are invalid: one has an ARV of 0,
-  and the other has a station term of NaN. The same tests as for
-  [`../bundle`](../bundle/README.md) compare their predictions with it.
+  and the other has a station term of NaN. The same tests used for the
+  [layout 1 fixture](../bundle/README.md) compare their predictions with these
+  reference values.
 
 ## Regenerating
 

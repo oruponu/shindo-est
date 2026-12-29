@@ -454,10 +454,10 @@ fn misplaced_station_terms_exit_with_2() {
 
         let errors = stderr(&output);
         assert_eq!(output.status.code(), Some(2), "{words:?}: {errors}");
-        // The usage names the option too, so only the first line tells.
         assert!(
             errors.starts_with("shindo-est: --station-terms "),
-            "{words:?}: {errors}"
+            "{words:?}: the first line should name the option, as the usage names it in any \
+             case: {errors}"
         );
         assert!(errors.contains("usage:"), "{words:?}: {errors}");
     }
