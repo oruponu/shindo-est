@@ -191,6 +191,31 @@ def fit(data: dataset.Dataset, rows: npt.NDArray[np.intp]) -> Terms:
     return Terms(values=values, weight=total_weight, fold=fold)
 
 
+def write_table(
+    path: pathlib.Path, data: dataset.Dataset, terms: Terms
+) -> None:
+    """Writes the table of station terms to distribute as CSV.
+
+    Args:
+        path: The file to write.
+        data: The dataset that the terms were computed from.
+        terms: The station terms. The table holds the term from all of the
+            quakes for each station with a weight above 0, unrounded.
+
+    Raises:
+        OSError: The file cannot be written.
+    """
+    full = terms.values[FOLDS]
+    lines = ["number,station_term"]
+    lines += [
+        f"{data.station_number[station]},{float(full[station])!r}"
+        for station in np.flatnonzero(terms.weight > 0)
+    ]
+    path.write_text(
+        "".join(f"{line}\n" for line in lines), encoding="ascii", newline=""
+    )
+
+
 def _to_xyz(
     latitude: npt.NDArray[np.floating], longitude: npt.NDArray[np.floating]
 ) -> npt.NDArray[np.floating]:

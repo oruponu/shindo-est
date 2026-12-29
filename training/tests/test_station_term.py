@@ -161,6 +161,43 @@ class StationTermTest(unittest.TestCase):
             strict=True,
         )
 
+    def test_table_has_the_stations_with_a_weight(self):
+        data = dataclasses.replace(
+            self.data, station_number=self.data.station_number[:4]
+        )
+        values = np.ones((station_term.FOLDS + 1, 4))
+        # The last station has a weight, though its term is 0.
+        values[station_term.FOLDS] = [0.0, 3.2e-05, -0.25, 0.0]
+        terms = station_term.Terms(
+            values=values,
+            weight=np.array([0.0, 2.0, 0.5, 1.5]),
+            fold=self.terms.fold,
+        )
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "terms.csv"
+            station_term.write_table(path, data, terms)
+            written = path.read_bytes()
+
+        _, second, third, fourth = data.station_number
+        expected = (
+            f"number,station_term\n{second},3.2e-05\n{third},-0.25\n"
+            f"{fourth},0.0\n"
+        )
+        self.assertEqual(written, expected.encode("ascii"))
+
+    def test_table_values_read_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "terms.csv"
+            station_term.write_table(path, self.data, self.terms)
+            lines = path.read_text(encoding="ascii").splitlines()
+
+        read = np.array([float(line.split(",")[1]) for line in lines[1:]])
+        full = self.terms.values[station_term.FOLDS][self.terms.weight > 0]
+        np.testing.assert_array_equal(
+            read.view(np.int64), full.view(np.int64), strict=True
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
