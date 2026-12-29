@@ -199,6 +199,13 @@ class TrainerTest(_Split):
         self.assertTrue(validation.any())
         return train[~validation]
 
+    def test_term_rows_leave_out_validation_quakes(self):
+        train = np.flatnonzero(self.split.train)
+
+        rows = runs.term_rows(self.data, train)
+
+        np.testing.assert_array_equal(rows, self._term_rows(), strict=True)
+
     def test_station_term_fits_on_rows_without_validation_quakes(self):
         term_fit, _ = self._train_with_station_term()
 

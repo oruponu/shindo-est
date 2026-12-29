@@ -78,6 +78,22 @@ class Terms:
         """Returns the term of each pair of a quake and a station."""
         return self.values[self.fold[quakes], stations]
 
+    def replace_column(
+        self,
+        values: npt.NDArray[np.float32],
+        quakes: npt.NDArray[np.int32],
+        stations: npt.NDArray[np.int32],
+    ) -> None:
+        """Writes the term of each pair into column COLUMN of the features.
+
+        Args:
+            values: The features of the pairs, one row per pair, changed in
+                place.
+            quakes: The quake of each pair.
+            stations: The station of each pair.
+        """
+        values[:, COLUMN] = np.float32(self.of(quakes, stations))
+
     def save(self, path: pathlib.Path) -> None:
         """Writes the arrays to an .npz file."""
         np.savez(

@@ -1711,9 +1711,6 @@ def _station_term_summary(
 ) -> _Json:
     """Describes the rows that the station terms were computed from.
 
-    The rows are the split's train without the validation quakes, as
-    runs.Trainer leaves them out.
-
     Args:
         data: The dataset.
         split: The split that the models were trained on.
@@ -1723,8 +1720,7 @@ def _station_term_summary(
         The "station_term" of the results, as evaluate describes it.
     """
     train = np.flatnonzero(split.train)
-    validation = hurdle.validation_quakes(data.row_quake[train])
-    rows = train[~validation]
+    rows = runs.term_rows(data, train)
     quakes = np.unique(data.row_quake[rows])
     years = data.quake_year[quakes]
     terms = station_terms.Terms.load(directory / runs.STATION_TERMS)
@@ -1734,7 +1730,10 @@ def _station_term_summary(
         "first_year": int(years.min()),
         "last_year": int(years.max()),
         "stations": int((terms.weight > 0).sum()),
-        "validation_quakes": len(np.unique(data.row_quake[train[validation]])),
+        # Whole quakes are left out, so none has rows on both sides.
+        "validation_quakes": (
+            len(np.unique(data.row_quake[train])) - len(quakes)
+        ),
         "excluded": "validation quakes of the training rows",
     }
 

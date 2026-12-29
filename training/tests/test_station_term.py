@@ -138,6 +138,29 @@ class StationTermTest(unittest.TestCase):
         np.testing.assert_array_equal(loaded.weight, self.terms.weight)
         np.testing.assert_array_equal(loaded.fold, self.terms.fold)
 
+    def test_replace_column_changes_only_its_column(self):
+        rng = np.random.default_rng(7)
+        values = rng.random(
+            (len(self.rows), len(station_term.FEATURE_NAMES)), np.float32
+        )
+        original = values.copy()
+        quakes = self.data.row_quake[self.rows]
+        stations = self.data.row_station[self.rows]
+
+        self.terms.replace_column(values, quakes, stations)
+
+        self.assertEqual(station_term.COLUMN, 10)
+        np.testing.assert_array_equal(
+            values[:, station_term.COLUMN],
+            np.float32(self.terms.of(quakes, stations)),
+            strict=True,
+        )
+        np.testing.assert_array_equal(
+            np.delete(values, station_term.COLUMN, axis=1),
+            np.delete(original, station_term.COLUMN, axis=1),
+            strict=True,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
