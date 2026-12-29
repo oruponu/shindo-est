@@ -42,5 +42,17 @@ right_child=-2
 leaf_value=-0.1 0.6
 shrinkage=1
 
+Tree=3
+num_leaves=2
+num_cat=0
+is_linear=0
+split_feature=10
+threshold=-0.125
+decision_type=2
+left_child=-1
+right_child=-2
+leaf_value=-0.4 0
+shrinkage=1
+
 
 end of trees
