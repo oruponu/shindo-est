@@ -1642,6 +1642,40 @@ class StationTermTest(_Directory):
             **options,
         )
 
+    def _build(self, dataset_path=None, out=None):
+        final.build(
+            self.dataset_path if dataset_path is None else dataset_path,
+            self.uniform_path,
+            self.out if out is None else out,
+            threads=2,
+            profile=final.PROFILES[final.STATION_TERM],
+        )
+
+    def _build_rows(self, data=None):
+        table = dict.fromkeys(self.table, 1.0)
+        data = self.data if data is None else data
+        return np.flatnonzero(final.build_rows(data, table))
+
+    def _with_unused_records(self):
+        """Leaves a quake and a station without records for the terms.
+
+        Their rows become felt rows without an instrumental intensity, which
+        the models train on and station_term.fit does not use.
+
+        Returns:
+            A tuple (data, station) of the dataset and the station.
+        """
+        station = 0
+        lost = (self.data.row_quake == 0) | (self.data.row_station == station)
+        data = dataclasses.replace(
+            self.data,
+            felt=self.data.felt | lost,
+            observed=np.where(lost, np.nan, self.data.observed).astype(
+                np.float32
+            ),
+        )
+        return data, station
+
     def _split(self):
         return final.evaluation_split(
             self.data, dict.fromkeys(self.table, 1.0)
@@ -2280,34 +2314,210 @@ class StationTermTest(_Directory):
             self.assertEqual(row[column], "-", column)
         self.assertNotEqual(row["felt_rmse"], "-")
 
-    def test_station_term_build_and_check_refuse(self):
-        profile = final.PROFILES[final.STATION_TERM]
+    def test_station_term_build_fits_terms_twice(self):
+        self._station_term()
+
+        with (
+            mock.patch.object(
+                station_term, "fit", wraps=station_term.fit
+            ) as fit,
+            mock.patch.object(
+                selection, "feature_matrix", wraps=selection.feature_matrix
+            ) as feature_matrix,
+        ):
+            self._build()
+
+        feature_matrix.assert_called_once()
+        rows = self._build_rows()
+        early_rows = runs.term_rows(self.data, rows)
+        self.assertLess(len(early_rows), len(rows))
+        self.assertEqual(fit.call_count, 2)
+        first, second = (call.args[1] for call in fit.call_args_list)
+        np.testing.assert_array_equal(first, early_rows)
+        np.testing.assert_array_equal(second, rows)
+
+    def test_station_term_build_trains_on_terms_without_the_quake(self):
+        data, _ = self._with_unused_records()
+        evaluation, _ = self._evaluate_both(data)
+        given = {}
+
+        def copying(name, train):
+            # The caller changes the matrix in place between the two calls.
+            def copy(values, names, *arguments, **keywords):
+                given[name] = (values.copy(), names)
+                return train(values, names, *arguments, **keywords)
+
+            return copy
+
+        with (
+            mock.patch.object(
+                hurdle, "fit", side_effect=copying("fit", hurdle.fit)
+            ),
+            mock.patch.object(
+                hurdle, "refit", side_effect=copying("refit", hurdle.refit)
+            ),
+        ):
+            self._build(self.directory / "other.npz", evaluation.parent)
+
+        rows = self._build_rows(data)
+        quakes = data.row_quake[rows]
+        stations = data.row_station[rows]
+        early_terms = station_term.fit(data, runs.term_rows(data, rows))
+        full_terms = station_term.fit(data, rows)
+        matrix = selection.feature_matrix(
+            data,
+            quakes,
+            stations,
+            dict.fromkeys(self.table, 1.0),
+            features.read_slabs(),
+            threads=2,
+        )
+        columns = {}
+        for name, terms in (("fit", early_terms), ("refit", full_terms)):
+            with self.subTest(model=name):
+                values, names = given[name]
+                columns[name] = values[:, station_term.COLUMN]
+                matrix[:, station_term.COLUMN] = np.float32(
+                    terms.of(quakes, stations)
+                )
+                self.assertEqual(names, station_term.FEATURE_NAMES)
+                np.testing.assert_array_equal(values, matrix, strict=True)
+        self.assertTrue(np.any(columns["fit"] != columns["refit"]))
+        validation = hurdle.validation_quakes(quakes)
+        self.assertTrue(validation.any())
+        np.testing.assert_array_equal(
+            columns["fit"][validation],
+            np.float32(
+                early_terms.values[station_term.FOLDS, stations[validation]]
+            ),
+        )
+        # A quake outside the folds reads the term computed from all of them,
+        # so none of its rows may be among those the term is computed from.
+        outside = full_terms.fold[quakes] == station_term.FOLDS
+        self.assertTrue(outside.any())
+        used = (data.weight[rows] == 1) & (
+            ~data.felt[rows] | np.isfinite(data.observed[rows])
+        )
+        self.assertFalse(np.any(outside & used))
+
+    def test_station_term_build_writes_its_table(self):
+        data, station = self._with_unused_records()
+        evaluation, _ = self._evaluate_both(data)
+
+        self._build(self.directory / "other.npz", evaluation.parent)
+
+        model = evaluation.parent / "model"
+        rows = self._build_rows(data)
+        self.assertIn(station, data.row_station[rows])
+        expected = station_term.fit(data, rows)
+        self.assertEqual(expected.weight[station], 0)
+        terms = station_term.Terms.load(model / "station-term.npz")
+        for name in ("values", "weight", "fold"):
+            with self.subTest(array=name):
+                np.testing.assert_array_equal(
+                    getattr(terms, name),
+                    getattr(expected, name),
+                    strict=True,
+                )
+        path = self.directory / "expected.csv"
+        station_term.write_table(path, data, expected)
+        self.assertEqual(
+            (model / "station_terms.csv").read_bytes(), path.read_bytes()
+        )
+        table = expected.values[station_term.FOLDS][expected.weight > 0]
+        record = json.loads((model / "build.json").read_text())
+        self.assertEqual(
+            record["station_term"],
+            {
+                "stations": int((expected.weight > 0).sum()),
+                "minimum": float(table.min()),
+                "maximum": float(table.max()),
+            },
+        )
+        self.assertEqual(
+            (model / "manifest.txt").read_bytes(),
+            final.manifest(
+                profile=final.PROFILES[final.STATION_TERM]
+            ).encode("ascii"),
+        )
+
+    def test_station_term_build_resumes_only_with_its_table(self):
+        self._station_term()
+        self._build()
+        model = self.out / "model"
+
+        with mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as fit:
+            self._build()
+            self.assertEqual(fit.call_count, 0)
+            names = ("station_terms.csv", "station-term.npz")
+            for count, name in enumerate(names, start=1):
+                with self.subTest(missing=name):
+                    (model / name).unlink()
+
+                    self._build()
+
+                    self.assertEqual(fit.call_count, count)
+                    self.assertTrue((model / name).exists())
+
+    def test_station_term_build_recovers_from_a_stop(self):
+        self._station_term()
+        self._build()
+        model = self.out / "model"
+        table = model / "station_terms.csv"
+        written = table.read_bytes()
+        for owner, name in (
+            (lightgbm.Booster, "save_model"),
+            (station_term.Terms, "save"),
+            (station_term, "write_table"),
+        ):
+            with self.subTest(stopped_in=name):
+                (model / "station-term.npz").unlink()
+                table.write_bytes(b"stale\n")
+
+                with (
+                    mock.patch.object(
+                        owner, name, side_effect=OSError("stopped")
+                    ),
+                    self.assertRaisesRegex(OSError, "stopped"),
+                ):
+                    self._build()
+
+                self.assertEqual(table.read_bytes(), b"stale\n")
+                self.assertFalse((model / "build.json").exists())
+
+                with mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as fit:
+                    self._build()
+
+                fit.assert_called_once()
+                self.assertEqual(table.read_bytes(), written)
+                self.assertTrue((model / "station-term.npz").exists())
+                self.assertTrue((model / "build.json").exists())
+
+    def test_station_term_build_allows_splits_on_its_column(self):
+        self._station_term()
+
+        with mock.patch.object(final, "arv_splits", return_value=1):
+            self._build()
+            # The models built already are not refused either.
+            self._build()
+
+        self.assertTrue((self.out / "model" / "build.json").exists())
+
+    def test_station_term_check_refuses(self):
         out = self.directory / "refused"
         with (
-            mock.patch.object(final, "_clean_head") as head,
-            mock.patch.object(final, "_inputs") as inputs,
             mock.patch.object(features, "check_extension") as extension,
+            self.assertRaisesRegex(final.FinalRunError, "checked yet"),
         ):
-            with self.assertRaisesRegex(final.FinalRunError, "library"):
-                final.build(
-                    self.dataset_path,
-                    self.uniform_path,
-                    out,
-                    threads=2,
-                    profile=profile,
-                )
-            with self.assertRaisesRegex(final.FinalRunError, "library"):
-                final.check(
-                    self.directory / "model.bin",
-                    self.dataset_path,
-                    self.uniform_path,
-                    out,
-                    threads=2,
-                    profile=profile,
-                )
+            final.check(
+                self.directory / "model.bin",
+                self.dataset_path,
+                self.uniform_path,
+                out,
+                threads=2,
+                profile=final.PROFILES[final.STATION_TERM],
+            )
 
-        head.assert_not_called()
-        inputs.assert_not_called()
         extension.assert_not_called()
         self.assertFalse(out.exists())
 

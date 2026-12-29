@@ -42,7 +42,10 @@ writes them beside the models. It also compares the displays by quake with
 those of the finished evaluation of the profile in compare_with, the no-ARV
 one. It checks that evaluation and reads its predictions before it trains,
 and refuses one made from another dataset, ARV table, profile, or hurdle
-values. build and check do not take this profile until the library does.
+values. build computes the terms anew for each of its stages, without the
+quakes used for early stopping and then from every row. It writes the terms
+computed from every row beside the models, with a table of them to
+distribute. check does not take this profile yet.
 
 Usage:
     python -m training.final evaluate [--profile NAME] [--dataset PATH]
@@ -105,6 +108,8 @@ MODEL_ID = "jma-2004-2024-cabinet-office-1"
 MODEL = "model"
 MANIFEST = "manifest.txt"
 BUILD_RECORD = "build.json"
+# The station terms that build writes to distribute.
+STATION_TERM_TABLE = "station_terms.csv"
 CHECK_RECORD = "check.json"
 # The largest difference between the probabilities, or the regression
 # values, of a model file and of LightGBM that check accepts.
@@ -334,22 +339,23 @@ PROFILES: Mapping[str, Profile] = {
 
 
 def arv_splits(booster: lightgbm.Booster) -> int:
-    """Returns how many times the trees of a model split on log_arv.
+    """Returns how many times a model splits on station_term.COLUMN.
 
-    Every split node is counted. feature_importance would leave out the
-    splits without a gain.
+    The column is log_arv, or the station term in the models of a profile
+    with station_term. Every split node is counted. feature_importance would
+    leave out the splits without a gain.
 
     Args:
-        booster: A model trained on features.FEATURE_NAMES.
+        booster: A model trained on features.FEATURE_NAMES or
+            station_term.FEATURE_NAMES.
     """
-    index = features.FEATURE_NAMES.index("log_arv")
     trees = booster.dump_model()["tree_info"]
     nodes = [tree["tree_structure"] for tree in trees]
     count = 0
     while nodes:
         node = nodes.pop()
         if "split_feature" in node:
-            count += node["split_feature"] == index
+            count += node["split_feature"] == station_terms.COLUMN
             nodes += (node["left_child"], node["right_child"])
     return count
 
@@ -615,6 +621,14 @@ def build(
     and the version of shindo_est when its features were checked to be the
     same as those of the recorded version (_SAME_FEATURES).
 
+    A profile with station_term trains on the station term in place of
+    log_arv: it stops early on the terms computed from the rows of
+    runs.term_rows and refits on the terms computed from every row. Before
+    BUILD_RECORD, it also writes the latter to runs.STATION_TERMS and their
+    table to STATION_TERM_TABLE. BUILD_RECORD then holds "station_term":
+    "stations", the number of stations in the table, and the "minimum" and
+    "maximum" of its terms.
+
     Args:
         dataset_path: The dataset given to evaluate.
         arv_path: The ARV table given to evaluate.
@@ -628,10 +642,10 @@ def build(
         FinalRunError: The repository has changes, or the evaluation is not
             there, has not written its results, or was made from other
             inputs than the commit and a version of shindo_est listed as
-            having the same features. Also when the profile trains on the
-            station term, its hurdle values are not chosen, it needs a
-            uniform ARV table and arv_path is not one, or its models must
-            not split on log_arv and do. Nothing is written then.
+            having the same features. Also when the profile's hurdle values
+            are not chosen, it needs a uniform ARV table and arv_path is not
+            one, or its models must not split on log_arv and do. Nothing is
+            written then.
         ValueError: A file cannot be read as a dataset or an ARV table, or
             the validation quakes leave the classifier or the regressor
             without training or validation rows.
@@ -642,13 +656,12 @@ def build(
         OSError: A file cannot be read or written.
     """
     profile = _resolve(profile)
-    _refuse_the_station_term(profile)
     features.check_extension()
     _refuse_the_profile(profile, arv_path)
     _, inputs = _inputs(dataset_path, arv_path, _clean_head(), profile)
     _refuse_another_evaluation(out_directory / EVALUATION, inputs)
     directory = out_directory / MODEL
-    if _built(directory, inputs):
+    if _built(directory, inputs, station_term=profile.station_term):
         if profile.uniform_arv:
             _refuse_arv_splits(profile, _arv_splits(_read_models(directory)))
         _logger.info("%s: built already", directory)
@@ -657,7 +670,9 @@ def build(
     table = arv.read_table(arv_path)
     started = time.monotonic()
     rows = np.flatnonzero(build_rows(data, table))
-    early, rounds, model = _train(data, table, rows, threads)
+    early, rounds, model, terms = _train(
+        data, table, rows, threads, station_term=profile.station_term
+    )
     _refuse_arv_splits(profile, _arv_splits(model))
     directory.mkdir(parents=True, exist_ok=True)
     # A check of the models that this replaces does not hold for the new.
@@ -668,7 +683,7 @@ def build(
     (directory / MANIFEST).write_bytes(
         manifest(profile=profile).encode("ascii")
     )
-    record = {
+    record: _Json = {
         "rows": len(rows),
         "early_stopping_rounds": {
             "classifier": early.classifier.best_iteration,
@@ -678,6 +693,15 @@ def build(
         "seconds": round(time.monotonic() - started, 1),
         "inputs": inputs,
     }
+    if terms is not None:
+        terms.save(directory / runs.STATION_TERMS)
+        station_terms.write_table(directory / STATION_TERM_TABLE, data, terms)
+        distributed = terms.values[station_terms.FOLDS][terms.weight > 0]
+        record["station_term"] = {
+            "stations": len(distributed),
+            "minimum": float(distributed.min()),
+            "maximum": float(distributed.max()),
+        }
     (directory / BUILD_RECORD).write_text(
         json.dumps(record, indent=2) + "\n", encoding="ascii"
     )
@@ -1006,17 +1030,14 @@ def _refuse_the_record(
 
 
 def _refuse_the_station_term(profile: Profile) -> None:
-    """Raises FinalRunError if the profile trains on the station term.
+    """Raises FinalRunError if check is given a station-term profile.
 
     Raises:
-        FinalRunError: The profile has station_term, which the model file and
-            the library cannot take yet.
+        FinalRunError: The profile has station_term, which check cannot take
+            yet.
     """
     if profile.station_term:
-        raise FinalRunError(
-            f"the {profile.name} models cannot be built or checked yet; they"
-            " wait for the shindo-est library to take the station term"
-        )
+        raise FinalRunError(f"the {profile.name} models cannot be checked yet")
 
 
 def _refuse_the_comparison(
@@ -1220,7 +1241,7 @@ def _read_models(directory: pathlib.Path) -> hurdle.Hurdle:
 
 
 def _arv_splits(model: hurdle.Hurdle) -> dict[str, int]:
-    """Returns how many times each model splits on log_arv."""
+    """Returns how many times each model splits on station_term.COLUMN."""
     return {
         "classifier": arv_splits(model.classifier),
         "regressor": arv_splits(model.regressor),
@@ -1228,7 +1249,16 @@ def _arv_splits(model: hurdle.Hurdle) -> dict[str, int]:
 
 
 def _refuse_arv_splits(profile: Profile, splits: Mapping[str, int]) -> None:
-    """Raises FinalRunError if models that must not split on log_arv do."""
+    """Raises FinalRunError if models that must not split on log_arv do.
+
+    The models of a profile with station_term have the station term in that
+    column, so they may split on it.
+
+    Raises:
+        FinalRunError: The models must not split on log_arv and do.
+    """
+    if profile.station_term:
+        return
     if profile.uniform_arv and any(splits.values()):
         counts = ", ".join(f"{name} {count}" for name, count in splits.items())
         raise FinalRunError(
@@ -1346,9 +1376,23 @@ def _refuse_other_files(
             raise ValueError(f"{directory} was built from another {label}")
 
 
-def _built(directory: pathlib.Path, inputs: Mapping[str, object]) -> bool:
-    """Returns whether build wrote every file of directory from inputs."""
-    names = ("classifier.txt", "regressor.txt", MANIFEST, BUILD_RECORD)
+def _built(
+    directory: pathlib.Path,
+    inputs: Mapping[str, object],
+    *,
+    station_term: bool,
+) -> bool:
+    """Returns whether build wrote every file of directory from inputs.
+
+    Args:
+        directory: The directory build writes to, out_directory/MODEL.
+        inputs: Every input of the build, as _inputs returns them.
+        station_term: Whether the models train on the station term, so that
+            runs.STATION_TERMS and STATION_TERM_TABLE are among the files.
+    """
+    names = ["classifier.txt", "regressor.txt", MANIFEST, BUILD_RECORD]
+    if station_term:
+        names += [runs.STATION_TERMS, STATION_TERM_TABLE]
     if not all((directory / name).exists() for name in names):
         return False
     try:
@@ -1365,7 +1409,14 @@ def _train(
     table: selection.ArvTable,
     rows: npt.NDArray[np.intp],
     threads: int,
-) -> tuple[hurdle.Hurdle, hurdle.Rounds, hurdle.Hurdle]:
+    *,
+    station_term: bool,
+) -> tuple[
+    hurdle.Hurdle,
+    hurdle.Rounds,
+    hurdle.Hurdle,
+    station_terms.Terms | None,
+]:
     """Trains on some rows with SETTINGS, early stopping and then refitting.
 
     Args:
@@ -1373,37 +1424,50 @@ def _train(
         table: The ARV table.
         rows: The index of each row to train on in the dataset.
         threads: The number of threads computing features.
+        station_term: Whether to train on the station term in place of
+            log_arv.
 
     Returns:
-        A tuple (early, rounds, model) of the models that stopped early, the
-        rounds of the refit, and the models refitted on every row.
+        A tuple (early, rounds, model, terms) of the models that stopped
+        early, the rounds of the refit, the models refitted on every row, and
+        the station terms computed from every row, or None without
+        station_term.
     """
+    quakes, stations = data.row_quake[rows], data.row_station[rows]
     values = selection.feature_matrix(
         data,
-        data.row_quake[rows],
-        data.row_station[rows],
+        quakes,
+        stations,
         table,
         features.read_slabs(),
         threads=threads,
     )
-    names = features.FEATURE_NAMES
+    names: Sequence[str] = features.FEATURE_NAMES
+    if station_term:
+        names = station_terms.FEATURE_NAMES
+        early_terms = station_terms.fit(data, runs.term_rows(data, rows))
+        early_terms.replace_column(values, quakes, stations)
     felt = data.felt[rows]
     observed = data.observed[rows]
     weight = data.weight[rows]
     early = hurdle.fit(
         values,
         names,
-        data.row_quake[rows],
+        quakes,
         felt,
         observed,
         weight,
         settings=SETTINGS,
     )
     rounds = hurdle.refit_rounds(early)
+    terms = None
+    if station_term:
+        terms = station_terms.fit(data, rows)
+        terms.replace_column(values, quakes, stations)
     model = hurdle.refit(
         values, names, felt, observed, weight, settings=SETTINGS, rounds=rounds
     )
-    return early, rounds, model
+    return early, rounds, model, terms
 
 
 def _station_arv(
