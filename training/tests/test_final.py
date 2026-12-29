@@ -88,7 +88,7 @@ class ChoiceTest(unittest.TestCase):
         self.assertIsNone(profile.previous_rmse)
         self.assertTrue(profile.station_term)
         self.assertEqual(profile.compare_with, final.NO_ARV)
-        for text in ("35 km", "16 km", "0.2", "2004", "2024"):
+        for text in ("35 km", "16 km", "0.2", "2004", "2024", "bulletin"):
             self.assertIn(text, profile.station_term_source)
         for other in (no_arv, final.PROFILES[final.DEFAULT_PROFILE]):
             self.assertFalse(other.station_term)
@@ -1387,6 +1387,35 @@ class ProfileTest(unittest.TestCase):
     def test_no_arv_manifest_needs_chosen_hurdle_values(self):
         with self.assertRaisesRegex(final.FinalRunError, "not chosen yet"):
             final.manifest(profile=_NO_ARV_UNCHOSEN)
+
+    def test_station_term_manifest(self):
+        text = final.manifest(profile=final.PROFILES[final.STATION_TERM])
+
+        lines = [line.split("=", 1) for line in text.splitlines()]
+        self.assertEqual(
+            [key for key, _ in lines],
+            [
+                "model_id",
+                "feature_version",
+                "feature_names",
+                "hurdle_felt_probability",
+                "hurdle_felt_floor",
+                "hurdle_unfelt_ceiling",
+                "hurdle_logit_per_intensity",
+                "arv_source",
+                "station_term_source",
+                "training_period",
+                "training_conditions",
+                "source",
+                "source",
+            ],
+        )
+        values = dict(lines)
+        self.assertEqual(values["feature_version"], "2")
+        self.assertEqual(values["feature_names"].split()[10], "station_term")
+        self.assertTrue(values["arv_source"].startswith("none"))
+        for part in ("35 km", "16 km", "2004 to 2024", "bulletin"):
+            self.assertIn(part, values["station_term_source"])
 
     def test_parse_arguments_station_term(self):
         data = features.REPOSITORY / "training" / "data"

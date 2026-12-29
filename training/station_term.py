@@ -37,6 +37,9 @@ FEATURE_NAMES = tuple(
     "station_term" if column == COLUMN else name
     for column, name in enumerate(features.FEATURE_NAMES)
 )
+# The feature_version of the models trained on FEATURE_NAMES, as
+# docs/model-format.md defines it.
+FEATURE_VERSION = 2
 
 # The radius in kilometers of the stations compared with a station.
 RADIUS_KM = 35.0

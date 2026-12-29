@@ -205,7 +205,7 @@ _STATION_TERM_SOURCE = (
     f" (Gaussian weight, sigma {station_terms.KERNEL_KM:g} km), residuals"
     f" clipped and shrunk toward 0, an unfelt record taken as"
     f" {station_terms.UNFELT_INTENSITY:g}; computed from the JMA seismic"
-    f" intensity database of {BUILD_YEARS[0]} to {BUILD_YEARS[1]}"
+    f" intensity bulletin of {BUILD_YEARS[0]} to {BUILD_YEARS[1]}"
 )
 
 CABINET_OFFICE = "cabinet-office"
@@ -247,7 +247,7 @@ class Profile:
         station_term: Whether the models train on the station term in place
             of log_arv.
         station_term_source: What the station term is and where it comes
-            from, for the manifest, or None. Nothing writes it yet.
+            from, for the manifest, or None.
         compare_with: The name of the profile whose finished evaluation
             this one is compared with, or None.
     """
@@ -521,7 +521,9 @@ def manifest(
     """Returns the manifest of the distributed model in its canonical form.
 
     The keys follow docs/model-format.md, each line ends in LF, and the
-    source lines come last. training_conditions ends with SETTINGS.
+    source lines come last. training_conditions ends with SETTINGS. For a
+    profile with station_term, feature_version and feature_names are those of
+    training.station_term, and the profile's station_term_source is added.
 
     Args:
         values: The hurdle values, None for those of the profile.
@@ -552,15 +554,24 @@ def manifest(
         f" shallower"
         f" than {selection.DEEP_QUAKE_DEPTH:g} km left out; {settings}"
     )
+    version = features.FEATURE_VERSION
+    names: Sequence[str] = features.FEATURE_NAMES
+    if profile.station_term:
+        version = station_terms.FEATURE_VERSION
+        names = station_terms.FEATURE_NAMES
     lines = [
         ("model_id", model_id),
-        ("feature_version", str(features.FEATURE_VERSION)),
-        ("feature_names", " ".join(features.FEATURE_NAMES)),
+        ("feature_version", str(version)),
+        ("feature_names", " ".join(names)),
         ("hurdle_felt_probability", _plain(values.felt_probability)),
         ("hurdle_felt_floor", _plain(values.felt_floor)),
         ("hurdle_unfelt_ceiling", _plain(values.unfelt_ceiling)),
         ("hurdle_logit_per_intensity", _plain(values.logit_per_intensity)),
         ("arv_source", profile.arv_source),
+    ]
+    if profile.station_term_source is not None:
+        lines.append(("station_term_source", profile.station_term_source))
+    lines += [
         ("training_period", _TRAINING_PERIOD),
         ("training_conditions", conditions),
         *(("source", source) for source in profile.sources),
