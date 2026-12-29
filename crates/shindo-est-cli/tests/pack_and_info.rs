@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
 
-use shindo_est::{FormatError, ModelError, lightgbm_text};
+use shindo_est::{FormatError, ModelBundle, ModelError, lightgbm_text};
 
 /// The text files that `pack` takes for a model file, in `tests/fixtures`.
 struct Inputs {
@@ -237,6 +237,28 @@ fn pack_needs_station_terms_only_for_models_that_take_them() {
         let mismatch = FormatError::StationTermsMismatch.to_string();
         assert!(errors.contains(&mismatch), "{case}: {errors}");
         assert!(dir.names().is_empty(), "{case}: {:?}", dir.names());
+    }
+}
+
+#[test]
+fn pack_keeps_a_station_term_in_exponent_notation() {
+    let dir = TempDir::new("pack_keeps_a_station_term_in_exponent_notation");
+    let table = dir.path("station_terms.csv");
+    fs::write(
+        &table,
+        "number,station_term\n9990001,3.2e-05\n9990002,-1.7e-06\n",
+    )
+    .expect("the table should be writable");
+    let out = dir.path("model.bin");
+
+    let output = pack(&STATION_TERM, Some(&table), &out);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let bytes = fs::read(&out).expect("pack writes the model file");
+    let bundle = ModelBundle::from_bytes(&bytes).expect("pack writes a model file");
+    for (number, term) in [("9990001", 3.2e-5_f64), ("9990002", -1.7e-6_f64)] {
+        let found = bundle.station_term(number);
+        assert_eq!(found.to_bits(), term.to_bits(), "{number}: {found:e}");
     }
 }
 
