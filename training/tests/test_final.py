@@ -34,6 +34,13 @@ _SETTINGS = dataclasses.replace(final.SETTINGS, max_rounds=20)
 # Hurdle values far from the previous ones, so that measuring with the wrong
 # values shows.
 _HURDLE = evaluate.HurdleValues(0.9, 0.5, 0.49, 3.0)
+# The table of station terms of the station-term fixture.
+_FIXTURE_TERMS = {
+    "0990003": 0.125,
+    "99900": -0.0,
+    "9990001": 0.4,
+    "9990002": -0.3,
+}
 
 
 def _fixture_slabs():
@@ -88,7 +95,7 @@ class ChoiceTest(unittest.TestCase):
         self.assertIsNone(profile.previous_rmse)
         self.assertTrue(profile.station_term)
         self.assertEqual(profile.compare_with, final.NO_ARV)
-        for text in ("35 km", "16 km", "0.2", "2004", "2024"):
+        for text in ("35 km", "16 km", "0.2", "2004", "2024", "bulletin"):
             self.assertIn(text, profile.station_term_source)
         for other in (no_arv, final.PROFILES[final.DEFAULT_PROFILE]):
             self.assertFalse(other.station_term)
@@ -773,40 +780,49 @@ class BuildTest(_Directory):
         self.assertFalse((self.out / "model").exists())
 
 
-class CheckTest(_Directory):
-    """Tests of check on the model file of the fixture and its models.
+def _copy_fixture_models(fixtures, directory):
+    """Copies the model file and the model texts of a fixture to directory.
 
-    The fixture's model texts carry only what the packer reads. LightGBM
-    also needs label_index and feature_infos in the header, so the copies
-    get them and keep the same trees.
+    A fixture's model texts carry only what the packer reads. LightGBM also
+    needs label_index and feature_infos in the header, so the copies get
+    them and keep the same trees.
+
+    Args:
+        fixtures: The directory of the fixture.
+        directory: The directory to write to, which must not exist yet.
     """
+    directory.mkdir(parents=True)
+    shutil.copyfile(fixtures / "model.bin", directory / "model.bin")
+    infos = " ".join(["none"] * len(features.FEATURE_NAMES))
+    for name in ("classifier.txt", "regressor.txt"):
+        text = (fixtures / name).read_text()
+        header, trees = text.split("\nTree=0", 1)
+        (directory / name).write_text(
+            f"{header}label_index=0\nfeature_infos={infos}\n\nTree=0{trees}"
+        )
+
+
+def _write_build_record(directory, dataset_path, arv_path):
+    """Writes a build record of the dataset and the ARV table as is."""
+    inputs = {
+        "dataset": sources.file_sha256(dataset_path),
+        "arv": sources.file_sha256(arv_path),
+        "slabs": [sources.file_sha256(path) for path in features.SLAB_GRIDS],
+    }
+    (directory / "build.json").write_text(json.dumps({"inputs": inputs}))
+
+
+class CheckTest(_Directory):
+    """Tests of check on the model file of the fixture and its models."""
 
     def setUp(self):
         super().setUp()
         self.model = self.out / "model"
-        self.model.mkdir(parents=True)
-        shutil.copyfile(
-            features.FIXTURES / "model.bin", self.model / "model.bin"
-        )
-        infos = " ".join(["none"] * len(features.FEATURE_NAMES))
-        for name in ("classifier.txt", "regressor.txt"):
-            text = (features.FIXTURES / name).read_text()
-            header, trees = text.split("\nTree=0", 1)
-            (self.model / name).write_text(
-                f"{header}label_index=0\nfeature_infos={infos}\n\nTree=0{trees}"
-            )
+        _copy_fixture_models(features.FIXTURES, self.model)
         self._record_build()
 
     def _record_build(self):
-        """Writes a build record of the dataset and the ARV table as is."""
-        inputs = {
-            "dataset": sources.file_sha256(self.dataset_path),
-            "arv": sources.file_sha256(self.arv_path),
-            "slabs": [
-                sources.file_sha256(path) for path in features.SLAB_GRIDS
-            ],
-        }
-        (self.model / "build.json").write_text(json.dumps({"inputs": inputs}))
+        _write_build_record(self.model, self.dataset_path, self.arv_path)
 
     def _check(self, values=evaluate.PREVIOUS):
         final.check(
@@ -1168,6 +1184,218 @@ class CheckTest(_Directory):
         self.assertEqual((self.model / "check.json").read_text(), "{}")
 
 
+class StationTermCheckTest(_Directory):
+    """Tests of check on the model file of the station-term fixture.
+
+    The first and the last three stations of the dataset take the numbers of
+    the fixture's table of station terms. The first station is not in the ARV
+    table, so it is not predicted although it has a term, and the positions of
+    the others among those predicted differ from their indices in the dataset.
+    """
+
+    def setUp(self):
+        super().setUp()
+        numbers = self.data.station_number.copy()
+        self.term_stations = [0, *range(len(numbers) - 3, len(numbers))]
+        numbers[self.term_stations] = list(_FIXTURE_TERMS)
+        self.data = dataclasses.replace(self.data, station_number=numbers)
+        self.data.save(self.dataset_path)
+        self.table = dict.fromkeys(map(str, numbers), 1.0)
+        del self.table[str(numbers[0])]
+        arv.write_table(self.arv_path, self.table)
+        self.fixtures = (
+            features.REPOSITORY / "tests" / "fixtures" / "station-term-bundle"
+        )
+        self.model = self.out / "model"
+        _copy_fixture_models(self.fixtures, self.model)
+        _write_build_record(self.model, self.dataset_path, self.arv_path)
+        self.values = np.zeros(len(numbers))
+        self.values[self.term_stations] = list(_FIXTURE_TERMS.values())
+        self._save_terms(self.values)
+
+    def _save_terms(self, last_row):
+        """Writes station-term.npz with last_row after rows of zeros."""
+        values = np.zeros((station_term.FOLDS + 1, len(last_row)))
+        values[station_term.FOLDS] = last_row
+        weight = np.zeros(len(last_row))
+        weight[self.term_stations] = 1.0
+        station_term.Terms(
+            values=values,
+            weight=weight,
+            fold=np.full(len(self.data.quake_id), station_term.FOLDS),
+        ).save(self.model / "station-term.npz")
+
+    def _check(self):
+        final.check(
+            self.model / "model.bin",
+            self.dataset_path,
+            self.arv_path,
+            self.out,
+            threads=2,
+            values=evaluate.PREVIOUS,
+            slabs=_fixture_slabs(),
+            expected_manifest=(self.fixtures / "manifest.txt").read_text(),
+            profile=final.PROFILES[final.STATION_TERM],
+        )
+
+    def _candidates(self):
+        """Returns the quakes and the stations of the pairs check compares."""
+        split = final.evaluation_split(self.data, self.table)
+        return selection.candidates(
+            self.data,
+            split.test,
+            selection.stations_with_arv(self.data, self.table),
+        )
+
+    def _wrapped_model(self):
+        """Returns the model file and a mock that records its calls."""
+        model = shindo_est.Model.open(self.model / "model.bin")
+        wrapped = mock.Mock(wraps=model)
+        wrapped.manifest = model.manifest
+        return model, wrapped
+
+    def _given_terms(self, model, call):
+        """Looks up the sites of a call of predict.
+
+        Args:
+            model: The model file, not the mock that records the calls.
+            call: A call of predict that the mock recorded.
+
+        Returns:
+            A tuple (given, expected, sites) of the terms the call got, the
+            model's terms of its sites, and the numbers of those stations.
+        """
+        numbers = {
+            (float(latitude), float(longitude)): str(number)
+            for latitude, longitude, number in zip(
+                self.data.station_latitude,
+                self.data.station_longitude,
+                self.data.station_number,
+            )
+        }
+        sites = [
+            numbers[float(latitude), float(longitude)]
+            for latitude, longitude in zip(call.args[1], call.args[2])
+        ]
+        return (
+            list(call.kwargs["site_station_term"]),
+            [model.station_term(number) for number in sites],
+            sites,
+        )
+
+    def test_station_term_check_accepts_the_same_model(self):
+        _, stations = self._candidates()
+        self.assertLessEqual(
+            set(self.term_stations[1:]), set(stations.tolist())
+        )
+        self.assertNotIn(0, stations)
+
+        self._check()
+
+        record = json.loads((self.model / "check.json").read_text())
+        self.assertLessEqual(record["largest_difference"]["probability"], 1e-12)
+        self.assertLessEqual(record["largest_difference"]["regression"], 1e-12)
+        self.assertEqual(
+            record["station_term_splits"], {"classifier": 2, "regressor": 2}
+        )
+        self.assertEqual(record["station_terms"], 3)
+        self.assertNotIn("arv_splits", record)
+
+    def test_station_term_check_reads_the_terms_from_the_model(self):
+        model, wrapped = self._wrapped_model()
+
+        with mock.patch.object(shindo_est, "Model") as patched:
+            patched.open.return_value = wrapped
+            self._check()
+
+        calls = wrapped.predict.call_args_list
+        # One call for each quake compared, then those of the timing.
+        compared = len(np.unique(self._candidates()[0]))
+        self.assertGreater(len(calls), compared)
+        for call in calls:
+            given, expected, _ = self._given_terms(model, call)
+            self.assertEqual(given, expected)
+        for call in calls[compared:]:
+            _, _, sites = self._given_terms(model, call)
+            self.assertLessEqual(set(list(_FIXTURE_TERMS)[1:]), set(sites))
+
+    def test_station_term_check_gives_each_side_its_own_terms(self):
+        # With the comparison of the terms left out, a table that moves a
+        # station across a split shows where each side takes its terms.
+        model, wrapped = self._wrapped_model()
+        built = self.values.copy()
+        built[self.term_stations[-1]] = 0.2
+        self._save_terms(built)
+        columns = []
+        predict = hurdle.Hurdle.predict
+
+        def record(boosters, values):
+            columns.append(values[:, station_term.COLUMN].copy())
+            return predict(boosters, values)
+
+        with (
+            mock.patch.object(shindo_est, "Model") as patched,
+            mock.patch.object(final, "_refuse_other_terms"),
+            mock.patch.object(hurdle.Hurdle, "predict", record),
+            self.assertRaisesRegex(ValueError, "station 9990002: "),
+        ):
+            patched.open.return_value = wrapped
+            self._check()
+
+        _, stations = self._candidates()
+        np.testing.assert_array_equal(columns[0], np.float32(built[stations]))
+        for call in wrapped.predict.call_args_list:
+            given, expected, _ = self._given_terms(model, call)
+            self.assertEqual(given, expected)
+
+    def test_station_term_check_finds_another_table(self):
+        # The first station is not predicted, and the second has no term in
+        # the model file. A change of 1e-9 crosses no split, so the predictions
+        # agree.
+        last = self.term_stations[-1]
+        for stations, packed, built in (
+            ([last], -0.3, -0.3 + 1e-9),
+            ([0], 0.125, 0.0),
+            ([1], 0.0, 1e-9),
+            ([1, last], 0.0, 1e-9),
+        ):
+            with self.subTest(stations=stations):
+                other = self.values.copy()
+                other[stations] = built
+                self._save_terms(other)
+                (self.model / "check.json").write_text("{}")
+
+                with self.assertRaises(ValueError) as raised:
+                    self._check()
+
+                self.assertEqual(
+                    str(raised.exception),
+                    f"station {self.data.station_number[stations[0]]}: the"
+                    f" model file has the station term {packed};"
+                    f" station-term.npz has {built!r}",
+                )
+                self.assertFalse((self.model / "check.json").exists())
+
+    def test_station_term_check_needs_the_terms(self):
+        (self.model / "station-term.npz").unlink()
+        (self.model / "check.json").write_text("{}")
+
+        with self.assertRaisesRegex(OSError, "station-term.npz"):
+            self._check()
+
+        self.assertEqual((self.model / "check.json").read_text(), "{}")
+
+    def test_station_term_check_needs_the_uniform_table(self):
+        table = dict(self.table)
+        table["99900"] = 1.5
+        arv.write_table(self.arv_path, table)
+
+        with self.assertRaisesRegex(
+            final.FinalRunError, "not a uniform ARV table"
+        ):
+            self._check()
+
+
 class MainTest(_Directory):
 
     def _arguments(self):
@@ -1387,6 +1615,35 @@ class ProfileTest(unittest.TestCase):
     def test_no_arv_manifest_needs_chosen_hurdle_values(self):
         with self.assertRaisesRegex(final.FinalRunError, "not chosen yet"):
             final.manifest(profile=_NO_ARV_UNCHOSEN)
+
+    def test_station_term_manifest(self):
+        text = final.manifest(profile=final.PROFILES[final.STATION_TERM])
+
+        lines = [line.split("=", 1) for line in text.splitlines()]
+        self.assertEqual(
+            [key for key, _ in lines],
+            [
+                "model_id",
+                "feature_version",
+                "feature_names",
+                "hurdle_felt_probability",
+                "hurdle_felt_floor",
+                "hurdle_unfelt_ceiling",
+                "hurdle_logit_per_intensity",
+                "arv_source",
+                "station_term_source",
+                "training_period",
+                "training_conditions",
+                "source",
+                "source",
+            ],
+        )
+        values = dict(lines)
+        self.assertEqual(values["feature_version"], "2")
+        self.assertEqual(values["feature_names"].split()[10], "station_term")
+        self.assertTrue(values["arv_source"].startswith("none"))
+        for part in ("35 km", "16 km", "2004 to 2024", "bulletin"):
+            self.assertIn(part, values["station_term_source"])
 
     def test_parse_arguments_station_term(self):
         data = features.REPOSITORY / "training" / "data"
@@ -1612,6 +1869,40 @@ class StationTermTest(_Directory):
             compare_directory=self.compare if compare is None else compare,
             **options,
         )
+
+    def _build(self, dataset_path=None, out=None):
+        final.build(
+            self.dataset_path if dataset_path is None else dataset_path,
+            self.uniform_path,
+            self.out if out is None else out,
+            threads=2,
+            profile=final.PROFILES[final.STATION_TERM],
+        )
+
+    def _build_rows(self, data=None):
+        table = dict.fromkeys(self.table, 1.0)
+        data = self.data if data is None else data
+        return np.flatnonzero(final.build_rows(data, table))
+
+    def _with_unused_records(self):
+        """Leaves a quake and a station without records for the terms.
+
+        Their rows become felt rows without an instrumental intensity, which
+        the models train on and station_term.fit does not use.
+
+        Returns:
+            A tuple (data, station) of the dataset and the station.
+        """
+        station = 0
+        lost = (self.data.row_quake == 0) | (self.data.row_station == station)
+        data = dataclasses.replace(
+            self.data,
+            felt=self.data.felt | lost,
+            observed=np.where(lost, np.nan, self.data.observed).astype(
+                np.float32
+            ),
+        )
+        return data, station
 
     def _split(self):
         return final.evaluation_split(
@@ -2251,36 +2542,194 @@ class StationTermTest(_Directory):
             self.assertEqual(row[column], "-", column)
         self.assertNotEqual(row["felt_rmse"], "-")
 
-    def test_station_term_build_and_check_refuse(self):
-        profile = final.PROFILES[final.STATION_TERM]
-        out = self.directory / "refused"
-        with (
-            mock.patch.object(final, "_clean_head") as head,
-            mock.patch.object(final, "_inputs") as inputs,
-            mock.patch.object(features, "check_extension") as extension,
-        ):
-            with self.assertRaisesRegex(final.FinalRunError, "library"):
-                final.build(
-                    self.dataset_path,
-                    self.uniform_path,
-                    out,
-                    threads=2,
-                    profile=profile,
-                )
-            with self.assertRaisesRegex(final.FinalRunError, "library"):
-                final.check(
-                    self.directory / "model.bin",
-                    self.dataset_path,
-                    self.uniform_path,
-                    out,
-                    threads=2,
-                    profile=profile,
-                )
+    def test_station_term_build_fits_terms_twice(self):
+        self._station_term()
 
-        head.assert_not_called()
-        inputs.assert_not_called()
-        extension.assert_not_called()
-        self.assertFalse(out.exists())
+        with (
+            mock.patch.object(
+                station_term, "fit", wraps=station_term.fit
+            ) as fit,
+            mock.patch.object(
+                selection, "feature_matrix", wraps=selection.feature_matrix
+            ) as feature_matrix,
+        ):
+            self._build()
+
+        feature_matrix.assert_called_once()
+        rows = self._build_rows()
+        early_rows = runs.term_rows(self.data, rows)
+        self.assertLess(len(early_rows), len(rows))
+        self.assertEqual(fit.call_count, 2)
+        first, second = (call.args[1] for call in fit.call_args_list)
+        np.testing.assert_array_equal(first, early_rows)
+        np.testing.assert_array_equal(second, rows)
+
+    def test_station_term_build_trains_on_terms_without_the_quake(self):
+        data, _ = self._with_unused_records()
+        evaluation, _ = self._evaluate_both(data)
+        given = {}
+
+        def copying(name, train):
+            # The caller changes the matrix in place between the two calls.
+            def copy(values, names, *arguments, **keywords):
+                given[name] = (values.copy(), names)
+                return train(values, names, *arguments, **keywords)
+
+            return copy
+
+        with (
+            mock.patch.object(
+                hurdle, "fit", side_effect=copying("fit", hurdle.fit)
+            ),
+            mock.patch.object(
+                hurdle, "refit", side_effect=copying("refit", hurdle.refit)
+            ),
+        ):
+            self._build(self.directory / "other.npz", evaluation.parent)
+
+        rows = self._build_rows(data)
+        quakes = data.row_quake[rows]
+        stations = data.row_station[rows]
+        early_terms = station_term.fit(data, runs.term_rows(data, rows))
+        full_terms = station_term.fit(data, rows)
+        matrix = selection.feature_matrix(
+            data,
+            quakes,
+            stations,
+            dict.fromkeys(self.table, 1.0),
+            features.read_slabs(),
+            threads=2,
+        )
+        columns = {}
+        for name, terms in (("fit", early_terms), ("refit", full_terms)):
+            with self.subTest(model=name):
+                values, names = given[name]
+                columns[name] = values[:, station_term.COLUMN]
+                matrix[:, station_term.COLUMN] = np.float32(
+                    terms.of(quakes, stations)
+                )
+                self.assertEqual(names, station_term.FEATURE_NAMES)
+                np.testing.assert_array_equal(values, matrix, strict=True)
+        self.assertTrue(np.any(columns["fit"] != columns["refit"]))
+        validation = hurdle.validation_quakes(quakes)
+        self.assertTrue(validation.any())
+        np.testing.assert_array_equal(
+            columns["fit"][validation],
+            np.float32(
+                early_terms.values[station_term.FOLDS, stations[validation]]
+            ),
+        )
+        # A quake outside the folds reads the term computed from all of them,
+        # so none of its rows may be among those the term is computed from.
+        outside = full_terms.fold[quakes] == station_term.FOLDS
+        self.assertTrue(outside.any())
+        used = (data.weight[rows] == 1) & (
+            ~data.felt[rows] | np.isfinite(data.observed[rows])
+        )
+        self.assertFalse(np.any(outside & used))
+
+    def test_station_term_build_writes_its_table(self):
+        data, station = self._with_unused_records()
+        evaluation, _ = self._evaluate_both(data)
+
+        self._build(self.directory / "other.npz", evaluation.parent)
+
+        model = evaluation.parent / "model"
+        rows = self._build_rows(data)
+        self.assertIn(station, data.row_station[rows])
+        expected = station_term.fit(data, rows)
+        self.assertEqual(expected.weight[station], 0)
+        terms = station_term.Terms.load(model / "station-term.npz")
+        for name in ("values", "weight", "fold"):
+            with self.subTest(array=name):
+                np.testing.assert_array_equal(
+                    getattr(terms, name),
+                    getattr(expected, name),
+                    strict=True,
+                )
+        path = self.directory / "expected.csv"
+        station_term.write_table(path, data, expected)
+        self.assertEqual(
+            (model / "station_terms.csv").read_bytes(), path.read_bytes()
+        )
+        table = expected.values[station_term.FOLDS][expected.weight > 0]
+        record = json.loads((model / "build.json").read_text())
+        self.assertEqual(
+            record["station_term"],
+            {
+                "stations": int((expected.weight > 0).sum()),
+                "minimum": float(table.min()),
+                "maximum": float(table.max()),
+            },
+        )
+        self.assertEqual(
+            (model / "manifest.txt").read_bytes(),
+            final.manifest(
+                profile=final.PROFILES[final.STATION_TERM]
+            ).encode("ascii"),
+        )
+
+    def test_station_term_build_resumes_only_with_its_table(self):
+        self._station_term()
+        self._build()
+        model = self.out / "model"
+
+        with mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as fit:
+            self._build()
+            self.assertEqual(fit.call_count, 0)
+            names = ("station_terms.csv", "station-term.npz")
+            for count, name in enumerate(names, start=1):
+                with self.subTest(missing=name):
+                    (model / name).unlink()
+
+                    self._build()
+
+                    self.assertEqual(fit.call_count, count)
+                    self.assertTrue((model / name).exists())
+
+    def test_station_term_build_recovers_from_a_stop(self):
+        self._station_term()
+        self._build()
+        model = self.out / "model"
+        table = model / "station_terms.csv"
+        written = table.read_bytes()
+        for owner, name in (
+            (lightgbm.Booster, "save_model"),
+            (station_term.Terms, "save"),
+            (station_term, "write_table"),
+        ):
+            with self.subTest(stopped_in=name):
+                (model / "station-term.npz").unlink()
+                table.write_bytes(b"stale\n")
+
+                with (
+                    mock.patch.object(
+                        owner, name, side_effect=OSError("stopped")
+                    ),
+                    self.assertRaisesRegex(OSError, "stopped"),
+                ):
+                    self._build()
+
+                self.assertEqual(table.read_bytes(), b"stale\n")
+                self.assertFalse((model / "build.json").exists())
+
+                with mock.patch.object(hurdle, "fit", wraps=hurdle.fit) as fit:
+                    self._build()
+
+                fit.assert_called_once()
+                self.assertEqual(table.read_bytes(), written)
+                self.assertTrue((model / "station-term.npz").exists())
+                self.assertTrue((model / "build.json").exists())
+
+    def test_station_term_build_allows_splits_on_its_column(self):
+        self._station_term()
+
+        with mock.patch.object(final, "arv_splits", return_value=1):
+            self._build()
+            # The models built already are not refused either.
+            self._build()
+
+        self.assertTrue((self.out / "model" / "build.json").exists())
 
     def test_other_profiles_keep_their_inputs_and_results(self):
         final.evaluate(

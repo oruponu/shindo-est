@@ -699,6 +699,21 @@ class MainTest(_Directory):
 
                     self.assertEqual(mocked.call_args.args[out_at], expected)
 
+    def test_station_term_defaults_to_the_uniform_table(self):
+        for command, arv_at in (("run", 1), ("report", 2)):
+            for flags, expected in (
+                ([], arv.DEFAULT_TABLE),
+                (["--station-term"], arv.UNIFORM_TABLE),
+                (["--arv=x.csv"], pathlib.Path("x.csv")),
+                (["--station-term", "--arv=x.csv"], pathlib.Path("x.csv")),
+            ):
+                with self.subTest(command=command, flags=flags):
+                    patch = mock.patch.object(tuning, command, return_value="")
+                    with patch as mocked:
+                        tuning.main([command, *flags])
+
+                    self.assertEqual(mocked.call_args.args[arv_at], expected)
+
     def test_main_reports_errors(self):
         with self.assertLogs(tuning.__name__, "ERROR"):
             status = tuning.main(["report", *self._arguments()])

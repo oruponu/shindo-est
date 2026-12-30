@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
 
-use shindo_est::{FormatError, ModelError, lightgbm_text};
+use shindo_est::{FormatError, ModelBundle, ModelError, lightgbm_text};
 
 /// The text files that `pack` takes for a model file, in `tests/fixtures`.
 struct Inputs {
@@ -241,6 +241,28 @@ fn pack_needs_station_terms_only_for_models_that_take_them() {
 }
 
 #[test]
+fn pack_keeps_a_station_term_in_exponent_notation() {
+    let dir = TempDir::new("pack_keeps_a_station_term_in_exponent_notation");
+    let table = dir.path("station_terms.csv");
+    fs::write(
+        &table,
+        "number,station_term\n9990001,3.2e-05\n9990002,-1.7e-06\n",
+    )
+    .expect("the table should be writable");
+    let out = dir.path("model.bin");
+
+    let output = pack(&STATION_TERM, Some(&table), &out);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let bytes = fs::read(&out).expect("pack writes the model file");
+    let bundle = ModelBundle::from_bytes(&bytes).expect("pack writes a model file");
+    for (number, term) in [("9990001", 3.2e-5_f64), ("9990002", -1.7e-6_f64)] {
+        let found = bundle.station_term(number);
+        assert_eq!(found.to_bits(), term.to_bits(), "{number}: {found:e}");
+    }
+}
+
+#[test]
 fn pack_names_the_line_of_a_broken_station_term() {
     let dir = TempDir::new("pack_names_the_line_of_a_broken_station_term");
     let table = dir.copy_with(
@@ -432,10 +454,10 @@ fn misplaced_station_terms_exit_with_2() {
 
         let errors = stderr(&output);
         assert_eq!(output.status.code(), Some(2), "{words:?}: {errors}");
-        // The usage names the option too, so only the first line tells.
         assert!(
             errors.starts_with("shindo-est: --station-terms "),
-            "{words:?}: {errors}"
+            "{words:?}: the first line should name the option, as the usage names it in any \
+             case: {errors}"
         );
         assert!(errors.contains("usage:"), "{words:?}: {errors}");
     }

@@ -238,10 +238,7 @@ class Trainer:
         self, train: npt.NDArray[np.intp], directory: pathlib.Path
     ) -> station_terms.Terms:
         """Computes the station terms from the training rows and writes them."""
-        # The quakes hurdle.fit stops early on, which it chooses the same way,
-        # must not shape the terms either.
-        validation = hurdle.validation_quakes(self.data.row_quake[train])
-        terms = station_terms.fit(self.data, train[~validation])
+        terms = station_terms.fit(self.data, term_rows(self.data, train))
         terms.save(directory / STATION_TERMS)
         return terms
 
@@ -261,10 +258,29 @@ class Trainer:
             threads=self.threads,
         )
         if terms is not None:
-            values[:, station_terms.COLUMN] = np.float32(
-                terms.of(quakes, stations)
-            )
+            terms.replace_column(values, quakes, stations)
         return values
+
+
+def term_rows(
+    data: dataset.Dataset, train: npt.NDArray[np.intp]
+) -> npt.NDArray[np.intp]:
+    """Returns the training rows that the station terms are computed from.
+
+    Args:
+        data: The dataset.
+        train: The index of each training row in the dataset.
+
+    Returns:
+        The rows of train without those of the quakes that hurdle.fit stops
+        early on, which it chooses the same way, so that they do not shape the
+        terms either.
+
+    Raises:
+        ValueError: There are no rows.
+    """
+    validation = hurdle.validation_quakes(data.row_quake[train])
+    return train[~validation]
 
 
 def revision() -> tuple[str, bool]:

@@ -125,7 +125,7 @@ const SITES: [Site; 6] = [
 ];
 
 /// The sites of [`STATION_TERM`], at the places of [`SITES`]. Both of its
-/// models split the station terms at 0.125.
+/// models split the station terms at 0.125 and at -0.125.
 const STATION_TERM_SITES: [Site; 7] = [
     // The station term of a site where it is unknown.
     Site {
@@ -133,12 +133,13 @@ const STATION_TERM_SITES: [Site; 7] = [
         station_term: 0.0,
         ..SITES[0]
     },
-    // Above the split.
+    // Above both splits.
     Site {
         arv: 2.0,
         station_term: 0.4,
         ..SITES[1]
     },
+    // Below both splits.
     Site {
         arv: 1.0,
         station_term: -0.3,
@@ -150,7 +151,7 @@ const STATION_TERM_SITES: [Site; 7] = [
         station_term: -0.0,
         ..SITES[3]
     },
-    // At the split, which goes left.
+    // At the split at 0.125, which goes left.
     Site {
         arv: 1.0,
         station_term: 0.125,
@@ -209,8 +210,9 @@ const RAW_SCORES: [RawScores; 5] = [
 ];
 
 /// The raw scores at each valid site of [`STATION_TERM_SITES`] for
-/// [`HYPOCENTER`], written as [`RAW_SCORES`] is. The leaves of the station term
-/// come last in the classifier and second in the regressor.
+/// [`HYPOCENTER`], written as [`RAW_SCORES`] is. The leaves of the split at
+/// 0.125 come third in the classifier and second in the regressor. Those of the
+/// split at -0.125 come last in both, and add nothing above it.
 const STATION_TERM_RAW_SCORES: [RawScores; 5] = [
     // log_hypo under 2, slab_top 54, station_term 0; mj above 6, path_frac
     // 19/60.
@@ -223,11 +225,11 @@ const STATION_TERM_RAW_SCORES: [RawScores; 5] = [
         classifier: 2.0 - 0.2 + 0.6,
         regressor: 4.0 + 0.3 + 0.1,
     },
-    // log_hypo under 2, slab_top NaN (left), station_term below 0; path_frac
-    // 16/60.
+    // log_hypo under 2, slab_top NaN (left), station_term below -0.125;
+    // path_frac 16/60.
     RawScores {
-        classifier: 2.0 + 0.3 - 0.1,
-        regressor: 4.0 - 0.3 + 0.2,
+        classifier: 2.0 + 0.3 - 0.1 - 0.4,
+        regressor: 4.0 - 0.3 + 0.2 - 0.5,
     },
     // log_hypo under 2, slab_top 30, station_term -0; path_frac 13/60.
     RawScores {
@@ -499,7 +501,11 @@ fn fixture_sites_take_every_branch() {
             );
         }
         let invalid = &results[fixture.raw_scores.len()..];
-        assert!(!invalid.is_empty(), "{}", fixture.folder);
+        assert!(
+            !invalid.is_empty(),
+            "{} has no invalid site, so the loop below would check nothing",
+            fixture.folder
+        );
         for (index, result) in invalid.iter().enumerate() {
             assert_eq!(
                 result.status,

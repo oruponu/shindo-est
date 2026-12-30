@@ -16,10 +16,12 @@ Files:
   single-split trees on `log_hypo`, `slab_top`, and `station_term` (the
   classifier) and on `mj`, `station_term`, and `path_frac` (the regressor).
   The test's hypocenters and sites exercise both branches of every split.
-  Both models split on `station_term` at 0.125. One site has a station term of
-  exactly 0.125, so both models take the left branch for that site. Because
+  Both models split on `station_term` at 0.125 and -0.125. One site has a
+  station term of exactly 0.125, so both models take the left branch of the
+  split at 0.125 for that site. Another site has a station term below -0.125, so
+  treating its negative station term as 0 would change its prediction. Because
   feature values are rounded to binary32 before the trees are evaluated, the
-  threshold was chosen to be exactly representable in binary32.
+  thresholds were chosen to be exactly representable in binary32.
 - `station_terms.csv`: the station terms of four stations. One number starts
   with 0, one has five digits, and one station term is negative zero; the
   model file preserves its sign.
@@ -29,8 +31,9 @@ Files:
   `expected.csv` in `../bundle`, with two differences: the column
   `site_station_term` follows `site_arv`, and `feature_station_term` takes the
   place of `feature_log_arv`. Two of the sites are invalid: one has an ARV of 0,
-  and the other has a station term of NaN. The same tests as for
-  [`../bundle`](../bundle/README.md) compare their predictions with it.
+  and the other has a station term of NaN. The same tests used for the
+  [layout 1 fixture](../bundle/README.md) compare their predictions with these
+  reference values.
 
 ## Regenerating
 

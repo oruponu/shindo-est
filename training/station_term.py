@@ -37,6 +37,9 @@ FEATURE_NAMES = tuple(
     "station_term" if column == COLUMN else name
     for column, name in enumerate(features.FEATURE_NAMES)
 )
+# The feature_version of the models trained on FEATURE_NAMES, as
+# docs/model-format.md defines it.
+FEATURE_VERSION = 2
 
 # The radius in kilometers of the stations compared with a station.
 RADIUS_KM = 35.0
@@ -77,6 +80,22 @@ class Terms:
     ) -> npt.NDArray[np.float64]:
         """Returns the term of each pair of a quake and a station."""
         return self.values[self.fold[quakes], stations]
+
+    def replace_column(
+        self,
+        values: npt.NDArray[np.float32],
+        quakes: npt.NDArray[np.int32],
+        stations: npt.NDArray[np.int32],
+    ) -> None:
+        """Writes the term of each pair into column COLUMN of the features.
+
+        Args:
+            values: The features of the pairs, one row per pair, changed in
+                place.
+            quakes: The quake of each pair.
+            stations: The station of each pair.
+        """
+        values[:, COLUMN] = np.float32(self.of(quakes, stations))
 
     def save(self, path: pathlib.Path) -> None:
         """Writes the arrays to an .npz file."""
@@ -173,6 +192,31 @@ def fit(data: dataset.Dataset, rows: npt.NDArray[np.intp]) -> Terms:
         [(total - numerators) / (total_weight - weights + SHRINK), full]
     )
     return Terms(values=values, weight=total_weight, fold=fold)
+
+
+def write_table(
+    path: pathlib.Path, data: dataset.Dataset, terms: Terms
+) -> None:
+    """Writes the table of station terms to distribute as CSV.
+
+    Args:
+        path: The file to write.
+        data: The dataset that the terms were computed from.
+        terms: The station terms. The table holds the term from all of the
+            quakes for each station with a weight above 0, unrounded.
+
+    Raises:
+        OSError: The file cannot be written.
+    """
+    full = terms.values[FOLDS]
+    lines = ["number,station_term"]
+    lines += [
+        f"{data.station_number[station]},{float(full[station])!r}"
+        for station in np.flatnonzero(terms.weight > 0)
+    ]
+    path.write_text(
+        "".join(f"{line}\n" for line in lines), encoding="ascii", newline=""
+    )
 
 
 def _to_xyz(

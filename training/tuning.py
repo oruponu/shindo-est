@@ -3,10 +3,10 @@
 """Trains the settings to choose from on the year split and measures them.
 
 run trains each variant of the hurdle settings on the year split of the rows
-whose station has an ARV from the Cabinet Office, without the suspicious
-unfelt rows of shallow quakes, and writes the files of runs.Trainer. A
-variant is trained again unless its files are there and its inputs are the
-same, and always while the repository has changes.
+whose station is in the ARV table, without the suspicious unfelt rows of
+shallow quakes, and writes the files of runs.Trainer. A variant is trained
+again unless its files are there and its inputs are the same, and always while
+the repository has changes.
 Nothing after selection.LAST_YEAR is trained on or predicted.
 
 report checks that each variant was trained from the inputs of now: the
@@ -19,7 +19,8 @@ variant's classifier.
 
 With --station-term, run trains on the station term in place of log ARV, and
 report fails if a variant was not trained so. Without --out, both then use
-STATION_TERM_OUT instead of DEFAULT_OUT.
+STATION_TERM_OUT instead of DEFAULT_OUT, and without --arv,
+arv.UNIFORM_TABLE instead of arv.DEFAULT_TABLE.
 
 Usage:
     python -m training.tuning run [--dataset PATH] [--arv PATH] [--out DIR]
@@ -330,9 +331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         command.add_argument(
             "--dataset", type=pathlib.Path, default=dataset.DEFAULT_DATASET
         )
-        command.add_argument(
-            "--arv", type=pathlib.Path, default=arv.DEFAULT_TABLE
-        )
+        command.add_argument("--arv", type=pathlib.Path)
         command.add_argument("--out", type=pathlib.Path)
         command.add_argument("--station-term", action="store_true")
     run_parser.add_argument(
@@ -345,6 +344,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.out is None:
         arguments.out = (
             STATION_TERM_OUT if arguments.station_term else DEFAULT_OUT
+        )
+    if arguments.arv is None:
+        arguments.arv = (
+            arv.UNIFORM_TABLE if arguments.station_term else arv.DEFAULT_TABLE
         )
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
