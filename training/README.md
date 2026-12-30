@@ -332,8 +332,10 @@ the previous section.
 
 To prevent data leakage, station terms are cross-fitted using five folds of
 training earthquakes: each training row uses a station term estimated from the
-other four folds. Earthquakes used for early stopping are excluded from all
-station term calculations. The evaluation saves the station terms to
+other four folds. During tuning, evaluation, and the early-stopping stage of
+`build`, the station terms are computed without the earthquakes used for early
+stopping. For the final models, `build` passes all training rows to
+`station_term.fit`. The evaluation saves the station terms to
 `station-term.npz` alongside the trained models.
 
 1. Tune only the `guard-weighted` variant with the station term, in a separate
@@ -411,8 +413,33 @@ station-term model:
 An undefined value, such as the felt RMSE of a region with no felt rows, is
 `null` in the JSON and `-` in the tables.
 
-`build` and `check` exit with an error for this profile until the library
-supports the station term.
+After the evaluation, build, pack, and check the model as in steps 7 to 9,
+with `--profile station-term` for `build` and `check`. Like `evaluate`, they
+read `training/data/arv-uniform.csv` and use
+`training/data/final-station-term/` unless overridden by `--arv` or `--out`.
+Pass the table of station terms written by `build` to `pack` using
+`--station-terms`. The option must come immediately after `pack`:
+
+```sh
+training/.venv/bin/python -m training.final build --profile station-term --dataset training/data/dataset.npz
+cargo run --release -p shindo-est-cli -- pack --station-terms training/data/final-station-term/model/station_terms.csv training/data/final-station-term/model/manifest.txt training/data/final-station-term/model/classifier.txt training/data/final-station-term/model/regressor.txt data/slab2/kur.csv data/slab2/izu.csv training/data/final-station-term/model/model.bin
+cargo run --release -p shindo-est-cli -- info training/data/final-station-term/model/model.bin
+training/.venv/bin/python -m training.final check --profile station-term --model training/data/final-station-term/model/model.bin --dataset training/data/dataset.npz
+```
+
+`build` computes the station terms twice. The first time, it excludes the
+earthquakes used for early stopping. The second time, it passes all training
+rows to `station_term.fit`. It saves the second set of terms to
+`station-term.npz`, and writes `station_terms.csv`, the table to distribute,
+with only the stations whose terms have a positive weight.
+
+`check` first compares the station terms in the model file with the terms in
+`station-term.npz` that were computed from all five folds. It stops if they
+differ at any station in the dataset. Otherwise, it uses the terms from the
+model file for the packed model and those from `station-term.npz` for the
+LightGBM models. In `check.json`, `station_term_splits` replaces `arv_splits`
+and counts the splits on column 10 in each model, and `station_terms` is the
+number of stations in the dataset whose term in the model file is not zero.
 
 ## Replaying a quake
 
