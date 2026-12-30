@@ -45,7 +45,8 @@ and refuses one made from another dataset, ARV table, profile, or hurdle
 values. build computes the terms anew for each of its stages, without the
 quakes used for early stopping and then from every row. It writes the terms
 computed from every row beside the models, with a table of them to
-distribute. check does not take this profile yet.
+distribute. check predicts with the terms of the model file and, in LightGBM,
+with those that build saved, and refuses a model file whose terms differ.
 
 Usage:
     python -m training.final evaluate [--profile NAME] [--dataset PATH]
@@ -727,8 +728,16 @@ def check(
     regression values within TOLERANCE of each other and the same intensity
     class. Then writes CHECK_RECORD to out_directory/MODEL with the number
     of pairs, the largest differences, the size of the model file, the
-    median time to predict the stations in operation, and how many times
-    each model splits on log_arv.
+    median time to predict the stations in operation, and, as arv_splits,
+    how many times each model splits on log_arv.
+
+    A profile with station_term has the station term in place of log_arv.
+    The model file predicts with the terms of its own table, 0 for a station
+    that is not in it, and LightGBM with those that build saved to
+    runs.STATION_TERMS. The two must be equal at every station of the
+    dataset. CHECK_RECORD then holds station_term_splits in place of
+    arv_splits, and as station_terms the number of stations of the dataset
+    with a term other than 0 in the model file.
 
     Args:
         model_path: The model file packed from the files build wrote.
@@ -747,7 +756,8 @@ def check(
 
     Raises:
         ValueError: A candidate's predictions differ; the message names the
-            first such quake and station. Also when the models were built
+            first such quake and station. Also when a station's term in the
+            model file is not the one build saved, the models were built
             from another dataset, ARV table, or set of slab grids, the
             manifest differs, the dataset has no candidates of TEST_YEARS,
             or a file cannot be read as a model file, a dataset, or an ARV
@@ -758,14 +768,12 @@ def check(
             date.
         OSError: A file cannot be read or written, as BUILD_RECORD before a
             build.
-        FinalRunError: The profile trains on the station term, its hurdle
-            values are not chosen and values is None, it needs a uniform ARV
-            table and arv_path is not one, or its models must not split on
-            log_arv and do.
+        FinalRunError: The profile's hurdle values are not chosen and values
+            is None, it needs a uniform ARV table and arv_path is not one, or
+            its models must not split on log_arv and do.
     """
     keywords = _keyword(profile)
     profile = _resolve(profile)
-    _refuse_the_station_term(profile)
     features.check_extension()
     _refuse_the_table(profile, arv_path)
     if values is None:
@@ -778,6 +786,10 @@ def check(
     if model.manifest != expected_manifest:
         raise ValueError(f"{model_path}: the manifest is not the one built")
     boosters = _read_models(directory)
+    built_terms = None
+    if profile.station_term:
+        saved = station_terms.Terms.load(directory / runs.STATION_TERMS)
+        built_terms = saved.values[station_terms.FOLDS]
     # The files are the ones built, so an earlier check of them no longer
     # holds if they split on log_arv or this comparison fails.
     (directory / CHECK_RECORD).unlink(missing_ok=True)
@@ -785,6 +797,12 @@ def check(
     _refuse_arv_splits(profile, splits)
     data = dataset.Dataset.load(dataset_path)
     table = arv.read_table(arv_path)
+    # 0 at every station when the model file has no table of station terms.
+    station_term = np.array(
+        [model.station_term(str(number)) for number in data.station_number]
+    )
+    if built_terms is not None:
+        _refuse_other_terms(data, built_terms, station_term)
     eligible = selection.stations_with_arv(data, table)
     pairs = _test_candidates(data, table, eligible)
     expected = _lightgbm_predictions(
@@ -795,9 +813,10 @@ def check(
         features.read_slabs() if slabs is None else slabs,
         values,
         threads,
+        built_terms,
     )
     station_arv = _station_arv(data, table)
-    actual = _model_predictions(model, data, pairs, station_arv)
+    actual = _model_predictions(model, data, pairs, station_arv, station_term)
     _refuse_differences(data, pairs, actual, expected)
     record = _check_record(
         model,
@@ -807,8 +826,13 @@ def check(
         (actual, expected),
         _stations_in_operation(data, eligible),
         station_arv,
+        station_term,
     )
-    record["arv_splits"] = splits
+    if profile.station_term:
+        record["station_term_splits"] = splits
+        record["station_terms"] = int(np.count_nonzero(station_term))
+    else:
+        record["arv_splits"] = splits
     (directory / CHECK_RECORD).write_text(
         json.dumps(record, indent=2) + "\n", encoding="ascii"
     )
@@ -1027,17 +1051,6 @@ def _refuse_the_record(
         f"{directory} misses {files} of an evaluation from the same inputs;"
         f" remove {directory} to evaluate again"
     )
-
-
-def _refuse_the_station_term(profile: Profile) -> None:
-    """Raises FinalRunError if check is given a station-term profile.
-
-    Raises:
-        FinalRunError: The profile has station_term, which check cannot take
-            yet.
-    """
-    if profile.station_term:
-        raise FinalRunError(f"the {profile.name} models cannot be checked yet")
 
 
 def _refuse_the_comparison(
@@ -1497,6 +1510,7 @@ def _lightgbm_predictions(
     slabs: shindo_est.SlabGeometry,
     values: metrics.HurdleValues,
     threads: int,
+    terms: npt.NDArray[np.float64] | None,
 ) -> _Predictions:
     """Predicts pairs of a quake and a station with LightGBM.
 
@@ -1510,6 +1524,8 @@ def _lightgbm_predictions(
         slabs: The slab geometry of the features.
         values: The hurdle values of the displays.
         threads: The number of threads computing features.
+        terms: The station term of each station of the dataset, which takes
+            the place of log_arv, or None for models trained on log_arv.
 
     Returns:
         A tuple (probability, regression, classes) of the probability, the
@@ -1520,6 +1536,8 @@ def _lightgbm_predictions(
     features_of_pairs = selection.feature_matrix(
         data, quakes, stations, table, slabs, threads=threads
     )
+    if terms is not None:
+        features_of_pairs[:, station_terms.COLUMN] = np.float32(terms[stations])
     probability, regression = boosters.predict(features_of_pairs)
     shown = metrics.display(probability, regression, values)
     return probability, regression, shindo_est.intensity_class(shown)
@@ -1530,6 +1548,7 @@ def _model_predictions(
     data: dataset.Dataset,
     pairs: tuple[npt.NDArray[np.int32], npt.NDArray[np.int32]],
     station_arv: npt.NDArray[np.float64],
+    station_term: npt.NDArray[np.float64],
 ) -> _Predictions:
     """Predicts pairs of a quake and a station with a model file.
 
@@ -1540,6 +1559,7 @@ def _model_predictions(
             with the pairs of each quake together as selection.candidates
             gives them. The model predicts each quake in one call.
         station_arv: The ARV of each station of the dataset.
+        station_term: The station term of each station of the dataset.
 
     Returns:
         A tuple (probability, regression, classes) of the probability, the
@@ -1558,6 +1578,7 @@ def _model_predictions(
             data.station_latitude[sites],
             data.station_longitude[sites],
             station_arv[sites],
+            site_station_term=station_term[sites],
         )
         probability[start:stop] = predicted.probability
         regression[start:stop] = predicted.regression
@@ -1602,6 +1623,35 @@ def _refuse_differences(
     )
 
 
+def _refuse_other_terms(
+    data: dataset.Dataset,
+    built: npt.NDArray[np.float64],
+    packed: npt.NDArray[np.float64],
+) -> None:
+    """Raises ValueError at the first station whose station terms differ.
+
+    Terms that differ without crossing a split give the same predictions, so
+    comparing the predictions is not enough.
+
+    Args:
+        data: The dataset.
+        built: The term of each station that build saved.
+        packed: The term of each station in the model file.
+
+    Raises:
+        ValueError: A station has two terms that are not equal.
+    """
+    differs = built != packed
+    if not differs.any():
+        return
+    first = int(np.argmax(differs))
+    raise ValueError(
+        f"station {data.station_number[first]}: the model file has the station"
+        f" term {float(packed[first])!r}; {runs.STATION_TERMS} has"
+        f" {float(built[first])!r}"
+    )
+
+
 def _stations_in_operation(
     data: dataset.Dataset, eligible: npt.NDArray[np.bool_]
 ) -> npt.NDArray[np.intp]:
@@ -1620,6 +1670,7 @@ def _median_milliseconds(
     data: dataset.Dataset,
     stations: npt.NDArray[np.intp],
     station_arv: npt.NDArray[np.float64],
+    station_term: npt.NDArray[np.float64],
 ) -> float:
     """Returns the median time of predict for some stations, warmed up.
 
@@ -1630,6 +1681,7 @@ def _median_milliseconds(
         stations: The stations predicted, as dataset indices.
         station_arv: The ARV of each station of the dataset, not only of
             those predicted.
+        station_term: The station term of each station of the dataset.
 
     Returns:
         The median of _TIMED calls in milliseconds, after _WARM_UP calls.
@@ -1639,12 +1691,13 @@ def _median_milliseconds(
         data.station_longitude[stations],
         station_arv[stations],
     )
+    terms = station_term[stations]
     for _ in range(_WARM_UP):
-        model.predict(hypocenter, *sites)
+        model.predict(hypocenter, *sites, site_station_term=terms)
     times = []
     for _ in range(_TIMED):
         started = time.perf_counter()
-        model.predict(hypocenter, *sites)
+        model.predict(hypocenter, *sites, site_station_term=terms)
         times.append((time.perf_counter() - started) * 1000)
     return statistics.median(times)
 
@@ -1686,6 +1739,7 @@ def _check_record(
     predictions: tuple[_Predictions, _Predictions],
     operating: npt.NDArray[np.intp],
     station_arv: npt.NDArray[np.float64],
+    station_term: npt.NDArray[np.float64],
 ) -> _Json:
     """Returns CHECK_RECORD of a model file whose predictions matched.
 
@@ -1698,11 +1752,13 @@ def _check_record(
             LightGBM.
         operating: The stations in operation, predicted for the timing.
         station_arv: The ARV of each station of the dataset.
+        station_term: The station term of each station of the dataset.
 
     Returns:
         The number of pairs, the largest differences, the size of the model
         file, and the median time to predict the stations in operation for
-        the first quake.
+        the first quake. check adds the number of splits and, for a profile
+        with station_term, the number of station terms.
     """
     quake = pairs[0][0]
     actual, expected = predictions
@@ -1716,7 +1772,12 @@ def _check_record(
         "predict_quake": str(data.quake_id[quake]),
         "predict_stations": len(operating),
         "predict_milliseconds": _median_milliseconds(
-            model, _hypocenter(data, quake), data, operating, station_arv
+            model,
+            _hypocenter(data, quake),
+            data,
+            operating,
+            station_arv,
+            station_term,
         ),
     }
 
