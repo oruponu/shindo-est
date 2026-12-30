@@ -1,10 +1,34 @@
-# Model card: jma-2004-2024-no-arv-1
+# Model card: jma-2004-2024-no-arv-1 and jma-2004-2024-station-term-1
 
-This card describes the model published in the release
-[model/jma-2004-2024-no-arv-1](https://github.com/oruponu/shindo-est/releases/tag/model/jma-2004-2024-no-arv-1),
-produced by `training.final build --profile no-arv` and referred to below
-as the final model. The demo page at https://shindo-est.oruponu.net uses it.
-A model that also takes ARV as an input has been built with the same
+This card describes the training, evaluation, and limitations of the two
+published models, `jma-2004-2024-no-arv-1` and
+`jma-2004-2024-station-term-1`, and outlines an unpublished model at the end.
+
+## Published models
+
+- **The no-ARV model**, `jma-2004-2024-no-arv-1`, is published in the release
+  [model/jma-2004-2024-no-arv-1](https://github.com/oruponu/shindo-est/releases/tag/model/jma-2004-2024-no-arv-1)
+  and was produced by `training.final build --profile no-arv`. The demo page at
+  https://shindo-est.oruponu.net uses it.
+- **The station-term model**, `jma-2004-2024-station-term-1`, is published in
+  the release
+  [model/jma-2004-2024-station-term-1](https://github.com/oruponu/shindo-est/releases/tag/model/jma-2004-2024-station-term-1)
+  and was produced by `training.final build --profile station-term`. In
+  addition to the location of a site, it uses a station term, which estimates
+  how the intensities recorded at a station typically differ from those at
+  nearby stations.
+
+Use the station-term model for predictions at stations in its table of station
+terms, and the no-ARV model for all other sites; see
+[Limitations of the station-term model](#limitations-of-the-station-term-model).
+
+The sections from [Model](#model) to
+[Limitations of the no-ARV model](#limitations-of-the-no-arv-model) describe the
+no-ARV model, which they call the final model. The section
+[Model with station terms](#model-with-station-terms) describes how the
+station-term model differs, and gives its evaluation and limitations.
+[Uses to avoid](#uses-to-avoid) and [Sources](#sources) apply to both models.
+A model that uses the ARV in its predictions has been built with the same
 settings but has not been published; it is described at the end.
 
 ## Model
@@ -137,7 +161,7 @@ records from all years, as described under Training data.
   maximum rather than early stopping. The models were then retrained on their
   full training datasets with 10% more boosting rounds: 3,299 and 3,286.
 
-## Evaluation
+## Evaluation of the no-ARV model
 
 The final model was trained on the full 2004 to 2024 dataset and has not been
 independently evaluated. The results below are from a separate evaluation model,
@@ -195,7 +219,7 @@ option of [docs/cli.md](cli.md).
   0.808). In the bins from 0.1 to 0.4, the mean predicted probability falls
   below the observed proportion of felt rows.
 
-## Limitations
+## Limitations of the no-ARV model
 
 Unless stated otherwise, the numbers are for the evaluation model at offset
 0 across all stations, not for the final model.
@@ -245,11 +269,137 @@ Unless stated otherwise, the numbers are for the evaluation model at offset
   similar examples in the training data, such as deep earthquakes around the
   Izu and Bonin Islands and sites on remote islands, remain a weakness.
 
+<a id="model-with-station-terms"></a>
+
+## Model with station terms: jma-2004-2024-station-term-1
+
+The station-term model was trained and evaluated in the same stages as the
+no-ARV model, on the same rows and with the same settings. The sections from
+[Model](#model) to [Training](#training) apply to it too, except for the
+following differences:
+
+- **Station term**: an estimate of the typical difference between the
+  instrumental intensity at a station and the intensity expected there from
+  the records of other stations within 35 km. A positive value means that the
+  station typically records a higher intensity than expected. For each
+  earthquake, the expected intensity is a weighted mean of the intensities at
+  those stations, adjusted for differences in attenuation due to distance from
+  the source, with an unfelt observation counted as 0.20. The station term is
+  the weighted mean of the clipped differences, shrunk toward zero, so a
+  station with few observations has a term near zero.
+  [training/station_term.py](../training/station_term.py) gives the full
+  definition.
+- **Inputs**: feature version 2. The station term replaces `log_arv` among the
+  14 features, and the other 13 are the same. The model does not use the ARV,
+  so an ARV supplied for a site does not affect the prediction.
+- **Table of station terms**: the model file contains a table of station terms
+  for 6,899 stations, indexed by station number. The terms range from -0.974 to
+  0.970. The table covers 4,279 of the 4,361 stations in operation. The library
+  can look up a term by station number (`station_term` in the Python binding)
+  and returns 0 for a number that is not in the table. The caller then passes
+  the returned value as the station term of the site, or 0 if the site is not a
+  station; see [README.md](../README.md#model-files).
+- **Cross-fitting**: the training earthquakes are split into five folds, and
+  each training row uses a term computed from the other four folds, so no
+  record contributes to the term that its own row uses. For early stopping,
+  the terms are computed without the validation earthquakes. For retraining,
+  they are computed again in the same way from all training rows. The table in
+  the model file holds the terms computed from all five folds.
+- **Hurdle rule**: the logit slope is 1.5 instead of 1.4. It was selected by
+  the same rules, using the results of the tuning stage of this model.
+- **Boosting rounds, size, and speed**: the best iterations were 2,999 for the
+  classifier and 3,000 for the regressor, so the maximum of 3,000 limited the
+  training of this model too. The retrained classifier has 3,299 trees and the
+  regressor 3,300. The model file is 15,782,656 bytes, and predicting the
+  intensities at the 4,361 stations in operation takes 50 ms, measured in the
+  same way as above, excluding the lookup of the station terms.
+
+### Evaluation of the station-term model
+
+Like the no-ARV model, the distributed station-term model was trained on the
+full 2004 to 2024 dataset and has not been independently evaluated on unseen
+earthquakes. The results below are from a separate evaluation model, trained
+on the same 5,290,159 rows as the evaluation model above and evaluated once on
+the same 1,182 earthquakes from 2020 to 2024 (1,534,663 rows). It has 1,492
+trees in the classifier and 764 in the regressor. Its station terms were
+computed from 4,293 earthquakes from 2004 to 2019, without the 476 validation
+earthquakes, and 5,048 stations have a term.
+
+No held-out station has a term in this evaluation, so the model used 0 for all
+of them. The held-out rows therefore show how the model performs at a site
+without a term. Some of the trained stations have no term either, for example
+because they have no rows from 2004 to 2019.
+
+The table compares the two evaluation models at offset 0. The columns are
+defined as above, and the numbers of felt rows are the same.
+
+| Stations | Model | Bias | RMSE | RMSE 3.5+ | Capture 4.5+ | ETS | Max bias | Max RMSE | Max under |
+|---|---|---|---|---|---|---|---|---|---|
+| trained | no-ARV | -0.014 | 0.452 | 0.634 | 0.562 | 0.680 | -0.240 | 0.584 | 0.418 |
+| trained | station-term | -0.007 | 0.439 | 0.616 | 0.563 | 0.691 | -0.180 | 0.550 | 0.357 |
+| held out | no-ARV | -0.020 | 0.509 | 0.684 | 0.556 | 0.641 | -0.146 | 0.624 | 0.341 |
+| held out | station-term | -0.069 | 0.509 | 0.732 | 0.567 | 0.642 | -0.200 | 0.686 | 0.375 |
+| all | no-ARV | -0.015 | 0.464 | 0.645 | 0.561 | 0.672 | -0.357 | 0.570 | 0.492 |
+| all | station-term | -0.020 | 0.454 | 0.642 | 0.564 | 0.680 | -0.302 | 0.545 | 0.435 |
+
+The next table gives the differences in RMSE and ETS (station-term minus
+no-ARV, computed before rounding), with 95% bootstrap intervals from 3,000
+resamples of whole earthquakes. The evaluation gives no intervals for the other
+measures.
+
+| Stations | RMSE difference | 95% interval | ETS difference | 95% interval |
+|---|---|---|---|---|
+| trained | -0.012 | -0.016 to -0.009 | 0.011 | 0.008 to 0.014 |
+| held out | 0.000 | -0.004 to 0.004 | 0.001 | -0.002 to 0.004 |
+| all | -0.010 | -0.013 to -0.006 | 0.009 | 0.006 to 0.011 |
+
+The station-term model has a lower RMSE and a higher ETS at the trained stations
+and across all stations. At the held-out stations, neither measure shows a clear
+difference, but the station-term model underestimates the intensities more (bias
+-0.069 vs. -0.020), and its errors for strong shaking and for the maximum
+intensities are larger, as described below. Across all stations, the RMSE at
+depths of 300 km or more is lower (0.505 vs. 0.560, 4,545 rows), and the RMSE at
+depths of at least 150 km but less than 300 km is slightly higher (0.465 vs.
+0.460, 1,226 rows).
+
+### Limitations of the station-term model
+
+The limitations above also apply to this model, with different numbers, except
+that at stations with a term, the term gives the model a measure of how the
+station differs from the stations around it. The numbers below are for the two
+evaluation models at offset 0, not for the distributed models.
+
+- **Sites without a station term**: at arbitrary sites and at stations that are
+  not in the table, such as those added after 2024 and those whose records could
+  not be compared with records from other stations within 35 km, the no-ARV
+  model is the better choice, especially for strong shaking. At the held-out
+  stations, the station-term model underestimates observed intensities of at
+  least 2.5 but less than 3.5 by 0.416 on average, compared with 0.344 for the
+  no-ARV model (4,122 rows). For observed intensities of 3.5 or more, the
+  corresponding figures are 0.487 and 0.432 (1,130 rows). The RMSE over the rows
+  observed at 3.5 or more is 0.732, compared with 0.684. The nearly identical
+  RMSEs over all felt rows (both 0.509 after rounding) mask this difference
+  because most of these rows have observed intensities below 2.5. The RMSE of
+  the maximum intensity of each earthquake is also higher (0.686 vs. 0.624),
+  while the capture of rows observed at 4.5 or more is about the same (0.567 vs.
+  0.556, 187 rows).
+- **Large earthquakes**: at Mj 7 or more, the RMSE across all stations is 0.594,
+  compared with 0.577 for the no-ARV model (9,193 rows from only 6
+  earthquakes). It is also higher at the trained stations alone (0.580 vs.
+  0.568, 7,358 rows). Across all stations, the bias is -0.147 for both models.
+- **Strong shaking**: across all stations, intensities observed at 3.5 or more
+  are still underestimated by 0.427 on average, and 61% of them are displayed
+  in a lower class.
+- **Earthquakes in the training data**: the terms in the table were computed
+  from the records of the earthquakes from 2004 to 2024. Estimates for these
+  earthquakes therefore use their own records through the station terms as well
+  as through the trees.
+
 ## Uses to avoid
 
-The model is intended for research and visualization only. Its outputs are
+The models are intended for research and visualization only. Their outputs are
 estimates, not official earthquake information or earthquake predictions.
-It is not intended for ground-motion forecasting services or other
+They are not intended for ground-motion forecasting services or other
 safety-critical applications. Users must comply with applicable laws and
 regulations, including Japan's Meteorological Service Act. Under Article 17
 of the Act, providing forecasting services for earthquake ground motion
@@ -262,8 +412,8 @@ Agency (JMA).
   JMA seismic intensity bulletin and station list. Source: Japan
   Meteorological Agency website
   (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html), edited.
-  The dataset statistics and evaluation results in this card were obtained
-  using these data.
+  The station terms in the station-term model file, and the dataset statistics
+  and evaluation results in this card, were obtained using these data.
 - **Slab2**: Hayes, G., 2018, Slab2 - A Comprehensive Subduction Zone
   Geometry Model: U.S. Geological Survey data release,
   https://doi.org/10.5066/F7PV6JNV
@@ -277,8 +427,8 @@ on the model of earthquakes directly beneath the Tokyo metropolitan area
 (https://www.geospatial.jp/ckan/dataset/1312), edited, and neither the ARV
 values nor the underlying data are distributed with this project. The
 results below were obtained from separate runs and are not directly
-comparable with those reported above, because the two models were trained
-and evaluated on different sets of stations.
+comparable with those reported above, because this model was trained and
+evaluated on a different set of stations from the published models.
 
 - **ARV**: derived from the Cabinet Office's seismic intensity increments on a
   250 m mesh (minus one sigma) as ARV = 10^(increment / 1.72), rounded to three
@@ -286,7 +436,7 @@ and evaluated on different sets of stations.
   which are given in whole arcminutes. Only the stations with an ARV are used;
   6,801 of them contribute rows (8,029,358 rows, of which 1,063,889 are felt,
   from the same 5,951 earthquakes).
-- **Differences from the model above**: the same settings, with a logit slope
+- **Differences from the no-ARV model**: the same settings, with a logit slope
   of 1.5 in the hurdle rule. The classifier has 3,298 trees and the regressor
   3,296. The model file is 15,663,453 bytes, and predicting the intensities at
   the 4,275 stations in operation that have an ARV takes 53 ms, measured in
