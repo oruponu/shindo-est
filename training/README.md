@@ -427,19 +427,20 @@ cargo run --release -p shindo-est-cli -- info training/data/final-station-term/m
 training/.venv/bin/python -m training.final check --profile station-term --model training/data/final-station-term/model/model.bin --dataset training/data/dataset.npz
 ```
 
-`build` computes the station terms twice. The first time, it excludes the
-earthquakes used for early stopping. The second time, it passes all training
-rows to `station_term.fit`. It saves the second set of terms to
-`station-term.npz`, and writes `station_terms.csv`, the table to distribute,
-with only the stations whose terms have a positive weight.
+`build` (about 8 min, 2.6 GB of memory) computes the station terms twice. The
+first time, it excludes the earthquakes used for early stopping. The second
+time, it passes all training rows to `station_term.fit`. It saves the second
+set of terms to `station-term.npz`, and writes `station_terms.csv`, the table
+to distribute, with only the stations whose terms have a positive weight.
 
-`check` first compares the station terms in the model file with the terms in
-`station-term.npz` that were computed from all five folds. It stops if they
-differ at any station in the dataset. Otherwise, it uses the terms from the
-model file for the packed model and those from `station-term.npz` for the
-LightGBM models. In `check.json`, `station_term_splits` replaces `arv_splits`
-and counts the splits on column 10 in each model, and `station_terms` is the
-number of stations in the dataset whose term in the model file is not zero.
+`check` (about 4 min, 1.8 GB of memory) first compares the station terms in
+the model file with the terms in `station-term.npz` that were computed from
+all five folds. It stops if they differ at any station in the dataset.
+Otherwise, it uses the terms from the model file for the packed model and
+those from `station-term.npz` for the LightGBM models. In `check.json`,
+`station_term_splits` replaces `arv_splits` and counts the splits on column 10
+in each model, and `station_terms` is the number of stations in the dataset
+whose term in the model file is not zero.
 
 ## Replaying a quake
 
