@@ -18,6 +18,7 @@ import {groupBySource, quakeLink} from './citations';
 import {
   BREAKDOWN_PARTS,
   BreakdownChoice,
+  Classes,
   MethodClasses,
   breakdownStations,
 } from './compare';
@@ -36,6 +37,7 @@ import {predictionCsv} from './export';
 import {Field, errorMessage, placementsOf} from './files';
 import {
   DataIndex,
+  ModelEntry,
   dataFetcher,
   fetchDataFile,
   indexFetcher,
@@ -53,6 +55,16 @@ import {
   formatShortTime,
 } from './i18n';
 import {COLORS, STATUS_OK} from './intensity';
+import {methodClassName, methodName} from './labels';
+import {
+  LOCAL_MODEL,
+  Method,
+  ModelMethod,
+  PredictedMethod,
+  choicesFor,
+  mapsOf,
+  modelMethod,
+} from './layout';
 import {modelUsesArv} from './manifest';
 import {
   MapGroup,
@@ -78,12 +90,12 @@ import {
   PageView,
   Prediction,
   Results,
+  comparedClasses,
   equationNote,
   initialQuake,
   pageResults,
 } from './page';
 import {
-  Method,
   Panels,
   equationComputed,
   panelsFor,
@@ -132,9 +144,10 @@ const CARD_ROOM = 16;
 const PHONE_QUERY = '(max-width: 820px)';
 /**
  * The maps shown while the data loads: those of the quake the page opens on,
- * which is shallow enough for the equation.
+ * which is shallow enough for the equation. No name is written yet, so any
+ * model's method holds the model's place.
  */
-const LOADING_PANELS = panelsFor('past', 0, true);
+const LOADING_PANELS = panelsFor('past', ['observed', LOCAL_MODEL, 'equation']);
 /** How long typing in the form pauses before it is checked. */
 const TYPING_PAUSE_MS = 200;
 
@@ -174,6 +187,14 @@ function browserStorage(): Storage | null {
   }
 }
 
+/** The maps and tabs of index.html, as their data-method names them. */
+type Slot = 'observed' | 'model' | 'equation';
+
+/** Returns the map of index.html that shows a method. */
+function slotOf(method: Method): Slot {
+  return method === 'observed' || method === 'equation' ? method : 'model';
+}
+
 /** Returns the tab buttons of the maps. */
 function mapTabs(): HTMLButtonElement[] {
   return [
@@ -188,31 +209,34 @@ function mapTabs(): HTMLButtonElement[] {
  * tabs. The tabs come first, since the number of columns follows them.
  */
 function showMaps(
-  maps: Record<Method, MapLibreMap>,
+  maps: Record<Slot, MapLibreMap>,
   group: MapGroup,
   panels: Panels,
   shownMap: Method,
   phone: boolean,
 ): void {
-  const tabbed = tabbedMap(panels, shownMap);
+  const tabbed = slotOf(tabbedMap(panels, shownMap));
+  const slots = panels.maps.map(method => slotOf(method));
   for (const button of mapTabs()) {
-    // Each tab's data-method in index.html names a method.
-    const method = button.dataset.method as Method;
-    button.hidden = !panels.maps.includes(method);
-    button.setAttribute('aria-pressed', String(method === tabbed));
+    // Each tab's data-method in index.html names a slot.
+    const slot = button.dataset.method as Slot;
+    button.hidden = !slots.includes(slot);
+    button.setAttribute('aria-pressed', String(slot === tabbed));
   }
-  const shown = shownMaps(panels, shownMap, phone);
+  const shown = shownMaps(panels, shownMap, phone).map(method =>
+    slotOf(method),
+  );
   const figures = [
     ...document.querySelectorAll<HTMLElement>('#plots .plot[data-method]'),
   ];
   revealMaps(
     group,
     figures.map(figure => {
-      // Each figure's data-method in index.html names a method.
-      const method = figure.dataset.method as Method;
+      // Each figure's data-method in index.html names a slot.
+      const slot = figure.dataset.method as Slot;
       return {
-        map: maps[method],
-        visible: shown.includes(method),
+        map: maps[slot],
+        visible: shown.includes(slot),
         hide: (hidden: boolean) => {
           figure.hidden = hidden;
         },
@@ -384,11 +408,18 @@ function predictedPoints(sites: SiteSet, classes: MethodClasses): Points {
   return {type: 'FeatureCollection', features};
 }
 
-/** Returns the equation's classes of intensity 1 or more as points. */
-function equationPoints(prediction: Prediction): Points {
-  return prediction.equation === null
-    ? {type: 'FeatureCollection', features: []}
-    : predictedPoints(prediction.sites, toMethodClasses(prediction.equation));
+/**
+ * Returns a method's classes of intensity 1 or more as points, or none where
+ * it was not computed.
+ */
+function methodPoints(prediction: Prediction, method: PredictedMethod): Points {
+  const classes =
+    method !== 'equation'
+      ? prediction.models.get(method)
+      : prediction.equation && toMethodClasses(prediction.equation);
+  return classes
+    ? predictedPoints(prediction.sites, classes)
+    : {type: 'FeatureCollection', features: []};
 }
 
 /** Returns the observed classes of a quake at listed stations as points. */
@@ -427,13 +458,6 @@ function peakText(quake: Quake, messages: Messages): string {
     : messages.quakeObservedMax + messages.classLabels[Math.max(...classes)];
 }
 
-/** The class that colors the label of each method as its own. */
-const CLASS_NAMES: Readonly<Record<Method, string>> = {
-  observed: 'measured',
-  model: 'learned',
-  equation: 'relation',
-};
-
 /** A column of classes in the station card and table. */
 interface ClassColumn {
   method: Method;
@@ -445,55 +469,56 @@ interface ClassColumn {
 /** The classes that the station card and table show, and their columns. */
 interface StationClasses {
   sites: SiteSet;
-  model: MethodClasses;
-  /** The equation's classes, or null where its map is not shown. */
-  equation: MethodClasses | null;
-  /** The observed classes, or null where the record is not shown. */
-  observations: ReadonlyMap<string, number> | null;
+  /** The methods of the maps shown, from left to right. */
+  maps: Method[];
+  classes: Classes;
+  /** The observed class of each station number. */
+  observations: ReadonlyMap<string, number>;
   columns: ClassColumn[];
   messages: Messages;
 }
 
-/** Returns the classes of the methods whose maps the page shows. */
+/** Returns the columns of the maps shown and the classes to fill them from. */
 function stationClasses(
   view: Readonly<PageView>,
   prediction: Prediction,
   panels: Panels,
+  nameOf: (method: Method) => string,
   messages: Messages,
 ): StationClasses {
-  const equation = panels.maps.includes('equation')
-    ? prediction.equation
-    : null;
-  const observedShown = panels.maps.includes('observed');
-  const labels: Record<Method, string> = {
-    observed: messages.methodObserved,
-    model: messages.methodModel,
-    equation: messages.methodEquation,
-  };
   // The columns follow the maps, from left to right.
-  const columns: ClassColumn[] = panels.maps.map(method => ({
-    method,
-    label: labels[method],
-    className: CLASS_NAMES[method],
-  }));
+  const columns = panels.maps.map((method): ClassColumn => {
+    return {
+      method,
+      label: nameOf(method),
+      className: methodClassName(method),
+    };
+  });
   return {
     sites: prediction.sites,
-    model: prediction.model,
-    equation: equation === null ? null : toMethodClasses(equation),
-    observations: observedShown ? view.quake.observations : null,
+    maps: panels.maps,
+    classes: comparedClasses(prediction, panels),
+    observations: view.quake.observations,
     columns,
     messages,
   };
 }
 
 /** Returns whether two sets of classes fill the same table. */
-function sameClasses(a: StationClasses, b: StationClasses): boolean {
+function sameClasses(previous: StationClasses, next: StationClasses): boolean {
   return (
-    a.sites === b.sites &&
-    a.model === b.model &&
-    (a.equation === null) === (b.equation === null) &&
-    a.observations === b.observations &&
-    a.messages === b.messages
+    previous.sites === next.sites &&
+    previous.observations === next.observations &&
+    previous.messages === next.messages &&
+    previous.maps.length === next.maps.length &&
+    previous.maps.every(
+      (method, index) =>
+        method === next.maps[index] &&
+        // The arrays, since the objects around them may be new at each draw.
+        (method === 'observed' ||
+          previous.classes.get(method)?.intensityClass ===
+            next.classes.get(method)?.intensityClass),
+    )
   );
 }
 
@@ -520,6 +545,8 @@ class Page {
   /** Whether the runs are being timed. */
   private timing = false;
   private readonly state: PageState;
+  /** The method of the model served with the page. */
+  private readonly publicMethod: ModelMethod;
   private readonly source = sourceForm();
   private extent: Extent = 'near';
   /** The view whose quake, mode, hypocenter, and offset were drawn last. */
@@ -541,19 +568,25 @@ class Page {
   /**
    * @param publicData The data served with the page, which the page can go
    *     back to.
+   * @param models The entries of the models served with the page.
    */
   constructor(
     private readonly publicData: Data,
-    private readonly maps: Record<Method, MapLibreMap>,
+    private readonly models: readonly ModelEntry[],
+    private readonly maps: Record<Slot, MapLibreMap>,
     private readonly group: MapGroup,
     mapsReady: Promise<void>,
     private readonly i18n: I18n,
   ) {
     this.data = publicData;
+    // loadData takes the first shown model.
+    const [shown] = models.filter(model => model.shown);
+    this.publicMethod = modelMethod(shown.id);
     this.stationsByNumber = byNumber(publicData.stations);
     this.state = new PageState(
       initialQuake(publicData.quakes),
       i18n.language,
+      this.modelInUse(),
       mapsReady,
       view => {
         this.draw(view);
@@ -574,6 +607,30 @@ class Page {
   /** The language of the page. */
   private get language(): Language {
     return this.i18n.language;
+  }
+
+  private modelInUse(): ModelMethod {
+    return this.data.model === this.publicData.model
+      ? this.publicMethod
+      : LOCAL_MODEL;
+  }
+
+  /** Returns the maps of the page, the equation's included. */
+  private layout(): Method[] {
+    return ['observed', this.modelInUse(), 'equation'];
+  }
+
+  private panelsOf(view: Readonly<PageView>): Panels {
+    const layout = this.layout().filter(
+      method => method !== 'equation' || view.showEquation,
+    );
+    const choices = choicesFor(layout, view.mode, view.hypocenter.depth);
+    return panelsFor(view.mode, mapsOf(layout, choices));
+  }
+
+  /** Returns the name of a method in the page's language. */
+  private nameOf(method: Method): string {
+    return methodName(method, this.models, this.messages, this.language);
   }
 
   /**
@@ -995,8 +1052,10 @@ class Page {
       const part = BREAKDOWN_PARTS.find(
         known => known === button?.dataset.part,
       );
-      const method = button?.dataset.method;
-      if (part === undefined || (method !== 'model' && method !== 'equation')) {
+      const method = this.panelsOf(this.state.currentView()).rows.find(
+        row => row === button?.dataset.method,
+      );
+      if (part === undefined || method === undefined) {
         return;
       }
       this.choosePart({method, part});
@@ -1029,14 +1088,13 @@ class Page {
       this.chosenPart = null;
     } else {
       const view = this.state.currentView();
-      const {sites, model, equation} = this.predictionFor(view);
+      const prediction = this.predictionFor(view);
       this.chosenPart = {
         choice,
         stations: breakdownStations(
           view.quake,
-          sites,
-          model,
-          equation === null ? null : toMethodClasses(equation),
+          prediction.sites,
+          comparedClasses(prediction, this.panelsOf(view)),
           choice.method,
           choice.part,
         ),
@@ -1090,6 +1148,7 @@ class Page {
     if (chosen !== null) {
       element('station-filter-text', HTMLElement).textContent = chosenPartText(
         chosen.choice,
+        method => this.nameOf(method),
         this.messages,
       );
     }
@@ -1118,7 +1177,8 @@ class Page {
         stationClasses(
           view,
           this.predictionFor(view),
-          panelsFor(view.mode, view.hypocenter.depth, view.showEquation),
+          this.panelsOf(view),
+          method => this.nameOf(method),
           this.messages,
         ),
       );
@@ -1167,8 +1227,9 @@ class Page {
   private watchMaps(): void {
     for (const button of mapTabs()) {
       button.addEventListener('click', () => {
-        // Each tab's data-method in index.html names a method.
-        void this.state.showMap(button.dataset.method as Method);
+        // Each tab's data-method in index.html names a slot.
+        const slot = button.dataset.method as Slot;
+        void this.state.showMap(slot === 'model' ? this.modelInUse() : slot);
       });
     }
     const showEquation = element('show-equation', HTMLInputElement);
@@ -1420,7 +1481,12 @@ class Page {
   ): Prediction {
     return {
       sites,
-      model: predictColumns(this.data.model, hypocenter, sites, offset),
+      models: new Map([
+        [
+          this.modelInUse(),
+          predictColumns(this.data.model, hypocenter, sites, offset),
+        ],
+      ]),
       equation: equationComputed(hypocenter.depth)
         ? attenuation(hypocenter, sites)
         : null,
@@ -1434,20 +1500,18 @@ class Page {
   private draw(view: Readonly<PageView>): void {
     const {hypocenter} = view;
     const messages = this.messages;
+    const nameOf = (method: Method) => this.nameOf(method);
     const prediction = this.predictionFor(view);
-    const results = pageResults(view, prediction);
-    const {panels} = results;
-    showPoints(
-      this.maps.model,
-      predictedPoints(prediction.sites, prediction.model),
-    );
-    showPoints(this.maps.equation, equationPoints(prediction));
+    const panels = this.panelsOf(view);
+    const results = pageResults(view, prediction, panels);
+    showPoints(this.maps.model, methodPoints(prediction, this.modelInUse()));
+    showPoints(this.maps.equation, methodPoints(prediction, 'equation'));
     showPoints(this.maps.observed, this.observedPointsOf(view));
     for (const map of Object.values(this.maps)) {
       showEpicenter(map, hypocenter, messages.epicenter);
     }
     showMaps(this.maps, this.group, panels, view.shownMap, this.phone.matches);
-    const classes = stationClasses(view, prediction, panels, messages);
+    const classes = stationClasses(view, prediction, panels, nameOf, messages);
     if (this.isNewSource(view)) {
       // A new quake, mode, or hypocenter starts with every station in the
       // table and on the maps.
@@ -1482,6 +1546,7 @@ class Page {
       panels,
       results.comparison,
       results.counts,
+      nameOf,
       messages,
       view.language,
     );
@@ -1491,17 +1556,18 @@ class Page {
       results.comparison,
       results.counts,
       this.chosenPart?.choice ?? null,
+      nameOf,
       messages,
       view.language,
     );
-    const comparison =
-      panels.scoring === 'comparison' ? results.comparison : null;
+    // Without a row there is no score for the note and the breakdown.
+    const comparison = panels.rows.length > 0 ? results.comparison : null;
     const comparedLine = element('compared-note', HTMLElement);
     comparedLine.hidden = comparison === null;
     comparedLine.textContent =
       comparison === null ? '' : comparedNote(comparison, messages);
     this.showDetailParts(comparison !== null, messages);
-    this.showEquation(results);
+    this.showEquation(view, panels, results.equationRange);
     this.showQuake(view);
     this.updateExtent(view, panels.maps.includes('equation'));
     element('progress', HTMLElement).hidden = true;
@@ -1550,14 +1616,18 @@ class Page {
    * Shows the equation's check box, the reason it is off, the note on the ARV,
    * and the range line of the methods.
    */
-  private showEquation(results: Results): void {
+  private showEquation(
+    view: Readonly<PageView>,
+    panels: Panels,
+    equationRange: Results['equationRange'],
+  ): void {
     const messages = this.messages;
-    const {panels, equationRange} = results;
+    const computed = equationComputed(view.hypocenter.depth);
     const check = element('show-equation', HTMLInputElement);
-    check.checked = panels.equationToggle === 'on';
-    check.disabled = panels.equationToggle === 'disabled';
+    check.checked = panels.maps.includes('equation');
+    check.disabled = !computed;
     const note = element('equation-note', HTMLElement);
-    note.textContent = equationNote(panels, messages) ?? '';
+    note.textContent = equationNote(this.layout(), computed, messages) ?? '';
     note.hidden = note.textContent === '';
     const both = panels.rows.includes('equation');
     element('arv-note', HTMLElement).textContent = this.data.usesArv
@@ -1640,8 +1710,8 @@ class Page {
     const row = stationRow(
       station,
       classes.sites,
-      classes.model,
-      classes.equation,
+      classes.maps,
+      classes.classes,
       classes.observations,
     );
     element('station-name', HTMLElement).textContent = row.name;
@@ -1650,7 +1720,10 @@ class Page {
         const item = create('span', '', 'station-class');
         item.append(
           create('span', column.label, column.className),
-          create('b', classText(row[column.method] ?? -1, classes.messages)),
+          create(
+            'b',
+            classText(row.classes.get(column.method) ?? -1, classes.messages),
+          ),
         );
         return item;
       }),
@@ -1716,8 +1789,8 @@ class Page {
     const {messages} = classes;
     const rows = stationRows(
       classes.sites,
-      classes.model,
-      classes.equation,
+      classes.maps,
+      classes.classes,
       classes.observations,
     );
     if (rows.length === 0) {
@@ -1747,9 +1820,9 @@ class Page {
       noMatch,
       create(
         'p',
-        classes.observations === null
-          ? messages.stationsLegendScenario
-          : messages.stationsLegend,
+        classes.maps.includes('observed')
+          ? messages.stationsLegend
+          : messages.stationsLegendScenario,
         'stations-note stations-legend',
       ),
     ];
@@ -1816,7 +1889,10 @@ class Page {
     tableRow.append(nameCell);
     for (const column of classes.columns) {
       tableRow.append(
-        create('td', classText(row[column.method] ?? -1, classes.messages)),
+        create(
+          'td',
+          classText(row.classes.get(column.method) ?? -1, classes.messages),
+        ),
       );
     }
     return tableRow;
@@ -1839,12 +1915,11 @@ class Page {
     }
     const prediction = this.predictionFor(view);
     const features = [
-      ...predictedPoints(prediction.sites, prediction.model).features,
+      ...methodPoints(prediction, this.modelInUse()).features,
       ...this.observedPointsOf(view).features,
     ];
-    const {maps} = panelsFor(view.mode, hypocenter.depth, view.showEquation);
-    if (maps.includes('equation')) {
-      features.push(...equationPoints(prediction).features);
+    if (this.panelsOf(view).maps.includes('equation')) {
+      features.push(...methodPoints(prediction, 'equation').features);
     }
     return allView(
       features.map(feature => {
@@ -1952,7 +2027,7 @@ function showFrame(): void {
 
 /** The maps of the methods, synced as one group. */
 interface Maps {
-  maps: Record<Method, MapLibreMap>;
+  maps: Record<Slot, MapLibreMap>;
   group: MapGroup;
   /** Redraws the attribution of each map in the page's language. */
   attributions: Array<() => void>;
@@ -1962,7 +2037,7 @@ interface Maps {
 
 /** Creates the maps of the methods and syncs their views. */
 function createMaps(): Maps {
-  const maps: Record<Method, MapLibreMap> = {
+  const maps: Record<Slot, MapLibreMap> = {
     model: createMap(element('map-model', HTMLElement)),
     equation: createMap(element('map-equation', HTMLElement)),
     observed: createMap(element('map-observed', HTMLElement)),
@@ -1985,7 +2060,7 @@ async function main(): Promise<void> {
   const phone = matchMedia(PHONE_QUERY);
   const showLoadingMaps = () => {
     if (page === null) {
-      showMaps(maps, group, LOADING_PANELS, 'model', phone.matches);
+      showMaps(maps, group, LOADING_PANELS, LOCAL_MODEL, phone.matches);
     }
   };
   showLoadingMaps();
@@ -2021,7 +2096,8 @@ async function main(): Promise<void> {
     showFailure(messages => messages.noData);
     return;
   }
-  page = new Page(await loadData(index), maps, group, ready, i18n);
+  const data = await loadData(index);
+  page = new Page(data, index.models, maps, group, ready, i18n);
   await page.start();
 }
 

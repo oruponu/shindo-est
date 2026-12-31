@@ -61,6 +61,8 @@ export interface Messages {
   methodModel: string;
   methodEquation: string;
   methodObserved: string;
+  /** The name of a model read from a file. */
+  methodLocalModel: string;
   /** How to read the maps, for assistive technology. */
   plotsLabel: string;
   mapModelLabel: string;
@@ -193,7 +195,7 @@ export interface Messages {
   stationsFilterConditions: Readonly<Record<BreakdownPart, string>>;
   /**
    * The line above the table when a capture chose its stations, which are the
-   * same for either method, given a condition on the record.
+   * same for every method, given a condition on the record.
    */
   stationsFilterObserved: (condition: string) => string;
   /** The button that shows every station again. */

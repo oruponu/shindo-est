@@ -7,6 +7,7 @@
  */
 
 import {
+  Classes,
   Comparison,
   MethodClasses,
   ScenarioCount,
@@ -14,10 +15,12 @@ import {
   scenarioCount,
 } from './compare';
 import {EquationResult, toMethodClasses} from './equation';
+import {PredictionColumns} from './export';
 import {Language} from './i18n';
 import {STATUS_OK} from './intensity';
+import type {Method, ModelMethod, PredictedMethod} from './layout';
 import {Messages} from './messages';
-import {Method, Mode, Panels, panelsFor} from './panels';
+import {Mode, Panels} from './panels';
 import {Hypocenter, Quake} from './quake';
 import {SiteSet} from './sites';
 
@@ -62,6 +65,7 @@ export class PageState {
   private generation = 0;
 
   /**
+   * @param shownMap The map a phone shows first.
    * @param mapsReady Resolves when the maps can be drawn on.
    * @param draw Draws the whole page from the state.
    * @param fail Shows why a draw failed. The state then goes back to the last
@@ -70,6 +74,7 @@ export class PageState {
   constructor(
     quake: Quake,
     language: Language,
+    shownMap: Method,
     private readonly mapsReady: Promise<void>,
     private readonly draw: (view: Readonly<PageView>) => void,
     private readonly fail: (error: unknown) => void,
@@ -78,7 +83,7 @@ export class PageState {
       quake,
       mode: 'past',
       hypocenter: quake.hypocenter,
-      shownMap: 'model',
+      shownMap,
       station: null,
       language,
       showEquation: true,
@@ -167,20 +172,41 @@ export class PageState {
   }
 }
 
-/** The classes of both methods at the stations predicted for. */
+/** What each method predicts at the stations predicted for. */
 export interface Prediction {
   sites: SiteSet;
-  model: MethodClasses;
+  models: ReadonlyMap<ModelMethod, PredictionColumns>;
   /** The equation's result, or null where it was not computed. */
   equation: EquationResult | null;
 }
 
-/** What the page shows below and on the maps for a state. */
+/** The shown models' classes, and the equation's whenever it was computed. */
+export function comparedClasses(
+  prediction: Prediction,
+  panels: Panels,
+): Classes {
+  const classes = new Map<PredictedMethod, MethodClasses>();
+  for (const method of panels.rows) {
+    if (method === 'equation') {
+      continue;
+    }
+    const columns = prediction.models.get(method);
+    if (columns !== undefined) {
+      classes.set(method, columns);
+    }
+  }
+  if (prediction.equation !== null) {
+    classes.set('equation', toMethodClasses(prediction.equation));
+  }
+  return classes;
+}
+
+/** What the page shows below the maps for a state. */
 export interface Results {
-  panels: Panels;
   /** The comparison with the record, or null unless the mode compares. */
   comparison: Comparison | null;
-  counts: Record<'model' | 'equation', ScenarioCount | null>;
+  /** The counts of each method computed. */
+  counts: ReadonlyMap<PredictedMethod, ScenarioCount>;
   /**
    * The stations the equation is scored or counted on, and how many of them
    * are within the data it was fitted to, or null where it was not computed.
@@ -191,31 +217,23 @@ export interface Results {
 /**
  * Returns what the page shows for a state. The equation enters the
  * comparison whenever it was computed, so that hiding it changes neither the
- * compared stations nor the model's score.
+ * compared stations nor the models' scores.
  */
 export function pageResults(
   view: Readonly<PageView>,
   prediction: Prediction,
+  panels: Panels,
 ): Results {
-  const equation =
-    prediction.equation === null ? null : toMethodClasses(prediction.equation);
-  const panels = panelsFor(view.mode, view.hypocenter.depth, view.showEquation);
+  const classes = comparedClasses(prediction, panels);
   return {
-    panels,
     comparison:
       panels.scoring === 'comparison'
-        ? compareMethods(
-            view.quake,
-            prediction.sites,
-            prediction.model,
-            equation,
-          )
+        ? compareMethods(view.quake, prediction.sites, classes)
         : null,
-    counts: {
-      model: scenarioCount(prediction.model),
-      equation: equation === null ? null : scenarioCount(equation),
-    },
-    equationRange: equationRange(view, prediction),
+    counts: new Map(
+      Array.from(classes, ([method, each]) => [method, scenarioCount(each)]),
+    ),
+    equationRange: equationRange(view, prediction, classes),
   };
 }
 
@@ -226,8 +244,9 @@ export function pageResults(
 function equationRange(
   view: Readonly<PageView>,
   prediction: Prediction,
+  classes: Classes,
 ): Results['equationRange'] {
-  const {sites, model, equation} = prediction;
+  const {sites, equation} = prediction;
   if (equation === null) {
     return null;
   }
@@ -238,9 +257,12 @@ function equationRange(
     const counted =
       equation.intensityClass[index] >= 0 &&
       (view.mode !== 'past' ||
-        (model.status[index] === STATUS_OK &&
-          model.intensityClass[index] >= 0 &&
-          observations.has(station.number)));
+        (observations.has(station.number) &&
+          [...classes.values()].every(
+            each =>
+              each.status[index] === STATUS_OK &&
+              each.intensityClass[index] >= 0,
+          )));
     if (counted) {
       stations += 1;
       withinRange += equation.withinRange[index];
@@ -249,12 +271,16 @@ function equationRange(
   return {stations, withinRange};
 }
 
-/** Returns why the equation cannot be shown, or null when it can. */
+/**
+ * Returns why the equation is missing from the maps, when the layout has it
+ * but it was not computed, or else null.
+ */
 export function equationNote(
-  panels: Panels,
+  layout: readonly Method[],
+  computed: boolean,
   messages: Messages,
 ): string | null {
-  return panels.equationToggle === 'disabled'
+  return layout.includes('equation') && !computed
     ? messages.equationSkippedDeep
     : null;
 }

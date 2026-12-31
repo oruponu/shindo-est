@@ -40,6 +40,7 @@ export const en: Messages = {
   methodModel: 'Model',
   methodEquation: 'Attenuation relation',
   methodObserved: 'Observed',
+  methodLocalModel: 'Loaded model',
   plotsLabel: 'Maps that color each station by its intensity class',
   mapModelLabel: 'Map of the model. All maps move together.',
   mapEquationLabel: 'Map of the attenuation relation. All maps move together.',

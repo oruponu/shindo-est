@@ -4,18 +4,36 @@
 import {describe, expect, it} from 'vitest';
 
 import {EquationResult} from './equation';
-import {STATUS_OK} from './intensity';
+import {PredictionColumns} from './export';
+import {STATUS_OK, STATUS_OUT_OF_SCOPE} from './intensity';
+import {Method, choicesFor, mapsOf} from './layout';
 import {ja} from './locales/ja';
 import {
   INITIAL_QUAKE_ID,
   PageState,
   PageView,
   Prediction,
+  comparedClasses,
   equationNote,
   initialQuake,
   pageResults,
 } from './page';
+import {Panels, panelsFor} from './panels';
 import {Hypocenter, Quake} from './quake';
+
+const LAYOUT: readonly Method[] = ['observed', 'model:a', 'equation'];
+
+/**
+ * Returns what the page shows of a layout for a view, by default with the
+ * equation as the view's check box has it.
+ */
+function shownPanels(
+  view: Readonly<PageView>,
+  layout = LAYOUT.filter(method => method !== 'equation' || view.showEquation),
+): Panels {
+  const choices = choicesFor(layout, view.mode, view.hypocenter.depth);
+  return panelsFor(view.mode, mapsOf(layout, choices));
+}
 
 /** Returns a quake with an ID, a depth, and observed classes. */
 function quake(
@@ -37,9 +55,20 @@ function quake(
   };
 }
 
+function columns(intensityClass: number[]): PredictionColumns {
+  const count = intensityClass.length;
+  return {
+    status: new Int32Array(count).fill(STATUS_OK),
+    intensityClass: Int32Array.from(intensityClass),
+    instrumental: new Float64Array(count),
+    probability: new Float64Array(count),
+    regression: new Float64Array(count),
+  };
+}
+
 /**
- * Returns a prediction at three stations, 7654301 to 7654303: the model's
- * classes, and the equation's classes and range flags, or no equation.
+ * Returns a prediction at three stations, 7654301 to 7654303: the classes of
+ * the model a, and the equation's classes and range flags, or no equation.
  */
 function prediction(
   model: number[],
@@ -69,10 +98,7 @@ function prediction(
       withoutArv: 0,
       withoutPosition: 0,
     },
-    model: {
-      status: new Int32Array(3).fill(STATUS_OK),
-      intensityClass: Int32Array.from(model),
-    },
+    models: new Map([['model:a', columns(model)]]),
     equation: result,
   };
 }
@@ -82,6 +108,7 @@ function recordingState(first: Quake, drawn: PageView[]): PageState {
   return new PageState(
     first,
     'ja',
+    'model:a',
     Promise.resolve(),
     view => {
       drawn.push(view);
@@ -108,6 +135,18 @@ function unexpected(error: unknown): never {
 }
 
 describe('PageState', () => {
+  it('opens on the map given', () => {
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      'model:b',
+      Promise.resolve(),
+      () => {},
+      unexpected,
+    );
+    expect(state.currentView().shownMap).toBe('model:b');
+  });
+
   it('selecting before maps load draws the last choice', async () => {
     let mapsLoaded = () => {};
     const mapsReady = new Promise<void>(resolve => {
@@ -117,6 +156,7 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
+      'model:a',
       mapsReady,
       view => {
         drawn.push(view);
@@ -132,22 +172,14 @@ describe('PageState', () => {
 
   it('starts a new selection as a past quake with no station', async () => {
     const drawn: PageView[] = [];
-    const state = new PageState(
-      quake('a'),
-      'ja',
-      Promise.resolve(),
-      view => {
-        drawn.push(view);
-      },
-      unexpected,
-    );
+    const state = recordingState(quake('a'), drawn);
     await state.selectStation('1000000');
     await state.select(quake('b'));
     expect(drawn.at(-1)).toEqual({
       quake: quake('b'),
       mode: 'past',
       hypocenter: quake('b').hypocenter,
-      shownMap: 'model',
+      shownMap: 'model:a',
       station: null,
       language: 'ja',
       showEquation: true,
@@ -157,15 +189,7 @@ describe('PageState', () => {
 
   it('keeps the offset across selections and scenarios', async () => {
     const drawn: PageView[] = [];
-    const state = new PageState(
-      quake('a'),
-      'ja',
-      Promise.resolve(),
-      view => {
-        drawn.push(view);
-      },
-      unexpected,
-    );
+    const state = recordingState(quake('a'), drawn);
     await state.setOffset(0.2);
     expect(drawn.at(-1)?.offset).toBe(0.2);
     expect(drawn.at(-1)?.quake.id).toBe('a');
@@ -177,15 +201,7 @@ describe('PageState', () => {
 
   it('keeps the shown map across selections', async () => {
     const drawn: PageView[] = [];
-    const state = new PageState(
-      quake('a'),
-      'ja',
-      Promise.resolve(),
-      view => {
-        drawn.push(view);
-      },
-      unexpected,
-    );
+    const state = recordingState(quake('a'), drawn);
     await state.showMap('observed');
     await state.select(quake('b'));
     expect(drawn.at(-1)?.shownMap).toBe('observed');
@@ -196,6 +212,7 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
+      'model:a',
       Promise.resolve(),
       view => {
         if (view.quake.id === 'b') {
@@ -218,6 +235,7 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
+      'model:a',
       Promise.resolve(),
       view => {
         if (failing) {
@@ -241,6 +259,7 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
+      'model:a',
       Promise.resolve(),
       () => {
         throw new Error('no maps');
@@ -255,18 +274,54 @@ describe('PageState', () => {
   });
 });
 
+describe('comparedClasses', () => {
+  const three: Prediction = {
+    ...prediction([1, 1, 1], {classes: [2, -1, 2], withinRange: [1, 0, 1]}),
+    models: new Map([
+      ['model:a', columns([1, 1, 1])],
+      ['model:b', columns([3, 3, 3])],
+      ['model:c', columns([4, 4, 4])],
+    ]),
+  };
+
+  it('takes the shown models in the order of the rows', () => {
+    const panels = panelsFor('past', ['observed', 'model:b', 'model:a']);
+    const classes = comparedClasses(three, panels);
+    expect([...classes.keys()]).toEqual(['model:b', 'model:a', 'equation']);
+    expect([...classes.get('model:b')!.intensityClass]).toEqual([3, 3, 3]);
+  });
+
+  it('takes a computed equation whether or not it is shown', () => {
+    const hidden = comparedClasses(three, panelsFor('past', ['observed']));
+    expect([...hidden.keys()]).toEqual(['equation']);
+    const shown = comparedClasses(
+      three,
+      panelsFor('past', ['equation', 'model:a']),
+    );
+    expect([...shown.keys()]).toEqual(['model:a', 'equation']);
+  });
+
+  it('has no equation where it was not computed', () => {
+    const deep = prediction([1, 1, 1], null);
+    const panels = panelsFor('past', ['observed', 'model:a']);
+    expect([...comparedClasses(deep, panels).keys()]).toEqual(['model:a']);
+  });
+});
+
 describe('pageResults', () => {
   it('leaves out the equation for a quake deeper than 150 km', async () => {
     const drawn: PageView[] = [];
     const state = recordingState(quake('a'), drawn);
     await state.select(quake('deep', /* depth= */ 363, {'7654301': 1}));
-    const results = pageResults(drawn[0], prediction([1, 0, 0], null));
-    expect(results.panels.maps).toEqual(['observed', 'model']);
-    expect(results.panels.equationToggle).toBe('disabled');
-    expect(equationNote(results.panels, ja)).toBe(ja.equationSkippedDeep);
+    const panels = shownPanels(drawn[0]);
+    const results = pageResults(drawn[0], prediction([1, 0, 0], null), panels);
+    expect(panels.maps).toEqual(['observed', 'model:a']);
+    expect(equationNote(LAYOUT, /* computed= */ false, ja)).toBe(
+      ja.equationSkippedDeep,
+    );
     expect(results.comparison).not.toBeNull();
-    expect(results.comparison?.equation).toBeNull();
-    expect(results.counts.equation).toBeNull();
+    expect(results.comparison?.scores.has('equation')).toBe(false);
+    expect(results.counts.has('equation')).toBe(false);
     expect(results.equationRange).toBeNull();
   });
 
@@ -274,13 +329,12 @@ describe('pageResults', () => {
     const drawn: PageView[] = [];
     const state = recordingState(quake('a'), drawn);
     await state.render();
-    const results = pageResults(
-      drawn[0],
-      prediction([1, 1, 1], {classes: [1, 1, 1], withinRange: [1, 1, 1]}),
-    );
-    expect(results.panels.maps).toEqual(['observed', 'model', 'equation']);
-    expect(results.panels.equationToggle).toBe('on');
-    expect(equationNote(results.panels, ja)).toBeNull();
+    expect(shownPanels(drawn[0]).maps).toEqual([
+      'observed',
+      'model:a',
+      'equation',
+    ]);
+    expect(equationNote(LAYOUT, /* computed= */ true, ja)).toBeNull();
   });
 
   it('keeps the stations and the model score when the equation is hidden', async () => {
@@ -290,17 +344,37 @@ describe('pageResults', () => {
     const equation = {classes: [2, -1, 3], withinRange: [1, 0, 0]};
     await state.render();
     await state.setShowEquation(false);
-    const [shown, hidden] = drawn.map(view =>
-      pageResults(view, prediction([2, 0, 1], equation)),
+    const panels = drawn.map(view => shownPanels(view));
+    const [shown, hidden] = drawn.map(
+      (view, index) =>
+        pageResults(view, prediction([2, 0, 1], equation), panels[index])
+          .comparison,
     );
-    expect(hidden.panels.maps).toEqual(['observed', 'model']);
-    expect(hidden.panels.rows).toEqual(['model']);
-    expect(hidden.panels.equationToggle).toBe('off');
-    expect(shown.panels.rows).toEqual(['model', 'equation']);
-    expect(hidden.comparison?.compared).toBe(2);
-    expect(shown.comparison?.compared).toBe(2);
-    expect(hidden.comparison?.model).toEqual(shown.comparison?.model);
-    expect(hidden.comparison?.model.sameClass).toBe(0.5);
+    expect(panels[1].maps).toEqual(['observed', 'model:a']);
+    expect(panels[1].rows).toEqual(['model:a']);
+    expect(panels[0].rows).toEqual(['model:a', 'equation']);
+    expect(hidden?.compared).toBe(2);
+    expect(shown?.compared).toBe(2);
+    expect(hidden?.scores.get('model:a')).toEqual(shown?.scores.get('model:a'));
+    expect(hidden?.scores.get('model:a')?.sameClass).toBe(0.5);
+  });
+
+  it('scores the hidden equation alone when only the record is shown', async () => {
+    const drawn: PageView[] = [];
+    const observed = {'7654301': 2, '7654302': 1, '7654303': 3};
+    const state = recordingState(quake('a', /* depth= */ 40, observed), drawn);
+    await state.render();
+    const panels = shownPanels(drawn[0], ['observed']);
+    const results = pageResults(
+      drawn[0],
+      prediction([2, 0, 1], {classes: [2, -1, 3], withinRange: [1, 0, 0]}),
+      panels,
+    );
+    expect(panels.rows).toEqual([]);
+    expect(results.comparison?.compared).toBe(2);
+    expect([...results.comparison!.scores.keys()]).toEqual(['equation']);
+    expect([...results.counts.keys()]).toEqual(['equation']);
+    expect(results.equationRange).toEqual({stations: 2, withinRange: 1});
   });
 
   it('counts the compared stations within the range of the equation', async () => {
@@ -311,8 +385,53 @@ describe('pageResults', () => {
     const results = pageResults(
       drawn[0],
       prediction([2, 1, 1], {classes: [2, 1, 1], withinRange: [1, 0, 1]}),
+      shownPanels(drawn[0]),
     );
     expect(results.equationRange).toEqual({stations: 2, withinRange: 1});
+  });
+
+  it('counts every computed station of an entered hypocenter', async () => {
+    const drawn: PageView[] = [];
+    // The record lacks 7654303, and the model has no class at 7654302.
+    const observed = {'7654301': 2, '7654302': 1};
+    const past = quake('a', /* depth= */ 40, observed);
+    const state = recordingState(past, drawn);
+    await state.enterScenario(past.hypocenter);
+    const model = columns([2, -1, 1]);
+    model.status[1] = STATUS_OUT_OF_SCOPE;
+    const predicted: Prediction = {
+      ...prediction([2, 1, 1], {classes: [2, 1, 1], withinRange: [1, 1, 0]}),
+      models: new Map([['model:a', model]]),
+    };
+    const results = pageResults(drawn[0], predicted, shownPanels(drawn[0]));
+    expect(results.equationRange).toEqual({stations: 3, withinRange: 2});
+  });
+
+  it('counts within the range only where every shown model has a class', async () => {
+    const drawn: PageView[] = [];
+    const observed = {'7654301': 2, '7654302': 1, '7654303': 3};
+    const state = recordingState(quake('a', /* depth= */ 40, observed), drawn);
+    await state.render();
+    const other = columns([1, -1, 1]);
+    other.status[1] = STATUS_OUT_OF_SCOPE;
+    const predicted: Prediction = {
+      ...prediction([2, 1, 1], {classes: [2, 1, -1], withinRange: [1, 1, 0]}),
+      models: new Map([
+        ['model:a', columns([2, 1, 1])],
+        ['model:b', other],
+      ]),
+    };
+    const range = (maps: Method[]) =>
+      pageResults(drawn[0], predicted, shownPanels(drawn[0], maps))
+        .equationRange;
+    expect(range(['observed', 'model:a', 'model:b'])).toEqual({
+      stations: 1,
+      withinRange: 1,
+    });
+    expect(range(['observed', 'model:a'])).toEqual({
+      stations: 2,
+      withinRange: 2,
+    });
   });
 
   it('keeps the equation check across selections', async () => {
@@ -321,6 +440,24 @@ describe('pageResults', () => {
     await state.setShowEquation(false);
     await state.select(quake('b'));
     expect(drawn.at(-1)?.showEquation).toBe(false);
+  });
+});
+
+describe('equationNote', () => {
+  it('says why the equation of the layout was not computed', () => {
+    expect(equationNote(LAYOUT, /* computed= */ false, ja)).toBe(
+      ja.equationSkippedDeep,
+    );
+  });
+
+  it('says nothing when the equation was computed', () => {
+    expect(equationNote(LAYOUT, /* computed= */ true, ja)).toBeNull();
+  });
+
+  it('says nothing when the layout lacks the equation', () => {
+    expect(
+      equationNote(['observed', 'model:a'], /* computed= */ false, ja),
+    ).toBeNull();
   });
 });
 
@@ -375,20 +512,22 @@ describe('entering a hypocenter', () => {
     const [view] = drawn;
     expect(view.mode).toBe('scenario');
     expect(view.hypocenter).toEqual(entered);
+    const panels = shownPanels(view);
     const results = pageResults(
       view,
       prediction([2, 1, 3], {classes: [2, 1, 2], withinRange: [1, 1, 1]}),
+      panels,
     );
-    expect(results.panels.maps).toEqual(['model', 'equation']);
-    expect(results.panels.scoring).toBe('count');
+    expect(panels.maps).toEqual(['model:a', 'equation']);
+    expect(panels.scoring).toBe('count');
     expect(results.comparison).toBeNull();
-    expect(results.counts.model).toEqual({
+    expect(results.counts.get('model:a')).toEqual({
       predicted: 3,
       felt: 3,
       strong: 0,
       maxClass: 3,
     });
-    expect(results.counts.equation?.felt).toBe(3);
+    expect(results.counts.get('equation')?.felt).toBe(3);
   });
 
   it('computes the equation for a scenario down to 150 km', async () => {
@@ -397,17 +536,10 @@ describe('entering a hypocenter', () => {
     const state = recordingState(past, drawn);
     await state.enterScenario({...past.hypocenter, depth: 150});
     await state.enterScenario({...past.hypocenter, depth: 151});
-    const [at150, at151] = drawn.map(
-      view =>
-        pageResults(view, {
-          ...prediction([2, 1, 3], null),
-        }).panels,
-    );
-    expect(at150.maps).toEqual(['model', 'equation']);
-    expect(at150.equationToggle).toBe('on');
-    expect(at151.maps).toEqual(['model']);
+    const [at150, at151] = drawn.map(view => shownPanels(view));
+    expect(at150.maps).toEqual(['model:a', 'equation']);
+    expect(at151.maps).toEqual(['model:a']);
     expect(at151.tabs).toBe(false);
-    expect(at151.equationToggle).toBe('disabled');
   });
 
   it('starts a selection after a scenario as the quake recorded', async () => {

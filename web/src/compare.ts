@@ -7,6 +7,7 @@
  */
 
 import {STATUS_OK} from './intensity';
+import type {PredictedMethod} from './layout';
 import {Quake} from './quake';
 import {SiteSet} from './sites';
 
@@ -170,27 +171,23 @@ export interface MethodScore {
   falseAlarm: number | null;
 }
 
+/** The classes that each method predicted at the sites. */
+export type Classes = ReadonlyMap<PredictedMethod, MethodClasses>;
+
 /**
- * How the model, and the equation when it ran, compare with the observed
- * classes on the same stations. The sameClass and maxClass of each score are
- * null without a compared station.
+ * How each method compares with the observed classes on the same stations.
+ * The sameClass and maxClass of each score are null without a compared
+ * station.
  */
 export interface Comparison {
-  /** Stations with an observed class and a class from every method given. */
+  /**
+   * Stations with an observed class and a class from every method given, or 0
+   * without a method.
+   */
   compared: number;
   /** The highest observed class of the quake, at any station. */
   observedMax: number | null;
-  model: MethodScore;
-  /** The equation's score, or null when it was not given. */
-  equation: MethodScore | null;
-  /** Chosen stations that the database does not list. */
-  notListed: number;
-  /** Stations with an observed class but no model prediction. */
-  observedWithoutPrediction: number;
-  /** Observations at stations not in operation in the station list. */
-  unmatched: number;
-  /** Observations whose class was not known. */
-  unknownClasses: number;
+  scores: ReadonlyMap<PredictedMethod, MethodScore>;
 }
 
 /** Counts of one method's classes, shown when there is nothing to compare. */
@@ -304,62 +301,65 @@ function feltPredictions(
   return felt;
 }
 
+/** Returns the classes of each method by station number. */
+function methodsByStation(
+  sites: SiteSet,
+  classes: Classes,
+): Map<PredictedMethod, Map<string, number>> {
+  return new Map(
+    Array.from(classes, ([method, each]) => [
+      method,
+      classesByStation(sites, each),
+    ]),
+  );
+}
+
+/** Returns whether there is a method and each has a class at a station. */
+function allClassify(
+  byMethod: ReadonlyMap<PredictedMethod, ReadonlyMap<string, number>>,
+  number: string,
+): boolean {
+  return (
+    byMethod.size > 0 &&
+    [...byMethod.values()].every(byStation => byStation.has(number))
+  );
+}
+
 /**
- * Compares the model, and the equation, with the observed classes on the
- * stations where every one of them has a class, so that both methods are
- * scored on the same stations. Pass the equation whenever it was computed,
- * whether or not it is shown, so that showing it does not change the model's
- * score; pass null only when it was not computed. Stations that the database
- * does not list are not compared, since they may have recorded below
- * intensity 1 or nothing.
+ * Compares each method with the observed classes on the stations where every
+ * one of them has a class, so that all methods are scored on the same
+ * stations. Pass the equation whenever it was computed, whether or not it is
+ * shown, so that showing it does not change the models' scores. Stations that
+ * the database does not list are not compared, since they may have recorded
+ * below intensity 1 or nothing.
  */
 export function compareMethods(
   quake: Quake,
   sites: SiteSet,
-  model: MethodClasses,
-  equation: MethodClasses | null,
+  classes: Classes,
 ): Comparison {
-  const modelClasses = classesByStation(sites, model);
-  const equationClasses =
-    equation === null ? null : classesByStation(sites, equation);
-  const modelPairs: Array<[number, number]> = [];
-  const equationPairs: Array<[number, number]> = [];
+  const byMethod = methodsByStation(sites, classes);
   let observedMax: number | null = null;
-  let observedWithoutPrediction = 0;
-  for (const [number, observed] of quake.observations) {
+  for (const observed of quake.observations.values()) {
     observedMax = Math.max(observedMax ?? observed, observed);
-    const modelClass = modelClasses.get(number);
-    if (modelClass === undefined) {
-      observedWithoutPrediction += 1;
-      continue;
-    }
-    const equationClass = equationClasses?.get(number);
-    if (equationClasses !== null && equationClass === undefined) {
-      continue;
-    }
-    modelPairs.push([modelClass, observed]);
-    if (equationClass !== undefined) {
-      equationPairs.push([equationClass, observed]);
-    }
   }
-  const notListed = sites.stations.filter(
-    station => !quake.observations.has(station.number),
-  ).length;
+  const compared = [...quake.observations].filter(([number]) =>
+    allClassify(byMethod, number),
+  );
   return {
-    compared: modelPairs.length,
+    compared: compared.length,
     observedMax,
-    model: score(modelPairs, feltPredictions(modelClasses, quake.observations)),
-    equation:
-      equationClasses === null
-        ? null
-        : score(
-            equationPairs,
-            feltPredictions(equationClasses, quake.observations),
-          ),
-    notListed,
-    observedWithoutPrediction,
-    unmatched: quake.unmatchedStations,
-    unknownClasses: quake.unknownClasses,
+    scores: new Map(
+      Array.from(byMethod, ([method, byStation]) => {
+        const pairs = compared.map(([number, observed]): [number, number] => [
+          // Every method has a class at a compared station.
+          byStation.get(number)!,
+          observed,
+        ]);
+        const felt = feltPredictions(byStation, quake.observations);
+        return [method, score(pairs, felt)];
+      }),
+    ),
   };
 }
 
@@ -377,41 +377,31 @@ export type BreakdownPart = (typeof BREAKDOWN_PARTS)[number];
 
 /** A count of the breakdown that one method has. */
 export interface BreakdownChoice {
-  method: 'model' | 'equation';
+  method: PredictedMethod;
   part: BreakdownPart;
 }
 
 /**
  * Returns the numbers of the stations that a count of the breakdown counts
- * for one method: the compared ones as compareMethods takes them, and the
- * predicted ones as scenarioCount and feltPredictions do. A capture takes the
- * compared stations that recorded its intensity or more, its total, which
- * are the same for either method.
- * @param equation The equation's classes whenever they were computed, as for
- *     compareMethods, since they decide the compared stations.
+ * for one method, none for a method without classes: the compared ones as
+ * compareMethods takes them, and the predicted ones as scenarioCount and
+ * feltPredictions do. A capture takes the compared stations that recorded its
+ * intensity or more, its total, which are the same for every method.
+ * @param classes The classes as for compareMethods, since they decide the
+ *     compared stations.
  */
 export function breakdownStations(
   quake: Quake,
   sites: SiteSet,
-  model: MethodClasses,
-  equation: MethodClasses | null,
-  method: 'model' | 'equation',
+  classes: Classes,
+  method: PredictedMethod,
   part: BreakdownPart,
 ): Set<string> {
-  const modelClasses = classesByStation(sites, model);
-  const equationClasses =
-    equation === null ? null : classesByStation(sites, equation);
+  const byMethod = methodsByStation(sites, classes);
   const chosen = new Set<string>();
-  const classes = method === 'model' ? modelClasses : equationClasses;
-  if (classes === null) {
-    return chosen;
-  }
-  for (const [number, intensityClass] of classes) {
+  for (const [number, intensityClass] of byMethod.get(method) ?? []) {
     const observed = quake.observations.get(number);
-    const compared =
-      observed !== undefined &&
-      modelClasses.has(number) &&
-      (equationClasses?.has(number) ?? true);
+    const compared = observed !== undefined && allClassify(byMethod, number);
     const difference = compared
       ? differencePart(intensityClass - observed)
       : null;

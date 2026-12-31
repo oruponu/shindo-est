@@ -35,6 +35,7 @@ export const ja: Messages = {
   methodModel: '学習モデル',
   methodEquation: '距離減衰式',
   methodObserved: '観測',
+  methodLocalModel: '読み込んだモデル',
   plotsLabel: '観測点ごとの震度階級を色で示した地図',
   mapModelLabel: '学習モデルの地図。地図はすべて連動します。',
   mapEquationLabel: '距離減衰式の地図。地図はすべて連動します。',
