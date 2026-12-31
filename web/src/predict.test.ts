@@ -158,12 +158,11 @@ describe('predictColumns', () => {
     'uses the terms of a station term model read from a file, %s',
     (_, manifestOf) => {
       // As the page joins a model file read by the user, without an ARV table.
-      const served = openModel('bundle');
       const model = openModel('station-term-bundle');
       try {
         const data: PageData<Model> = {
-          model: served,
-          usesArv: false,
+          models: [],
+          local: null,
           arvTable: null,
           stations: STATIONS,
           stationListDate: null,
@@ -178,17 +177,13 @@ describe('predictColumns', () => {
           }),
         });
         expect(joined.waiting).toBeNull();
-        expect(joined.data.model).toBe(model);
+        expect(joined.data.local?.model).toBe(model);
         const sites = scenarioSites(joined.data.stations, siteArv(joined.data));
-        const {columns, stationTerm} = predictAndCapture(
-          joined.data.model,
-          sites,
-        );
+        const {columns, stationTerm} = predictAndCapture(model, sites);
         expect(stationTerm).toEqual([0.4, -0.3, 0]);
         expect(columns).toEqual(plain(predictWith(model, [0.4, -0.3, 0])));
       } finally {
         model.free();
-        served.free();
       }
     },
   );

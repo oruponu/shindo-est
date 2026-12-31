@@ -6,6 +6,7 @@
  * timing of predictions, and the name of the CSV file that it saves.
  */
 
+import type {ModelEntry} from './hosted';
 import {Quake} from './quake';
 import {uniformArv} from './sites';
 import {Station} from './stations';
@@ -59,9 +60,13 @@ export function csvName(quakeId: string | null, offset: number): string {
 
 /** The data the page predicts with, of a model of type M. */
 export interface PageData<M> {
-  model: M;
-  /** Whether the model takes the ARV of each site; one that does not takes 1.0. */
-  usesArv: boolean;
+  /** The models served with the page. */
+  models: readonly ModelEntry[];
+  /**
+   * The model read from a file, or null. One that does not take the ARV of
+   * each site takes 1.0.
+   */
+  local: {model: M; usesArv: boolean} | null;
   /** The ARV table read from a file, or null. */
   arvTable: ReadonlyMap<string, number> | null;
   stations: Station[];
@@ -107,10 +112,14 @@ export function joinLoaded<M>(
       if (loaded.usesArv && data.arvTable === null) {
         return {data, waiting: loaded.model, dropped};
       }
+      const replaced = data.local === null ? [] : [data.local.model];
       return {
-        data: {...data, model: loaded.model, usesArv: loaded.usesArv},
+        data: {
+          ...data,
+          local: {model: loaded.model, usesArv: loaded.usesArv},
+        },
         waiting: null,
-        dropped: [data.model, ...dropped],
+        dropped: [...replaced, ...dropped],
       };
     }
     case 'arv': {
@@ -119,9 +128,9 @@ export function joinLoaded<M>(
         return {data: next, waiting, dropped: []};
       }
       return {
-        data: {...next, model: waiting, usesArv: true},
+        data: {...next, local: {model: waiting, usesArv: true}},
         waiting: null,
-        dropped: [data.model],
+        dropped: data.local === null ? [] : [data.local.model],
       };
     }
     case 'station':
@@ -151,7 +160,7 @@ export function joinLoaded<M>(
  * @throws {Error} The model takes the ARV but no table was read.
  */
 export function siteArv<M>(data: PageData<M>): ReadonlyMap<string, number> {
-  if (!data.usesArv) {
+  if (!data.local?.usesArv) {
     return uniformArv(data.stations);
   }
   if (data.arvTable === null) {

@@ -33,7 +33,7 @@ import {
 } from './details';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
-import {predictionCsv} from './export';
+import {PredictionColumns, predictionCsv} from './export';
 import {Field, errorMessage, placementsOf} from './files';
 import {
   DataIndex,
@@ -63,6 +63,7 @@ import {
   PredictedMethod,
   choicesFor,
   mapsOf,
+  modelId,
   modelMethod,
 } from './layout';
 import {modelUsesArv} from './manifest';
@@ -85,6 +86,7 @@ import {
   whenLoaded,
 } from './map';
 import {Messages} from './messages';
+import {ModelStore} from './models';
 import {
   PageState,
   PageView,
@@ -315,6 +317,11 @@ function checkSourceForm(source: SourceForm, messages: Messages): SourceEntry {
 /** The data the page predicts with. */
 type Data = PageData<Model>;
 
+/** A prediction kept, which gains the columns of each model once shown. */
+interface KeptPrediction extends Prediction {
+  models: Map<ModelMethod, PredictionColumns>;
+}
+
 /** A line in the settings dialog that tells how reading files went. */
 interface FileLine {
   text: (messages: Messages) => string;
@@ -322,28 +329,34 @@ interface FileLine {
 }
 
 /**
- * Loads the first shown model, the station list, and the quakes of a data
- * index.
- * @throws {Error} A file could not be loaded or read, or the model takes an
+ * Fetches and reads a model served with the page.
+ * @throws {Error} The file could not be loaded or read, or the model takes an
  *     ARV table, which the data served with the page does not have.
  */
-async function loadData(index: DataIndex): Promise<Data> {
-  const text = async (name: string) =>
-    (await fetchDataFile(dataFetcher, name)).text();
-  const [shown] = index.models.filter(model => model.shown);
-  const [modelFile, stations, quakes] = await Promise.all([
-    fetchDataFile(dataFetcher, shown.file),
-    text(index.stations).then(parseStationList),
-    Promise.all(index.quakes.map(name => text(name).then(parseQuake))),
-  ]);
-  const model = Model.fromBytes(new Uint8Array(await modelFile.arrayBuffer()));
+async function openModel(entry: ModelEntry): Promise<Model> {
+  const file = await fetchDataFile(dataFetcher, entry.file);
+  const model = Model.fromBytes(new Uint8Array(await file.arrayBuffer()));
   if (modelUsesArv(model)) {
     model.free();
     throw new Error('the model takes an ARV table, which the data lacks');
   }
+  return model;
+}
+
+/**
+ * Loads the station list and the quakes of a data index.
+ * @throws {Error} A file could not be loaded or read.
+ */
+async function loadData(index: DataIndex): Promise<Data> {
+  const text = async (name: string) =>
+    (await fetchDataFile(dataFetcher, name)).text();
+  const [stations, quakes] = await Promise.all([
+    text(index.stations).then(parseStationList),
+    Promise.all(index.quakes.map(name => text(name).then(parseQuake))),
+  ]);
   return {
-    model,
-    usesArv: false,
+    models: index.models,
+    local: null,
     arvTable: null,
     stations,
     stationListDate: index.stationListDate,
@@ -522,6 +535,20 @@ function sameClasses(previous: StationClasses, next: StationClasses): boolean {
   );
 }
 
+/**
+ * Returns a prediction for a hypocenter at sites with the columns of no model.
+ * The equation is computed only down to its depth limit.
+ */
+function withoutModels(hypocenter: Hypocenter, sites: SiteSet): KeptPrediction {
+  return {
+    sites,
+    models: new Map(),
+    equation: equationComputed(hypocenter.depth)
+      ? attenuation(hypocenter, sites)
+      : null,
+  };
+}
+
 /** The page once its data has loaded. */
 class Page {
   private readonly phone = matchMedia(PHONE_QUERY);
@@ -534,10 +561,12 @@ class Page {
   private reads = Promise.resolve();
   private stationsByNumber: ReadonlyMap<string, Station>;
   /** The predictions of each past quake as recorded, by ID. */
-  private readonly predictions = new Map<string, Prediction>();
+  private readonly predictions = new Map<string, KeptPrediction>();
   /** The prediction for the last hypocenter entered by hand. */
-  private entered: {hypocenter: Hypocenter; prediction: Prediction} | null =
-    null;
+  private entered: {
+    hypocenter: Hypocenter;
+    prediction: KeptPrediction;
+  } | null = null;
   /** The stations a scenario predicts at, chosen the first time. */
   private scenarioSiteSet: SiteSet | null = null;
   /** The offset of the predictions kept above. */
@@ -568,19 +597,19 @@ class Page {
   /**
    * @param publicData The data served with the page, which the page can go
    *     back to.
-   * @param models The entries of the models served with the page.
+   * @param store The served models that are loaded.
+   * @param shown The served model that the page shows, which the store has.
    */
   constructor(
     private readonly publicData: Data,
-    private readonly models: readonly ModelEntry[],
+    private readonly store: ModelStore<Model>,
+    shown: ModelEntry,
     private readonly maps: Record<Slot, MapLibreMap>,
     private readonly group: MapGroup,
     mapsReady: Promise<void>,
     private readonly i18n: I18n,
   ) {
     this.data = publicData;
-    // loadData takes the first shown model.
-    const [shown] = models.filter(model => model.shown);
     this.publicMethod = modelMethod(shown.id);
     this.stationsByNumber = byNumber(publicData.stations);
     this.state = new PageState(
@@ -610,9 +639,15 @@ class Page {
   }
 
   private modelInUse(): ModelMethod {
-    return this.data.model === this.publicData.model
-      ? this.publicMethod
-      : LOCAL_MODEL;
+    return this.data.local === null ? this.publicMethod : LOCAL_MODEL;
+  }
+
+  private modelOf(method: ModelMethod): Model {
+    if (method === LOCAL_MODEL && this.data.local !== null) {
+      return this.data.local.model;
+    }
+    // A model's method always has an id.
+    return this.store.get(modelId(method) as string);
   }
 
   /** Returns the maps of the page, the equation's included. */
@@ -630,7 +665,7 @@ class Page {
 
   /** Returns the name of a method in the page's language. */
   private nameOf(method: Method): string {
-    return methodName(method, this.models, this.messages, this.language);
+    return methodName(method, this.data.models, this.messages, this.language);
   }
 
   /**
@@ -660,12 +695,13 @@ class Page {
    */
   private showData(): void {
     const messages = this.messages;
-    const {model, usesArv, arvTable, stations, stationListDate} = this.data;
+    const {local, arvTable, stations, stationListDate} = this.data;
+    const model = this.modelOf(this.modelInUse());
     element('settings-model', HTMLElement).textContent = messages.settingsModel(
       model.modelId,
     );
     element('settings-arv', HTMLElement).textContent =
-      usesArv && arvTable !== null
+      local?.usesArv && arvTable !== null
         ? messages.settingsArvTable(formatCount(arvTable.size, this.language))
         : messages.settingsArvUniform;
     const date =
@@ -884,15 +920,13 @@ class Page {
         : (data.quakes.find(quake => quake.id === chosen.id) ?? null);
     await this.setData(data, waiting, shown);
     for (const model of dropped) {
-      if (model !== this.publicData.model && model !== this.data.model) {
-        model.free();
-      }
+      model.free();
     }
   }
 
   /** Goes back to the public data and frees the models read from files. */
   private restoreData(): Promise<void> {
-    const models = [this.data.model, this.waiting];
+    const models = [this.data.local?.model, this.waiting];
     this.fileLines = [];
     const restored = this.setData(
       this.publicData,
@@ -900,9 +934,7 @@ class Page {
       /* chosen= */ null,
     );
     for (const model of models) {
-      if (model !== null && model !== this.publicData.model) {
-        model.free();
-      }
+      model?.free();
     }
     return restored;
   }
@@ -945,9 +977,10 @@ class Page {
   private saveCsv(): void {
     const view = this.state.currentView();
     const {sites} = this.predictionFor(view);
+    const model = this.modelOf(this.modelInUse());
     const csv = predictionCsv(
       sites,
-      predictColumns(this.data.model, view.hypocenter, sites, view.offset),
+      predictColumns(model, view.hypocenter, sites, view.offset),
     );
     const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
     const link = document.createElement('a');
@@ -980,13 +1013,9 @@ class Page {
         const view = this.state.currentView();
         const {sites} = this.predictionFor(view);
         try {
+          const model = this.modelOf(this.modelInUse());
           const milliseconds = timeRuns(() => {
-            predictColumns(
-              this.data.model,
-              view.hypocenter,
-              sites,
-              view.offset,
-            );
+            predictColumns(model, view.hypocenter, sites, view.offset);
           });
           line.textContent = this.messages.settingsTimed(
             milliseconds.toFixed(2),
@@ -1424,13 +1453,35 @@ class Page {
   }
 
   /**
-   * Returns the predictions of both methods for the hypocenter of a view:
+   * Returns the predictions of the methods shown for the hypocenter of a view:
    * at the stations operating at the chosen quake, or for a scenario at the
    * stations of the station list in operation. A quake as recorded keeps its
    * predictions; a scenario keeps only the last ones. A new offset drops them
    * all.
    */
   private predictionFor(view: Readonly<PageView>): Prediction {
+    const prediction = this.keptPredictionFor(view);
+    for (const method of this.panelsOf(view).rows) {
+      if (method !== 'equation' && !prediction.models.has(method)) {
+        prediction.models.set(
+          method,
+          predictColumns(
+            this.modelOf(method),
+            view.hypocenter,
+            prediction.sites,
+            view.offset,
+          ),
+        );
+      }
+    }
+    return prediction;
+  }
+
+  /**
+   * Returns the prediction kept for the hypocenter of a view, or a new one that
+   * has no model's columns yet.
+   */
+  private keptPredictionFor(view: Readonly<PageView>): KeptPrediction {
     const {quake, hypocenter} = view;
     if (view.offset !== this.keptOffset) {
       this.predictions.clear();
@@ -1441,7 +1492,7 @@ class Page {
       let prediction = this.predictions.get(quake.id);
       if (prediction === undefined) {
         const sites = quakeSites(this.data.stations, siteArv(this.data), quake);
-        prediction = this.predictAt(hypocenter, sites, view.offset);
+        prediction = withoutModels(hypocenter, sites);
         this.predictions.set(quake.id, prediction);
       }
       return prediction;
@@ -1449,11 +1500,7 @@ class Page {
     if (this.entered?.hypocenter === hypocenter) {
       return this.entered.prediction;
     }
-    const prediction = this.predictAt(
-      hypocenter,
-      this.scenarioSites(),
-      view.offset,
-    );
+    const prediction = withoutModels(hypocenter, this.scenarioSites());
     this.entered = {hypocenter, prediction};
     return prediction;
   }
@@ -1468,29 +1515,6 @@ class Page {
       siteArv(this.data),
     );
     return this.scenarioSiteSet;
-  }
-
-  /**
-   * Predicts both methods for a hypocenter at sites. The equation is computed
-   * only down to its depth limit.
-   */
-  private predictAt(
-    hypocenter: Hypocenter,
-    sites: SiteSet,
-    offset: number,
-  ): Prediction {
-    return {
-      sites,
-      models: new Map([
-        [
-          this.modelInUse(),
-          predictColumns(this.data.model, hypocenter, sites, offset),
-        ],
-      ]),
-      equation: equationComputed(hypocenter.depth)
-        ? attenuation(hypocenter, sites)
-        : null,
-    };
   }
 
   /**
@@ -1630,7 +1654,7 @@ class Page {
     note.textContent = equationNote(this.layout(), computed, messages) ?? '';
     note.hidden = note.textContent === '';
     const both = panels.rows.includes('equation');
-    element('arv-note', HTMLElement).textContent = this.data.usesArv
+    element('arv-note', HTMLElement).textContent = this.data.local?.usesArv
       ? both
         ? messages.arvTableBoth
         : messages.arvTableModel
@@ -2096,8 +2120,10 @@ async function main(): Promise<void> {
     showFailure(messages => messages.noData);
     return;
   }
-  const data = await loadData(index);
-  page = new Page(data, index.models, maps, group, ready, i18n);
+  const store = new ModelStore(entry => openModel(entry));
+  const [shown] = index.models.filter(model => model.shown);
+  const [data] = await Promise.all([loadData(index), store.load([shown])]);
+  page = new Page(data, store, shown, maps, group, ready, i18n);
   await page.start();
 }
 

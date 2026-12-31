@@ -3,6 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 
+import {ModelEntry} from './hosted';
 import {Quake} from './quake';
 import {
   PageData,
@@ -44,11 +45,17 @@ function quake(id: string, operating: string[] = []): Quake {
   };
 }
 
-/** Returns the public data: a model without the ARV and two stations. */
+const SERVED: ModelEntry = {
+  id: 'served',
+  file: 'served.bin',
+  name: {ja: 'Served', en: 'Served'},
+  shown: true,
+};
+
 function publicData(): PageData<string> {
   return {
-    model: 'public',
-    usesArv: false,
+    models: [SERVED],
+    local: null,
     arvTable: null,
     stations: [station('1'), station('2')],
     stationListDate: '2026-07-01',
@@ -100,28 +107,27 @@ describe('joinLoaded', () => {
       model: 'local',
       usesArv: true,
     });
-    expect(held.data.model).toBe('public');
+    expect(held.data.local).toBeNull();
     expect(held.waiting).toBe('local');
     expect(held.dropped).toEqual([]);
     const table = new Map([['1', 1.5]]);
     const joined = joinLoaded(held.data, held.waiting, {field: 'arv', table});
-    expect(joined.data.model).toBe('local');
-    expect(joined.data.usesArv).toBe(true);
+    expect(joined.data.local).toEqual({model: 'local', usesArv: true});
     expect(joined.data.arvTable).toBe(table);
     expect(joined.waiting).toBeNull();
-    expect(joined.dropped).toEqual(['public']);
+    expect(joined.dropped).toEqual([]);
   });
 
   it('uses a model that takes the ARV at once when a table was read', () => {
     const table = new Map([['1', 1.5]]);
     const withTable = joinLoaded(publicData(), null, {field: 'arv', table});
-    expect(withTable.data.model).toBe('public');
+    expect(withTable.data.local).toBeNull();
     const joined = joinLoaded(withTable.data, null, {
       field: 'model',
       model: 'local',
       usesArv: true,
     });
-    expect(joined.data.model).toBe('local');
+    expect(joined.data.local?.model).toBe('local');
     expect(joined.waiting).toBeNull();
   });
 
@@ -136,9 +142,51 @@ describe('joinLoaded', () => {
       model: 'second',
       usesArv: false,
     });
-    expect(joined.data.model).toBe('second');
+    expect(joined.data.local?.model).toBe('second');
     expect(joined.waiting).toBeNull();
-    expect(joined.dropped).toEqual(['public', 'first']);
+    expect(joined.dropped).toEqual(['first']);
+  });
+
+  it('drops the model read before, then the one that waited', () => {
+    const first = joinLoaded(publicData(), null, {
+      field: 'model',
+      model: 'first',
+      usesArv: false,
+    });
+    expect(first.dropped).toEqual([]);
+    const held = joinLoaded(first.data, null, {
+      field: 'model',
+      model: 'second',
+      usesArv: true,
+    });
+    expect(held.data.local?.model).toBe('first');
+    const joined = joinLoaded(held.data, held.waiting, {
+      field: 'model',
+      model: 'third',
+      usesArv: false,
+    });
+    expect(joined.data.local).toEqual({model: 'third', usesArv: false});
+    expect(joined.data.models).toEqual([SERVED]);
+    expect(joined.dropped).toEqual(['first', 'second']);
+  });
+
+  it('drops the model read before when the one that waited gets a table', () => {
+    const first = joinLoaded(publicData(), null, {
+      field: 'model',
+      model: 'first',
+      usesArv: false,
+    });
+    const held = joinLoaded(first.data, null, {
+      field: 'model',
+      model: 'second',
+      usesArv: true,
+    });
+    const joined = joinLoaded(held.data, held.waiting, {
+      field: 'arv',
+      table: new Map([['1', 1.5]]),
+    });
+    expect(joined.data.local).toEqual({model: 'second', usesArv: true});
+    expect(joined.dropped).toEqual(['first']);
   });
 
   it('replaces the station list, which then has no date', () => {
@@ -174,6 +222,20 @@ describe('siteArv', () => {
   it('gives 1.0 at every station for a model without the ARV', () => {
     const table = new Map([['1', 1.5]]);
     const {data} = joinLoaded(publicData(), null, {field: 'arv', table});
+    expect([...siteArv(data)]).toEqual([
+      ['1', 1],
+      ['2', 1],
+    ]);
+  });
+
+  it('gives 1.0 at every station for a file model without the ARV', () => {
+    const table = new Map([['1', 1.5]]);
+    const withTable = joinLoaded(publicData(), null, {field: 'arv', table});
+    const {data} = joinLoaded(withTable.data, null, {
+      field: 'model',
+      model: 'local',
+      usesArv: false,
+    });
     expect([...siteArv(data)]).toEqual([
       ['1', 1],
       ['2', 1],
