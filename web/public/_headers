@@ -1,7 +1,7 @@
 /data/*
   Cache-Control: public, max-age=3600
 
-/data/model.bin
+/data/*.bin
   Content-Type: application/octet-stream
 
 /map/*

@@ -298,15 +298,17 @@ interface FileLine {
 }
 
 /**
- * Loads the model, the station list, and the quakes of a data index.
+ * Loads the first shown model, the station list, and the quakes of a data
+ * index.
  * @throws {Error} A file could not be loaded or read, or the model takes an
  *     ARV table, which the data served with the page does not have.
  */
 async function loadData(index: DataIndex): Promise<Data> {
   const text = async (name: string) =>
     (await fetchDataFile(dataFetcher, name)).text();
+  const [shown] = index.models.filter(model => model.shown);
   const [modelFile, stations, quakes] = await Promise.all([
-    fetchDataFile(dataFetcher, index.model),
+    fetchDataFile(dataFetcher, shown.file),
     text(index.stations).then(parseStationList),
     Promise.all(index.quakes.map(name => text(name).then(parseQuake))),
   ]);
