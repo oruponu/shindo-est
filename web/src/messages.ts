@@ -68,6 +68,14 @@ export interface Messages {
   mapModelLabel: string;
   mapEquationLabel: string;
   mapObservedLabel: string;
+  /** The label of a map's list of methods, given the map's position from 1. */
+  mapSelect: (position: number) => string;
+  /** The buttons of a map's heading, given the name of what the map shows. */
+  mapMoveLeft: (name: string) => string;
+  mapMoveRight: (name: string) => string;
+  mapRemove: (name: string) => string;
+  /** The button that adds a map, given the name of what it would show. */
+  mapAdd: (name: string) => string;
   zoomIn: string;
   zoomOut: string;
   resetView: string;
