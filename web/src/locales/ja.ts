@@ -37,9 +37,7 @@ export const ja: Messages = {
   methodObserved: '観測',
   methodLocalModel: '読み込んだモデル',
   plotsLabel: '観測点ごとの震度階級を色で示した地図',
-  mapModelLabel: '学習モデルの地図。地図はすべて連動します。',
-  mapEquationLabel: '距離減衰式の地図。地図はすべて連動します。',
-  mapObservedLabel: '観測の地図。地図はすべて連動します。',
+  mapLabel: name => `${name}の地図。地図はすべて連動します。`,
   mapSelect: position => `${position}枚目の地図に表示する項目`,
   mapMoveLeft: name => `「${name}」を左へ移動`,
   mapMoveRight: name => `「${name}」を右へ移動`,
@@ -50,7 +48,6 @@ export const ja: Messages = {
   resetView: '初期の範囲に戻す',
   baseMapAttribution: '地図データ：気象庁GISデータ（加工）',
 
-  showEquation: '距離減衰式を表示',
   legendLabel: '震度の凡例',
   legendTitle: '震度',
   epicenter: '震央',
@@ -59,6 +56,9 @@ export const ja: Messages = {
   viewAll: '全体',
 
   loading: 'モデルと観測データを読み込んでいます…',
+  modelLoading: name => `「${name}」を読み込んでいます…`,
+  modelLoadFailed: (name, reason) =>
+    `「${name}」を読み込めませんでした（${reason}）。`,
   loadFailed: reason => `データを読み込めませんでした（${reason}）。`,
   drawFailed: reason => `この地震を表示できませんでした（${reason}）。`,
   noData: '公開データがありません。',

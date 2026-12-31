@@ -146,4 +146,16 @@ describe('ModelStore', () => {
     void store.load([FIRST]);
     expect(() => store.get('first')).toThrow('first');
   });
+
+  it('has a model only once it is loaded', async () => {
+    const {store, finish, fail} = heldStore();
+    const loading = store.load([FIRST]);
+    const failing = loadError(store.load([SECOND]));
+    expect(store.has('first')).toBe(false);
+    finish('first');
+    fail('second');
+    await Promise.all([loading, failing]);
+    expect(store.has('first')).toBe(true);
+    expect(store.has('second')).toBe(false);
+  });
 });

@@ -21,6 +21,7 @@ import {
   modelId,
   modelMethod,
   readLayout,
+  readLoadingLayout,
   storeLayout,
   withLocalModel,
 } from './layout';
@@ -521,6 +522,38 @@ describe('readLayout', () => {
 
   it('reads no layout without a storage', () => {
     expect(readLayout(null, methods)).toBeNull();
+  });
+});
+
+describe('readLoadingLayout', () => {
+  it.each<{stored: unknown[]; expected: Method[]}>([
+    {
+      stored: [EQUATION, 'model:old', OBSERVED],
+      expected: [EQUATION, 'model:old', OBSERVED],
+    },
+    {
+      stored: [OBSERVED, OBSERVED, NO_ARV, EQUATION, STATION_TERM, 'model:old'],
+      expected: [OBSERVED, NO_ARV, EQUATION, STATION_TERM],
+    },
+    {
+      stored: [1, null, [OBSERVED], 'other', LOCAL_MODEL, STATION_TERM],
+      expected: [STATION_TERM],
+    },
+  ])('reads $stored as $expected', ({stored, expected}) => {
+    expect(readLoadingLayout(storageOf(JSON.stringify(stored)))).toEqual(
+      expected,
+    );
+  });
+
+  it.each([null, 'not JSON', '{"0":"observed"}', '[]', '["model:local"]'])(
+    'reads no layout from %j',
+    text => {
+      expect(readLoadingLayout(storageOf(text))).toBeNull();
+    },
+  );
+
+  it('reads no layout without a storage', () => {
+    expect(readLoadingLayout(null)).toBeNull();
   });
 });
 

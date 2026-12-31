@@ -239,6 +239,22 @@ export function withLocalModel(layout: readonly Method[]): Method[] {
   return next;
 }
 
+/** Returns what is stored as a list, empty when it is not one. */
+function storedItems(storage: Pick<Storage, 'getItem'> | null): unknown[] {
+  try {
+    const stored: unknown = JSON.parse(storage?.getItem(LAYOUT_KEY) ?? 'null');
+    return Array.isArray(stored) ? stored : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Returns the first MAX_MAPS distinct methods, or null for an empty list. */
+function layoutOf(methods: readonly Method[]): Method[] | null {
+  const layout = [...new Set(methods)].slice(0, MAX_MAPS);
+  return layout.length > 0 ? layout : null;
+}
+
 /**
  * Returns the stored layout with only the methods given, or null when none is
  * stored, none of it is left, or the storage cannot be read.
@@ -247,20 +263,30 @@ export function readLayout(
   storage: Pick<Storage, 'getItem'> | null,
   methods: readonly Method[],
 ): Method[] | null {
-  let stored: unknown;
-  try {
-    stored = JSON.parse(storage?.getItem(LAYOUT_KEY) ?? 'null');
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(stored)) {
-    return null;
-  }
-  const known = stored.flatMap(item =>
-    methods.filter(method => method === item),
+  return layoutOf(
+    storedItems(storage).flatMap(item =>
+      methods.filter(method => method === item),
+    ),
   );
-  const layout = [...new Set(known)].slice(0, MAX_MAPS);
-  return layout.length > 0 ? layout : null;
+}
+
+/**
+ * Returns the stored layout as readLayout does, but for while the served
+ * models are not known: it takes any of them, even one served no more.
+ */
+export function readLoadingLayout(
+  storage: Pick<Storage, 'getItem'> | null,
+): Method[] | null {
+  return layoutOf(
+    storedItems(storage).filter(
+      (item): item is Method =>
+        item === 'observed' ||
+        item === 'equation' ||
+        (typeof item === 'string' &&
+          item.startsWith(MODEL_PREFIX) &&
+          item !== LOCAL_MODEL),
+    ),
+  );
 }
 
 /** Stores a layout, unless the storage refuses it. */

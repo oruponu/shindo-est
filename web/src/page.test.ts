@@ -6,8 +6,9 @@ import {describe, expect, it} from 'vitest';
 import {EquationResult} from './equation';
 import {PredictionColumns} from './export';
 import {STATUS_OK, STATUS_OUT_OF_SCOPE} from './intensity';
-import {Method, choicesFor, mapsOf} from './layout';
+import {LayoutEdit, Method, applyEdit, choicesFor, mapsOf} from './layout';
 import {ja} from './locales/ja';
+import {ModelLoadError} from './models';
 import {
   INITIAL_QUAKE_ID,
   PageState,
@@ -22,14 +23,18 @@ import {Panels, panelsFor} from './panels';
 import {Hypocenter, Quake} from './quake';
 
 const LAYOUT: readonly Method[] = ['observed', 'model:a', 'equation'];
+/** What a past quake down to 150 km can show. */
+const CHOICES: readonly Method[] = [
+  'observed',
+  'model:a',
+  'model:b',
+  'equation',
+];
+const REMOVE_EQUATION: LayoutEdit = {kind: 'remove', position: 2};
 
-/**
- * Returns what the page shows of a layout for a view, by default with the
- * equation as the view's check box has it.
- */
 function shownPanels(
   view: Readonly<PageView>,
-  layout = LAYOUT.filter(method => method !== 'equation' || view.showEquation),
+  layout: readonly Method[] = view.layout,
 ): Panels {
   const choices = choicesFor(layout, view.mode, view.hypocenter.depth);
   return panelsFor(view.mode, mapsOf(layout, choices));
@@ -103,13 +108,16 @@ function prediction(
   };
 }
 
+/** Finds everything that a view needs loaded. */
+async function loaded(): Promise<void> {}
+
 /** Returns a state that records each view it draws. */
 function recordingState(first: Quake, drawn: PageView[]): PageState {
   return new PageState(
     first,
     'ja',
-    'model:a',
-    Promise.resolve(),
+    LAYOUT,
+    loaded,
     view => {
       drawn.push(view);
     },
@@ -135,16 +143,19 @@ function unexpected(error: unknown): never {
 }
 
 describe('PageState', () => {
-  it('opens on the map given', () => {
+  it.each<{layout: Method[]; shown: Method}>([
+    {layout: ['observed', 'equation', 'model:b', 'model:a'], shown: 'model:b'},
+    {layout: ['equation', 'observed'], shown: 'equation'},
+  ])('opens a phone on $shown of $layout', ({layout, shown}) => {
     const state = new PageState(
       quake('a'),
       'ja',
-      'model:b',
-      Promise.resolve(),
+      layout,
+      loaded,
       () => {},
       unexpected,
     );
-    expect(state.currentView().shownMap).toBe('model:b');
+    expect(state.currentView().shownMap).toBe(shown);
   });
 
   it('selecting before maps load draws the last choice', async () => {
@@ -156,8 +167,8 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
-      'model:a',
-      mapsReady,
+      LAYOUT,
+      () => mapsReady,
       view => {
         drawn.push(view);
       },
@@ -182,7 +193,7 @@ describe('PageState', () => {
       shownMap: 'model:a',
       station: null,
       language: 'ja',
-      showEquation: true,
+      layout: LAYOUT,
       offset: 0,
     });
   });
@@ -212,8 +223,8 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
-      'model:a',
-      Promise.resolve(),
+      LAYOUT,
+      loaded,
       view => {
         if (view.quake.id === 'b') {
           throw new Error('no prediction');
@@ -235,8 +246,8 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
-      'model:a',
-      Promise.resolve(),
+      LAYOUT,
+      loaded,
       view => {
         if (failing) {
           throw new Error('no maps');
@@ -259,8 +270,8 @@ describe('PageState', () => {
     const state = new PageState(
       quake('a'),
       'ja',
-      'model:a',
-      Promise.resolve(),
+      LAYOUT,
+      loaded,
       () => {
         throw new Error('no maps');
       },
@@ -271,6 +282,405 @@ describe('PageState', () => {
     await state.render();
     expect(errors).toEqual([new Error('no maps')]);
     expect(state.currentView().quake.id).toBe('a');
+  });
+});
+
+function loadFailure(...ids: string[]): ModelLoadError {
+  return new ModelLoadError(
+    ids.map(id => ({
+      entry: {id, file: `${id}.bin`, name: {ja: id, en: id}, shown: true},
+      reason: `no ${id}`,
+    })),
+  );
+}
+
+function summaryOf(view: Readonly<PageView>): string {
+  const {layout, mode, language, offset} = view;
+  return `${layout.join(' ')} (${mode}, ${language}, ${offset})`;
+}
+
+/**
+ * Returns a state whose every ready waits for the test to settle it, and the
+ * calls of ready, draw, and fail in their order.
+ */
+function heldState(first: Quake, layout: readonly Method[] = LAYOUT) {
+  const calls: string[] = [];
+  const waits: Array<{resolve: () => void; reject: (error: Error) => void}> =
+    [];
+  const state = new PageState(
+    first,
+    'ja',
+    layout,
+    view => {
+      calls.push(`ready ${summaryOf(view)}`);
+      return new Promise((resolve, reject) => {
+        waits.push({resolve, reject});
+      });
+    },
+    view => {
+      calls.push(`draw ${summaryOf(view)}`);
+    },
+    error => {
+      calls.push(`fail ${error instanceof Error ? error.message : ''}`);
+    },
+  );
+  /** Settles a call of ready and lets what waits for it run. */
+  const settle = async (index: number, error: Error | null = null) => {
+    if (error === null) {
+      waits[index].resolve();
+    } else {
+      waits[index].reject(error);
+    }
+    await new Promise(resolve => {
+      setTimeout(resolve);
+    });
+  };
+  return {state, calls, settle};
+}
+
+/** Returns a held state that has drawn its first view, and no calls yet. */
+async function openedState(first: Quake, layout: readonly Method[] = LAYOUT) {
+  const held = heldState(first, layout);
+  const opened = held.state.render();
+  await held.settle(0);
+  await opened;
+  held.calls.length = 0;
+  return held;
+}
+
+const ADD: LayoutEdit = {kind: 'add'};
+
+describe('editing the layout', () => {
+  it('changes the layout and the shown map only', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.select(quake('b'));
+    await state.setOffset(0.2);
+    await state.selectStation('7654301');
+    const before = drawn.at(-1)!;
+    await state.editLayout(ADD, CHOICES);
+    const edited = applyEdit(LAYOUT, ADD, CHOICES);
+    expect(edited.shown).toBe('model:b');
+    expect(drawn.at(-1)).toEqual({
+      ...before,
+      layout: edited.layout,
+      shownMap: edited.shown,
+    });
+    expect(drawn.at(-1)?.quake).toBe(before.quake);
+  });
+
+  it('starts from the layout drawn and draws only the last edit', async () => {
+    const {state, calls, settle} = await openedState(quake('a'));
+    const first = state.editLayout(ADD, CHOICES);
+    const second = state.editLayout(REMOVE_EQUATION, CHOICES);
+    await settle(1);
+    expect(calls).toEqual([
+      'ready observed model:a equation model:b (past, ja, 0)',
+      'ready observed model:a (past, ja, 0)',
+    ]);
+    await settle(2);
+    await Promise.all([first, second]);
+    expect(calls.slice(2)).toEqual(['draw observed model:a (past, ja, 0)']);
+  });
+
+  it('starts from the present layout before the first draw', async () => {
+    const {state, calls, settle} = heldState(quake('a'));
+    const first = state.editLayout(ADD, CHOICES);
+    const second = state.editLayout(REMOVE_EQUATION, CHOICES);
+    await settle(0);
+    await settle(1);
+    await Promise.all([first, second]);
+    expect(calls.at(-1)).toBe('draw observed model:a model:b (past, ja, 0)');
+  });
+
+  it('sets a whole layout and keeps the rest', async () => {
+    const drawn: PageView[] = [];
+    const state = recordingState(quake('a'), drawn);
+    await state.showMap('equation');
+    const before = drawn.at(-1)!;
+    await state.setLayout(['model:local', 'equation']);
+    expect(drawn.at(-1)).toEqual({
+      ...before,
+      layout: ['model:local', 'equation'],
+    });
+  });
+});
+
+describe('a view that is not ready', () => {
+  it('goes back to the whole view drawn last and can be asked again', async () => {
+    const drawn = quake('a');
+    const {state, calls, settle} = await openedState(drawn);
+    const before = state.currentView();
+    void state.enterScenario(quake('b').hypocenter);
+    void state.setOffset(0.2);
+    void state.selectStation('7654301');
+    const failing = state.editLayout(ADD, CHOICES);
+    calls.length = 0;
+    await settle(4, loadFailure('b'));
+    await failing;
+    expect(calls).toEqual([
+      'draw observed model:a equation (past, ja, 0)',
+      'fail no b',
+    ]);
+    expect(state.currentView()).toEqual(before);
+    expect(state.currentView().quake).toBe(drawn);
+    expect(state.currentView().hypocenter).toBe(drawn.hypocenter);
+
+    calls.length = 0;
+    const again = state.editLayout(ADD, CHOICES);
+    await settle(5);
+    await again;
+    expect(calls).toEqual([
+      'ready observed model:a equation model:b (past, ja, 0)',
+      'draw observed model:a equation model:b (past, ja, 0)',
+    ]);
+  });
+
+  it('draws the last view again in the new language, then tells why', async () => {
+    const {state, calls, settle} = await openedState(quake('a'));
+    void state.editLayout(ADD, CHOICES);
+    const failing = state.setLanguage('en');
+    await settle(2, loadFailure('b'));
+    await failing;
+    expect(calls.slice(2)).toEqual([
+      'draw observed model:a equation (past, en, 0)',
+      'fail no b',
+    ]);
+  });
+
+  it('tells why it was not ready when the last view fails to draw', async () => {
+    const errors: unknown[] = [];
+    let failing = false;
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      LAYOUT,
+      async () => {
+        if (failing) {
+          throw loadFailure('b');
+        }
+      },
+      () => {
+        if (failing) {
+          throw new Error('no maps');
+        }
+      },
+      error => {
+        errors.push(error);
+      },
+    );
+    await state.render();
+    failing = true;
+    await state.editLayout(ADD, CHOICES);
+    expect(errors).toEqual([loadFailure('b')]);
+    expect(state.currentView().layout).toBe(LAYOUT);
+  });
+
+  it('leaves a scenario that needs a model, and enters it when asked again', async () => {
+    const {state, calls, settle} = await openedState(quake('a'), ['observed']);
+    const {hypocenter} = quake('b');
+    const failing = state.enterScenario(hypocenter);
+    await settle(1, loadFailure('a'));
+    await failing;
+    expect(state.currentView().mode).toBe('past');
+    expect(state.currentView().hypocenter).toBe(
+      state.currentView().quake.hypocenter,
+    );
+    const again = state.enterScenario(hypocenter);
+    await settle(2);
+    await again;
+    expect(calls).toEqual([
+      'ready observed (scenario, ja, 0)',
+      'draw observed (past, ja, 0)',
+      'fail no a',
+      'ready observed (scenario, ja, 0)',
+      'draw observed (scenario, ja, 0)',
+    ]);
+  });
+
+  it.each([
+    {order: 'before', settled: [1, 2]},
+    {order: 'after', settled: [2, 1]},
+  ])(
+    'is silent when it fails $order a newer one is drawn',
+    async ({settled}) => {
+      const {state, calls, settle} = await openedState(quake('a'));
+      const old = state.editLayout(ADD, CHOICES);
+      const last = state.editLayout(REMOVE_EQUATION, CHOICES);
+      calls.length = 0;
+      for (const index of settled) {
+        await settle(index, index === 1 ? loadFailure('b') : null);
+      }
+      await Promise.all([old, last]);
+      expect(calls).toEqual(['draw observed model:a (past, ja, 0)']);
+      expect(state.currentView().layout).toEqual(['observed', 'model:a']);
+    },
+  );
+});
+
+describe('a first view that is not ready', () => {
+  it('opens without the models that failed, then tells why', async () => {
+    const {state, calls, settle} = heldState(quake('a'), [
+      'model:b',
+      'observed',
+      'model:a',
+    ]);
+    const opening = state.render();
+    await settle(0, loadFailure('b'));
+    await settle(1);
+    await opening;
+    expect(calls).toEqual([
+      'ready model:b observed model:a (past, ja, 0)',
+      'ready observed model:a (past, ja, 0)',
+      'draw observed model:a (past, ja, 0)',
+      'fail no b',
+    ]);
+  });
+
+  it('opens on the record when no other map is left', async () => {
+    const {state, calls, settle} = heldState(quake('a'), [
+      'model:a',
+      'model:b',
+    ]);
+    const opening = state.render();
+    await settle(0, loadFailure('a', 'b'));
+    await settle(1);
+    await opening;
+    expect(calls).toEqual([
+      'ready model:a model:b (past, ja, 0)',
+      'ready observed (past, ja, 0)',
+      'draw observed (past, ja, 0)',
+      'fail no a; no b',
+    ]);
+  });
+
+  it('opens on the record of the quake when a stand-in fails', async () => {
+    const first = quake('a');
+    const {state, calls, settle} = heldState(first, ['observed', 'equation']);
+    const opening = state.enterScenario({...first.hypocenter, depth: 200});
+    await settle(0, loadFailure('a'));
+    await settle(1);
+    await opening;
+    expect(calls).toEqual([
+      'ready observed equation (scenario, ja, 0)',
+      'ready observed (past, ja, 0)',
+      'draw observed (past, ja, 0)',
+      'fail no a',
+    ]);
+    expect(state.currentView().hypocenter).toBe(first.hypocenter);
+  });
+
+  it('opens on the record when no map left can be shown', async () => {
+    const {state, calls, settle} = heldState(quake('deep', /* depth= */ 363), [
+      'equation',
+      'model:a',
+    ]);
+    const opening = state.render();
+    await settle(0, loadFailure('a'));
+    await settle(1);
+    await opening;
+    expect(calls).toEqual([
+      'ready equation model:a (past, ja, 0)',
+      'ready observed (past, ja, 0)',
+      'draw observed (past, ja, 0)',
+      'fail no a',
+    ]);
+  });
+
+  it('tells of every model that failed once a later request is drawn', async () => {
+    const {state, calls, settle} = heldState(quake('a'), [
+      'model:b',
+      'model:a',
+      'equation',
+    ]);
+    const opening = state.render();
+    await settle(0, loadFailure('b'));
+    await settle(1, loadFailure('a'));
+    const language = state.setLanguage('en');
+    await settle(2);
+    await settle(3);
+    await Promise.all([opening, language]);
+    expect(calls).toEqual([
+      'ready model:b model:a equation (past, ja, 0)',
+      'ready model:a equation (past, ja, 0)',
+      'ready equation (past, ja, 0)',
+      'ready equation (past, en, 0)',
+      'draw equation (past, en, 0)',
+      'fail no b; no a',
+    ]);
+  });
+
+  it('only tells why when anything but a model failed', async () => {
+    const {state, calls, settle} = heldState(quake('a'));
+    const opening = state.render();
+    await settle(0, new Error('no maps'));
+    await opening;
+    expect(calls).toEqual([
+      'ready observed model:a equation (past, ja, 0)',
+      'fail no maps',
+    ]);
+    expect(state.currentView().layout).toBe(LAYOUT);
+  });
+});
+
+describe('reopening the page on new data', () => {
+  it('opens on the record of the new quake when a stand-in fails', async () => {
+    const {state, calls, settle} = await openedState(quake('a'), ['equation']);
+    const read = quake('b');
+    state.reopen();
+    const reading = state.select(read);
+    await settle(1, loadFailure('a'));
+    await settle(2);
+    await reading;
+    expect(calls).toEqual([
+      'ready equation (past, ja, 0)',
+      'ready observed (past, ja, 0)',
+      'draw observed (past, ja, 0)',
+      'fail no a',
+    ]);
+    expect(state.currentView().quake).toBe(read);
+  });
+
+  it('does not go back to the old data when the new fails to draw', async () => {
+    const errors: unknown[] = [];
+    const state = new PageState(
+      quake('a'),
+      'ja',
+      LAYOUT,
+      loaded,
+      view => {
+        if (view.quake.id === 'b') {
+          throw new Error('no prediction');
+        }
+      },
+      error => {
+        errors.push(error);
+      },
+    );
+    await state.render();
+    state.reopen();
+    await state.select(quake('b'));
+    expect(errors).toEqual([new Error('no prediction')]);
+    expect(state.currentView().quake.id).toBe('b');
+  });
+
+  it('goes back to the view drawn from the new data after that', async () => {
+    const {state, calls, settle} = await openedState(quake('a'));
+    const read = quake('b');
+    state.reopen();
+    const reading = state.select(read);
+    await settle(1);
+    await reading;
+    calls.length = 0;
+    const failing = state.editLayout(ADD, CHOICES);
+    await settle(2, loadFailure('b'));
+    await failing;
+    expect(calls).toEqual([
+      'ready observed model:a equation model:b (past, ja, 0)',
+      'draw observed model:a equation (past, ja, 0)',
+      'fail no b',
+    ]);
+    expect(state.currentView().quake).toBe(read);
   });
 });
 
@@ -343,7 +753,7 @@ describe('pageResults', () => {
     const state = recordingState(quake('a', /* depth= */ 40, observed), drawn);
     const equation = {classes: [2, -1, 3], withinRange: [1, 0, 0]};
     await state.render();
-    await state.setShowEquation(false);
+    await state.editLayout(REMOVE_EQUATION, CHOICES);
     const panels = drawn.map(view => shownPanels(view));
     const [shown, hidden] = drawn.map(
       (view, index) =>
@@ -434,12 +844,13 @@ describe('pageResults', () => {
     });
   });
 
-  it('keeps the equation check across selections', async () => {
+  it('keeps the layout across selections', async () => {
     const drawn: PageView[] = [];
     const state = recordingState(quake('a'), drawn);
-    await state.setShowEquation(false);
+    await state.render();
+    await state.editLayout(REMOVE_EQUATION, CHOICES);
     await state.select(quake('b'));
-    expect(drawn.at(-1)?.showEquation).toBe(false);
+    expect(drawn.at(-1)?.layout).toEqual(['observed', 'model:a']);
   });
 });
 

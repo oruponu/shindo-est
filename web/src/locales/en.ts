@@ -42,9 +42,7 @@ export const en: Messages = {
   methodObserved: 'Observed',
   methodLocalModel: 'Loaded model',
   plotsLabel: 'Maps that color each station by its intensity class',
-  mapModelLabel: 'Map of the model. All maps move together.',
-  mapEquationLabel: 'Map of the attenuation relation. All maps move together.',
-  mapObservedLabel: 'Map of the observations. All maps move together.',
+  mapLabel: name => `Map: ${name}. All maps move together.`,
   mapSelect: position => `What map ${position} shows`,
   mapMoveLeft: name => `Move “${name}” left`,
   mapMoveRight: name => `Move “${name}” right`,
@@ -55,7 +53,6 @@ export const en: Messages = {
   resetView: 'Back to the first view',
   baseMapAttribution: 'Base map: JMA GIS data (edited)',
 
-  showEquation: 'Show the attenuation relation',
   legendLabel: 'Intensity legend',
   legendTitle: 'Intensity',
   epicenter: 'Epicenter',
@@ -64,6 +61,9 @@ export const en: Messages = {
   viewAll: 'All',
 
   loading: 'Loading the model and the observations…',
+  modelLoading: name => `Loading “${name}”…`,
+  modelLoadFailed: (name, reason) =>
+    `“${name}” could not be loaded (${reason}).`,
   loadFailed: reason => `The data could not be loaded (${reason}).`,
   drawFailed: reason => `This quake could not be shown (${reason}).`,
   noData: 'No data is published.',

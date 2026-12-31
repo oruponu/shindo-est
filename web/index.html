@@ -137,54 +137,26 @@
         <p data-ref="notice-panel" id="change" hidden></p>
 
         <section id="paired" data-i18n-attr="aria-label:mapsLabel">
-          <div class="maps">
+          <div data-ref="maps" class="maps">
+            <!-- headings.ts fills it. It takes no input before the first draw. -->
             <div
-              data-ref="map-tabs"
-              class="caption"
+              data-ref="map-headings"
               role="group"
               data-i18n-attr="aria-label:mapTabsLabel"
-            >
-              <button
-                class="key measured"
-                data-method="observed"
-                aria-pressed="false"
-                data-i18n="methodObserved"
-              ></button>
-              <button
-                class="key learned"
-                data-method="model"
-                aria-pressed="true"
-                data-i18n="methodModel"
-              ></button>
-              <button
-                class="key relation"
-                data-method="equation"
-                aria-pressed="false"
-                data-i18n="methodEquation"
-                hidden
-              ></button>
-            </div>
+              inert
+            ></div>
             <div id="plots" role="group" data-i18n-attr="aria-label:plotsLabel">
-              <figure class="plot" data-method="observed">
-                <div
-                  class="map"
-                  data-ref="map-observed"
-                  data-i18n-attr="aria-label:mapObservedLabel"
-                ></div>
+              <figure class="plot" data-slot="0">
+                <div class="map"></div>
               </figure>
-              <figure class="plot" data-method="model">
-                <div
-                  class="map"
-                  data-ref="map-model"
-                  data-i18n-attr="aria-label:mapModelLabel"
-                ></div>
+              <figure class="plot" data-slot="1">
+                <div class="map"></div>
               </figure>
-              <figure class="plot" data-method="equation" hidden>
-                <div
-                  class="map"
-                  data-ref="map-equation"
-                  data-i18n-attr="aria-label:mapEquationLabel"
-                ></div>
+              <figure class="plot" data-slot="2">
+                <div class="map"></div>
+              </figure>
+              <figure class="plot" data-slot="3">
+                <div class="map"></div>
               </figure>
               <div class="zoom">
                 <button
@@ -227,10 +199,6 @@
             </div>
           </div>
           <div id="below">
-            <label id="include" hidden>
-              <input data-ref="show-equation" type="checkbox" checked />
-              <span data-i18n="showEquation"></span>
-            </label>
             <div class="legend" role="group" data-i18n-attr="aria-label:legendLabel">
               <b data-i18n="legendTitle"></b>
               <div data-ref="legend" id="colors"></div>

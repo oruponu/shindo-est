@@ -49,6 +49,10 @@ export class ModelStore<M> {
     }
   }
 
+  has(id: string): boolean {
+    return this.models.has(id);
+  }
+
   /** @throws {Error} The model is not loaded. */
   get(id: string): M {
     const model = this.models.get(id);

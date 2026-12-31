@@ -65,9 +65,8 @@ export interface Messages {
   methodLocalModel: string;
   /** How to read the maps, for assistive technology. */
   plotsLabel: string;
-  mapModelLabel: string;
-  mapEquationLabel: string;
-  mapObservedLabel: string;
+  /** The label of a map, given the name of what it shows. */
+  mapLabel: (name: string) => string;
   /** The label of a map's list of methods, given the map's position from 1. */
   mapSelect: (position: number) => string;
   /** The buttons of a map's heading, given the name of what the map shows. */
@@ -86,7 +85,6 @@ export interface Messages {
   baseMapAttribution: string;
 
   // Below the maps.
-  showEquation: string;
   legendLabel: string;
   legendTitle: string;
   epicenter: string;
@@ -96,6 +94,10 @@ export interface Messages {
 
   // The results.
   loading: string;
+  /** Shown while a model chosen for a map loads, given its name. */
+  modelLoading: (name: string) => string;
+  /** Shown when a model could not be loaded, given its name and the reason. */
+  modelLoadFailed: (name: string, reason: string) => string;
   /** The line shown when the data could not be loaded, given the reason. */
   loadFailed: (reason: string) => string;
   /** The line shown when a quake could not be drawn, given the reason. */
