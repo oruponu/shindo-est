@@ -193,6 +193,53 @@ describe('predictColumns', () => {
     },
   );
 
+  it('asks a model without the station term for none', () => {
+    const model = openModel('bundle');
+    const lookUp = vi.spyOn(model, 'stationTerm');
+    try {
+      const {stationTerm} = predictAndCapture(model, sitesOf(STATIONS));
+      expect(stationTerm).toEqual([0, 0, 0]);
+      expect(lookUp).not.toHaveBeenCalled();
+    } finally {
+      model.free();
+    }
+  });
+
+  it('looks the station terms up once for each set of sites', () => {
+    const model = openModel('station-term-bundle');
+    const lookUp = vi.spyOn(model, 'stationTerm');
+    try {
+      const sites = sitesOf(STATIONS);
+      predictAndCapture(model, sites);
+      expect(predictAndCapture(model, sites).stationTerm).toEqual([
+        0.4, -0.3, 0,
+      ]);
+      expect(lookUp).toHaveBeenCalledTimes(STATIONS.length);
+      const others = sitesOf([...STATIONS].reverse());
+      expect(predictAndCapture(model, others).stationTerm).toEqual([
+        0, -0.3, 0.4,
+      ]);
+      expect(lookUp).toHaveBeenCalledTimes(2 * STATIONS.length);
+    } finally {
+      model.free();
+    }
+  });
+
+  it('looks them up apart for each model at the same sites', () => {
+    const first = openModel('bundle');
+    const second = openModel('station-term-bundle');
+    try {
+      const sites = sitesOf(STATIONS);
+      expect(predictAndCapture(first, sites).stationTerm).toEqual([0, 0, 0]);
+      expect(predictAndCapture(second, sites).stationTerm).toEqual([
+        0.4, -0.3, 0,
+      ]);
+    } finally {
+      first.free();
+      second.free();
+    }
+  });
+
   it('gives a station term of 0 to a model that takes the ARV', () => {
     const model = openModel('bundle');
     try {
