@@ -91,8 +91,7 @@ Station list (code_p.dat)
   (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html)
 
 The GitHub release model/jma-2004-2024-no-arv-1 contains data from the
-following sources. The demo site (https://shindo-est.oruponu.net) also
-serves the files listed below.
+following sources.
 
 Model file (model.bin)
   The classifier and regressor were trained using the JMA seismic intensity
@@ -109,3 +108,23 @@ Station list (code_p.dat)
 Quake files (20260728162715.json, 20260420165258.json)
   Source: Japan Meteorological Agency, Seismic Intensity Database
   (https://www.data.jma.go.jp/eqdb/data/shindo/), edited.
+
+The demo page (https://shindo-est.oruponu.net) serves data from the following
+sources. web/release.json lists the files and the GitHub release that
+contains them.
+
+Model files (jma-2004-2024-station-term-1.bin, jma-2004-2024-no-arv-1.bin)
+  Copies of model.bin from the two releases above, with the same sources.
+
+Station list (code_p.dat)
+  Distributed unchanged.
+  Source: Japan Meteorological Agency website
+  (https://www.data.jma.go.jp/eqev/data/bulletin/shindo_e.html)
+
+Quake files (one .json file for each quake)
+  Source: Japan Meteorological Agency, Seismic Intensity Database
+  (https://www.data.jma.go.jp/eqdb/data/shindo/), edited.
+  English epicenter names: Source: Japan Meteorological Agency,
+  multilingual earthquake information
+  (https://www.data.jma.go.jp/multi/quake/index.html?lang=en), with spacing
+  adjusted.
