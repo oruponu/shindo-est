@@ -1,9 +1,9 @@
 # Web page
 
-This page runs the model in the browser using WebAssembly. For past quakes, it
-shows the observed intensity classes, the model's predictions, and estimates
-from an attenuation relation on side-by-side maps. It can also predict
-intensities for a hypocenter that the user enters.
+This page runs shindo-est models in the browser using WebAssembly. For past
+quakes, it shows the observed intensity classes, the predictions of one or more
+models, and estimates from an attenuation relation on side-by-side maps. It can
+also predict intensities for a hypocenter that the user enters.
 
 All processing takes place in the browser: files you load are never sent to a
 server. The demo page at https://shindo-est.oruponu.net automatically loads
@@ -30,19 +30,23 @@ npm run build
 ```
 
 `npm run build` builds the WebAssembly module into `src/wasm/`, checks the
-types, and writes the page to `dist/`. Other scripts:
+types, and writes the page to `dist/`. To include the published data, run
+`npm run fetch-release` before it (see
+[Data served with the page](#data-served-with-the-page)). Other scripts:
 
 - `npm run dev`: serves the page with live reloading. Run `npm run wasm`
   first.
 - `npm test`: runs the tests. Run `npm run wasm` first.
-- `npm run lint` and `npm run typecheck`: check the style and the types.
+- `npm run lint` and `npm run typecheck`: check the style and the types. Run
+  `npm run wasm` before the type check.
 
-The tests include a check of the WebAssembly module using the synthetic model
-in [tests/fixtures/bundle](../tests/fixtures/bundle): its predictions must
-match `expected.csv` bit for bit, just as the predictions of the Rust library
-and the Python binding do. Two NaN values count as equal. The tests use the
-module in `src/wasm/`, so after changing the core or `crates/shindo-est-wasm`,
-rebuild it:
+The tests include a check of the WebAssembly module using the synthetic models
+in [tests/fixtures/bundle](../tests/fixtures/bundle) and
+[tests/fixtures/station-term-bundle](../tests/fixtures/station-term-bundle): the
+predictions of each must match its `expected.csv` bit for bit, just as those of
+the Rust library and the Python binding do. Two NaN values count as equal. The
+tests use the module in `src/wasm/`, so after changing the core or
+`crates/shindo-est-wasm`, rebuild it:
 
 ```sh
 npm run wasm && npm test
@@ -67,38 +71,74 @@ computer needs neither Node.js nor Rust.
 
 ## Data served with the page
 
-`npm run fetch-release` downloads the files of the GitHub release that
-[release.json](release.json) names into `public/data/`, and `npm run build`
-then copies them into `dist/data/`. `release.json` specifies the repository,
-the tag, and the expected SHA-256 hash of each file to download. The script
-puts the files in `public/data/` only after every file matches its hash, and
-removes the directory if any step fails, so that a build never serves files
-left from an earlier fetch.
+`npm run fetch-release` downloads files from the GitHub release specified in
+[release.json](release.json) into `public/data/`. `npm run build` then copies
+them into `dist/data/`. `release.json` specifies the repository, the tag, and
+the expected SHA-256 hash of each file to download. The script puts the files in
+`public/data/` only after every file matches its hash. If any step fails, it
+removes the directory, so that a build does not serve files left from an earlier
+fetch. It prints a warning if the directory cannot be removed.
 
 When the page opens, it reads `data/index.json`, which names the files in
 `data/`:
 
 ```json
 {
-  "format": "shindo-est-data-1",
-  "model": "model.bin",
+  "format": "shindo-est-data-2",
+  "models": [
+    {
+      "id": "station-term",
+      "file": "station-term.bin",
+      "name": {"ja": "Station model (ja)", "en": "Model (station terms)"},
+      "shown": true
+    },
+    {
+      "id": "no-arv",
+      "file": "no-arv.bin",
+      "name": {"ja": "No-ARV model (ja)", "en": "Model (no ARV)"},
+      "shown": false
+    }
+  ],
   "stations": "code_p.dat",
   "stationListDate": "2026-10-06",
   "quakes": ["20261108010434.json", "20261101071501.json", "..."]
 }
 ```
 
-The page loads the model, the station list, and the quake files, and opens on
-the quake `20260728162715` if it is in the list, and otherwise on the first
-quake listed. `stationListDate` is the date of the station list: for a
-hypocenter that the user enters, the page predicts at the stations in
-operation on that date and shows the date. The data release has no ARV table,
-so both methods use an ARV of 1.0 at every station. Without `data/index.json`,
-the page only says that no data is available. `npm run build` copies whatever
+Every field is required:
+
+- `format`: `shindo-est-data-2`.
+- `models`: the models, in the order the page offers them. There is at least
+  one, and at least one has `shown` set to `true`.
+  - `id`: lower-case letters, digits, and hyphens. No two models share an ID,
+    and `local` is reserved for a model read from a file.
+  - `file`: the model file.
+  - `name`: the name of the model in Japanese (`ja`) and in English (`en`),
+    neither empty. The example has a placeholder in place of each Japanese
+    name.
+  - `shown`: whether a first visit shows the model. At most the first two such
+    models get a map.
+- `stations`: the station list.
+- `stationListDate`: the date of the station list as `YYYY-MM-DD`. For a
+  hypocenter that the user enters, the page shows this date and predicts at the
+  stations that the list marks as in operation.
+- `quakes`: the quake files, at least one.
+
+A file name may contain only ASCII letters, digits, `.`, `_`, and `-`, and may
+not be just `.` or `..`. The page rejects an index that breaks one of these
+rules and says which field is wrong.
+
+When the page opens, it loads the station list and the quake files, and shows
+the quake `20260728162715` if it is listed, or else the first quake listed. It
+loads each model when a map first shows it, and then keeps it in memory. The
+data release has no table of the site amplification (ARV), so the page rejects a
+served model that uses the ARV. With only the served data, every method
+therefore takes an ARV of 1.0 at every station. Without `data/index.json`, the
+page only says that no data is available. `npm run build` copies whatever
 `public/data/` holds, so to build a page without the release files, remove
-`public/data/` first. To serve different data, publish a release containing
-the files and an `index.json`, and change the tag and the SHA-256 hashes in
-`release.json` to those of that release.
+`public/data/` first. To serve different data, publish a release containing the
+files and an `index.json`, and change the tag, the file names, and the SHA-256
+hashes in `release.json` to those of that release.
 
 A quake file gives the epicenter name in Japanese in `epicenter_name` and may
 give it in English in `epicenter_name_en`. The English names in the release
@@ -111,8 +151,8 @@ removed.
 
 ## Base map data
 
-The map is drawn from four files in `public/map/`, which `npm run map` writes
-and `npm run build` copies into `dist/map/`:
+`npm run map` writes four files to `public/map/`, and `npm run build` copies
+them into `dist/map/`. The map is drawn from the first two:
 
 - `land.geojson`: the land as a single geometry without attributes.
 - `borders.geojson`: the lines between areas (`kind` is `area`) and between
@@ -125,7 +165,7 @@ The files are committed, so building the page does not require the source
 data. To regenerate the files, download `20240520_AreaForecastLocalE_GIS.zip`
 (earthquake information, subdivided areas) and
 `20190125_AreaInformationPrefectureEarthquake_GIS.zip` (earthquake
-information, prefectures) from the JMA page of GIS data of forecast areas
+information, prefectures) from the JMA page on GIS data of forecast areas
 (https://www.data.jma.go.jp/developer/gis.html). Extract each into a folder in
 `map-source/` that has the name of the zip file without `.zip`, and run:
 
@@ -156,25 +196,46 @@ also update `EXPECTED` in `scripts/build-map.js`; otherwise the script stops.
 ## Deploying
 
 The workflow [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)
-runs `npm run fetch-release` and `npm run build` for pull requests, pushes
-to `main`, and manual runs. On `main`, it then deploys `dist/` to Cloudflare
-Workers with `npm run deploy` (`wrangler deploy`), using the secrets
+runs `npm run fetch-release` and `npm run build` when a pull request to `main` or
+a push to `main` changes any of the files listed in the workflow, and also when
+the workflow is started by hand. On `main`, it then deploys `dist/` to
+Cloudflare Workers with `npm run deploy` (`wrangler deploy`), using the secrets
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` of the `production`
-environment. [wrangler.jsonc](wrangler.jsonc) serves `dist/` as static
-assets, with no Worker script, on the domain `shindo-est.oruponu.net`, and
+environment.
+[wrangler.jsonc](wrangler.jsonc) serves `dist/` as static assets, with no Worker
+script, on the domain `shindo-est.oruponu.net`, and
 [public/_headers](public/_headers) sets how long browsers cache the files in
 `data/`.
 
 ## What the page shows
 
-For a past quake, the page shows three synchronized maps: the observed
-intensity classes, the model's predictions, and the attenuation relation's
-estimates. On narrow screens, you can switch between the maps using tabs.
-The maps show the stations with an intensity of 1 or higher. Both methods
-predict at the stations that were in operation at the origin time of the
-quake.
+The page shows one to four maps side by side, which move together. Each map
+shows one of the following. Several served models can be on the maps at once,
+but each model or method appears only once:
 
-A table below the maps gives three percentages for each method:
+- the observed intensity classes
+- the predictions of a served model
+- the predictions of a model read from a file
+- the estimates of the attenuation relation
+
+A first visit shows the observed classes, the first two served models that
+`index.json` marks as `shown` (or the only one), and the attenuation relation.
+The controls in the heading of each map choose what the map shows, move it left
+or right, and close it. A button beside the headings adds a map. When only one
+map is left, it cannot be closed. On narrow screens, the page shows one map at a
+time, and tabs switch between the maps. The maps show the stations with an
+intensity of 1 or higher. All methods predict at the stations that the quake
+file lists as in operation at the origin time and that are in the station list.
+
+The browser keeps the chosen maps and their order in `localStorage` under
+`shindo-est-maps-v1`. It stores them when the user changes them, except while a
+model read from a file is in use. A map that cannot be shown for the present
+quake or hypocenter is hidden and keeps its place: the observed classes for an
+entered hypocenter, and the attenuation relation for a hypocenter deeper than
+150 km. If this hides every chosen map, the page shows the first model.
+
+A table below the maps gives three percentages for each method on a map other
+than the observed one:
 
 - `Same class`: the percentage of stations where the predicted class matches
   the observed one.
@@ -183,35 +244,40 @@ A table below the maps gives three percentages for each method:
 - `False alarms`: the percentage of stations predicted to reach an intensity
   of 1 or higher that have no record.
 
-When both methods are available, `Same class` and `Misses` are calculated
-using only stations with an observation and predictions from both methods.
-The same set of stations is used even when the attenuation relation's map is
-hidden. The `False alarms` percentage is calculated over all the stations the
-method predicts will reach an intensity of 1 or higher. A note under the table
-says which stations the percentages cover.
-`Breakdown and stations` breaks the comparison down for each method. The first
-table counts the stations by how many classes the prediction is below or above
-the observed class. The second gives, for the thresholds 1, 4, 5-, 5+, and 6-,
-the percentage of stations predicted to reach or exceed the threshold among
-those that recorded an intensity at or above it, along with the counts behind
-each percentage. The third shows how many stations each method predicts will
-reach an intensity of 1 or higher, how many of those stations have no record,
-and how many are predicted to reach 5+ or higher. A list of the stations
-observed or predicted at 1 or higher can be searched by name. Choosing a
-station marks it on every map, and choosing a count or percentage shows only
-the corresponding stations.
+`Same class` and `Misses` are calculated using only stations with an
+observation, a prediction from every model shown, and a prediction from the
+attenuation relation. The relation counts even when its map is closed. When the
+relation is not computed for a quake, the stations need an observation and a
+prediction from every model shown. Showing or closing a model can therefore
+change the stations compared. The `False alarms` percentage is calculated over
+all the stations the method predicts will reach an intensity of 1 or higher. A
+note under the table says which stations the percentages cover.
 
-Quakes from 2004 to 2024 fall within the published model's training period
+`Breakdown and stations` breaks the comparison down for each method. The first
+table counts the stations by the difference between the predicted and the
+observed class. The second shows the capture rates for the thresholds 1, 4, 5-,
+5+, and 6-, along with the counts behind them. The capture rate is the
+percentage of stations predicted at or above the threshold among the compared
+stations that recorded an intensity at or above it. The third shows how many
+stations each method predicts will reach an intensity of 1 or higher, how many
+of those stations have no record, and how many are predicted to reach 5+ or
+higher. A list of the stations at 1 or higher on any map can be searched by
+name. Choosing a station marks it on every map. Choosing a count or percentage
+lists only the corresponding stations and fades the others on the maps. Choosing
+a capture rate lists all the stations it is calculated over, whether or not they
+were predicted to reach the threshold.
+
+Quakes from 2004 to 2024 fall within the published models' training period
 and are listed separately from later quakes. A note explains that these
-quakes cannot be used to assess the model's accuracy on unseen quakes. The
+quakes cannot be used to assess accuracy on unseen quakes. The
 last year of the training period is defined by `TRAINING_END_YEAR` in
 `src/picker.ts`.
 
 For a hypocenter that the user enters, the page predicts intensities at the
-stations in operation on the date of the station list. It shows a map for
-each method, along with the maximum intensity class and the number of
-stations with a predicted intensity of 1 or higher and of 5+ or higher. No
-comparison with observations is shown.
+stations that the station list marks as in operation. For each method on a map,
+it gives the maximum predicted class, the number of stations predicted at 1 or
+higher, and the number predicted at 5+ or higher. No comparison with
+observations is shown.
 
 The page uses the attenuation relation of Si and Midorikawa (1999) with the
 coefficient for crustal quakes, and the conversion to instrumental intensity
@@ -220,9 +286,9 @@ of Midorikawa et al. (1999). See `src/equation.ts` for details.
 The page applies the relation to any hypocenter at a depth of 150 km or less,
 even outside the range of the data from which it was derived, and shows how
 many stations fall within that range. For hypocenters deeper than 150 km, the
-page skips the relation and compares only the model's predictions with the
-observations. The `Methods` dialog explains the methods and the comparison
-on the page.
+page skips the relation, and for a past quake it compares only the models'
+predictions with the observations. The `Methods` dialog explains the methods and
+the comparison on the page.
 
 On the first visit, the page opens an `About this page` dialog explaining
 that the page is a demo for verifying the method and that its predicted
@@ -232,13 +298,40 @@ by pressing its button. The browser remembers that the button was pressed, so
 the dialog does not open automatically on subsequent visits. The
 `About this page` button in the footer reopens it.
 
-`Data and settings` opens a dialog where you can set the model's prediction
-offset to 0 or +0.2 and view the data currently in use. The offset is added to
-the instrumental intensity estimated by the model's regressor, so an offset of
-+0.2 also increases the probability that the quake is felt at each station.
-For the quake or hypocenter shown, the dialog saves the model's inputs and
-predictions for each station as a CSV file. It also times 20 predictions after
-3 warm-up runs and reports the median.
+`Data and settings` opens a dialog where you can set the offset of the models'
+predictions to 0 or +0.2 and view the data currently in use, including the name
+and the `model_id` of each loaded model. The offset is added to the instrumental
+intensity estimated by each model's regressor. An offset of +0.2 also raises the
+probability that the quake is felt at each station. The offset does not apply to
+the attenuation relation. The dialog also times each model on a map, predicting
+at all the stations 20 times after 3 warm-up runs, and reports the median time
+of a run.
+
+For the quake or hypocenter shown, the dialog saves the station inputs and the
+predictions of the models on the maps as a CSV file, one row per model and
+station, with the models in the order of their maps. The columns are:
+
+- `model`: the ID of a served model in `index.json`, or `local` for a model read
+  from a file.
+- `model_id`: the `model_id` in the model's manifest
+  ([docs/model-format.md](../docs/model-format.md)). If a spreadsheet could take
+  it for a formula, the page puts an apostrophe in front: this applies when its
+  first character, apart from white space, is `=`, `+`, `-`, `@`, or the
+  full-width form of one of these.
+- `number`: the station number.
+- `latitude`, `longitude`, `arv`: the position and the ARV of the station, as
+  given to the model.
+- `station_term`: the station term given to the model, 0 for a model without
+  station terms or a station not in its table.
+- `status`: 0 for a prediction, 1 for out of scope, and 2 for an invalid input.
+- `intensity_class`: 0 (below 1), 1 to 4, 5 (5-), 6 (5+), 7 (6-), 8 (6+), or 9
+  (7), and -1 without a value.
+- `instrumental`, `probability`: the instrumental intensity and the probability
+  of being felt, with the offset applied.
+- `regression`: the regressor's instrumental intensity before the offset.
+
+A missing value is written as `NaN`, except for a missing `intensity_class`,
+which is -1.
 
 ## Languages
 
@@ -252,8 +345,10 @@ in the URL without reloading. The text for each language is in `src/locales/`:
 
 ## Reading your own files
 
-`Use your own data` in the `Data and settings` dialog loads four kinds of
-files, chosen there or dropped anywhere on the page, which opens the dialog:
+Once the page has loaded its served data, you can load your own files under
+`Use your own data` in the `Data and settings` dialog. You can also drop them
+anywhere on the page, and the dialog opens by itself. The page reads four kinds
+of files:
 
 - Model: a model file, such as the `model.bin` produced by following the
   steps for `training.final build` in
@@ -272,25 +367,32 @@ The page identifies each file by its name and contents:
 
 The dialog shows whether each file was loaded and, if not, why.
 
-A newly loaded model, ARV table, or station list replaces the one in use. If
-a model uses ARV and no ARV table is available, the page keeps using the
-current model until an ARV table is loaded.
+A model read from a file joins the served models as `Loaded model`. It takes
+the place of the first model on the maps, or gets a new map when the maps have
+no model. If `Loaded model` is already on a map, a new model file replaces it
+there. An ARV table or a station list replaces the one in use. If a model uses
+the ARV and no ARV table is available, the page does not use the model until an
+ARV table is loaded.
 
-When the model uses ARV, both methods take each station's ARV from the table
-and exclude the stations missing from it, and the dialog shows how many
-stations were excluded. When the model's `arv_source` starts with `none`
-([docs/model-format.md](../docs/model-format.md)), both methods use an ARV of
-1.0 at every station, whether or not an ARV table is loaded.
+A model with station terms takes the term of each station from its own table.
+When the model read from a file uses the ARV, every method takes each station's
+ARV from the loaded ARV table and excludes the stations missing from it. The
+dialog shows how many stations were excluded. A model does not use the ARV if it
+has station terms or if its `arv_source` starts with `none`
+([docs/model-format.md](../docs/model-format.md)). When the model read from a
+file does not use the ARV, every method uses an ARV of 1.0 at every station,
+whether or not an ARV table is loaded.
 
 For a hypocenter that the user enters, the page uses the stations marked as
 operational in the loaded station list.
 
 Each quake file adds a quake to the list, replacing any quake with the same
 ID, and the page shows the first quake loaded. `Back to the public data`
-restores the data served with the page.
+restores the data served with the page and the maps shown before a model from a
+file was first used.
 
-[fixtures/](fixtures/) contains files with fictional data for trying the page
-without real data; use them with the synthetic model in
+[fixtures/](fixtures/) contains files with fictional data for trying this out.
+Use them with the synthetic model in
 [tests/fixtures/bundle](../tests/fixtures/bundle).
 
 ## Sources
