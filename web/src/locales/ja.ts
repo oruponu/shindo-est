@@ -32,7 +32,6 @@ export const ja: Messages = {
 
   mapsLabel: '震度分布',
   mapTabsLabel: '表示する地図',
-  methodModel: '学習モデル',
   methodEquation: '距離減衰式',
   methodObserved: '観測',
   methodLocalModel: '読み込んだモデル',
@@ -69,7 +68,7 @@ export const ja: Messages = {
   summaryComparedNote:
     '同じ階級と見逃しは、震度1以上の観測と各手法の予測がそろう地点で集計しています。見逃しは、震度1以上を観測した地点のうち震度1未満と予測した割合です。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
   summaryComparedNoteModel:
-    '同じ階級と見逃しは、震度1以上の観測と学習モデルの予測がそろう地点で集計しています。見逃しは、震度1以上を観測した地点のうち震度1未満と予測した割合です。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
+    '同じ階級と見逃しは、表示しているすべてのモデルの予測と震度1以上の観測がそろう地点で集計しています。見逃しは、震度1以上を観測した地点のうち震度1未満と予測した割合です。空振りは、震度1以上と予測した地点のうち観測記録がない割合です。',
   // \u200b lets a narrow heading break between its words.
   summarySameClass: '同じ\u200b階級',
   summaryMiss: '見逃し',
@@ -80,11 +79,10 @@ export const ja: Messages = {
   summaryFelt: '震度1以上',
   summaryStrong: '震度5強以上',
   summaryStations: count => `${count}地点`,
-  arvFixedModel: '学習モデルは全地点で地盤増幅度（ARV）を1.0に固定しています。',
-  arvFixedBoth: '両手法とも全地点で地盤増幅度（ARV）を1.0に固定しています。',
-  arvTableModel:
-    '学習モデルは、読み込んだ表の地盤増幅度（ARV）を使用しています。',
-  arvTableBoth: '両手法とも、読み込んだ表の地盤増幅度（ARV）を使用しています。',
+  arvFixed: '全地点の地盤増幅度（ARV）を1.0として計算しています。',
+  arvTable: '地盤増幅度（ARV）は、読み込んだ表の値を使用しています。',
+  stationTermNote:
+    '観測点項のモデルは、観測点項（周囲の観測点と比較した揺れやすさ）も使用しています。',
   equationSkippedDeep:
     '震源の深さが150 kmを超えるため、距離減衰式では予測しません。',
   detailsBreakdown: '内訳と観測点',
@@ -147,7 +145,7 @@ export const ja: Messages = {
   methodsOpen: '計算方法',
 
   disclaimer:
-    'このモデルは手法の検証用で、防災情報としての利用は想定していません。\n予測した震度は過去の観測に基づく推定で、気象庁の情報ではありません。\n地震動の予報業務には、気象業務法第17条に基づく気象庁長官の許可が必要です。許可を受けずに、予測した震度を予報として第三者に反復・継続して提供することはできません。',
+    'このページのモデルは手法の検証用で、防災情報としての利用は想定していません。\n予測した震度は過去の観測に基づく推定で、気象庁の情報ではありません。\n地震動の予報業務には、気象業務法第17条に基づく気象庁長官の許可が必要です。許可を受けずに、予測した震度を予報として第三者に反復・継続して提供することはできません。',
   disclaimerShort:
     '手法の検証用のデモで、防災情報としての利用は想定していません。予測した震度は気象庁の情報ではありません。',
   attributionShort:
@@ -195,8 +193,11 @@ export const ja: Messages = {
     '地震動の予報業務には、気象業務法第17条に基づく気象庁長官の許可が必要です。許可を受けずに、予測した震度を予報として第三者に反復・継続して提供することはできません。',
   aboutConfirm: '確認しました',
   methodsTitle: '計算方法と比較の条件',
+  methodsModelTitle: '学習モデル',
   methodsModel:
-    '公開モデルは2004〜2024年の地震の記録を使用して学習しています。学習期間中に発生した地震では、学習した記録が結果に影響している可能性があります。',
+    '公開モデルは、いずれも2004〜2024年の地震の記録を使用して学習しています。学習期間中に発生した地震では、その地震の記録を学習に使用したことが結果に影響している可能性があります。',
+  methodsModels:
+    '観測点項は、周囲35 km以内の観測点と比較してどれだけ揺れやすいか（揺れにくいか）を、過去の記録から観測点ごとに算出した値です。観測点項のモデルはこの値を使用して、値のない観測点では0とします。ARVなしのモデルが使用する観測点の情報は、位置だけです。',
   methodsEquationBefore: '',
   methodsEquationSource: '司・翠川（1999）',
   methodsEquationBetween:
@@ -205,7 +206,7 @@ export const ja: Messages = {
   methodsEquationAfter:
     'の式で計測震度に換算します。観測点ごとの補正や深発地震の補正はしません。',
   methodsArv:
-    '公開モデルは全地点の地盤増幅度（ARV）を1.0として学習しています。比較の条件を統一するため、距離減衰式でも全地点で1.0を使用します。',
+    '公開モデルは、いずれも全地点の地盤増幅度（ARV）を1.0として学習しています。比較の条件を統一するため、距離減衰式でも全地点で1.0を使用します。ARVを使用するモデルを読み込んだ場合は、距離減衰式でも読み込んだ表のARVを使用します。距離減衰式には観測点項を使用しません。',
   methodsRangeCount: (stations, withinRange) =>
     `今回の${stations}地点のうち、距離減衰式を導出したデータの範囲内にあるのは${withinRange}地点です。範囲外の計算結果も含めて表示しています。`,
   methodsRangeSkipped:
@@ -217,13 +218,14 @@ export const ja: Messages = {
     '気象庁マグニチュードから0.171を引いてMwを算出します。断層までの距離には、Mwで推定した断層長の半分を震源距離から引いた値と3 kmのうち大きい方を使用します。',
   methodsComparisonTitle: '震度階級の一致',
   methodsComparison:
-    '学習モデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、学習モデルと観測がそろう地点で集計します。ただし空振りは、各手法が震度1以上と予測したすべての地点のうち観測記録がない割合です。予測が震度1未満で観測が震度1なら、差は1階級です。震源を指定して予測した場合は、観測と比較しません。地図には震度1以上の地点を表示します。',
+    '表示しているすべてのモデルの予測、距離減衰式の予測、観測がすべてそろう地点だけで集計します。距離減衰式を表示しないときも、同じ地点で集計します。距離減衰式を計算しない地震では、表示しているすべてのモデルの予測と観測がそろう地点で集計します。ただし空振りは、各手法が震度1以上と予測したすべての地点のうち観測記録がない割合です。予測が震度1未満で観測が震度1なら、差は1階級です。震源を指定して予測した場合は、観測と比較しません。地図には震度1以上の地点を表示します。',
   settingsTitle: 'データと設定',
   settingsOffsetTitle: '予測のオフセット',
   settingsOffsetHelp:
-    'オフセットは学習モデルのみに適用します。初期値は0です。+0.2にすると、学習モデルは回帰で推定した計測震度に0.2を加算し、有感になる確率も引き上げます。',
+    'オフセットは、すべてのモデルに適用します。距離減衰式には適用しません。初期値は0です。+0.2にすると、各モデルは回帰で推定した計測震度に0.2を加算して、有感になる確率も引き上げます。',
   settingsDataTitle: '使用中のデータ',
-  settingsModel: modelId => `モデル：${modelId}`,
+  settingsModel: (name, modelId) => `${name}：${modelId}`,
+  settingsStationTerm: '観測点項：モデルに含まれる表の値（表にない観測点は0）',
   settingsStations: stationListDate => `観測点一覧：${stationListDate}時点`,
   settingsStationsFile: count =>
     `観測点一覧：読み込んだファイル（${count}地点）`,
@@ -242,15 +244,16 @@ export const ja: Messages = {
   fileUnknown: name =>
     `${name}：モデル・ARV表・観測点一覧・地震のいずれのファイルでもありません`,
   settingsResultsTitle: '計算結果',
-  settingsSites: count => `学習モデルで${count}地点を予測しました。`,
+  settingsSites: count => `モデルで${count}地点の震度を予測しました。`,
   settingsWithoutArv: count =>
-    `ARV表にない${count}地点は、両手法とも予測から除外しました。`,
-  settingsSaveCsv: '学習モデルの予測をCSVで保存',
+    `ARV表にない${count}地点は、すべての手法で予測から除外しました。`,
+  settingsSaveCsv: 'モデルの予測をCSVで保存',
   settingsTimeRuns: '20回の計算時間を計測',
   settingsTiming: '計測しています…',
-  settingsTimed: (milliseconds, count) =>
-    `20回の計算時間の中央値：${milliseconds}ミリ秒（${count}地点）`,
-  settingsTimingFailed: reason => `計測できませんでした（${reason}）`,
+  settingsTimed: (name, milliseconds, count) =>
+    `${name}：20回の計算時間の中央値は${milliseconds}ミリ秒（${count}地点）`,
+  settingsTimingFailed: (name, reason) =>
+    `${name}：計測できませんでした（${reason}）`,
   sourceHelpScenario: stationListDate =>
     `指定した震源で予測します。対象は${stationListDate}時点で運用中の観測点です。深さが150 km以下なら、距離減衰式でも予測します。`,
   sourceHelpScenarioFile:

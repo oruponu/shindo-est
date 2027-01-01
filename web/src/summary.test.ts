@@ -37,7 +37,7 @@ function nameOf(method: Method): string {
     case 'model:b':
       return 'Model B';
     default:
-      return ja.methodModel;
+      return 'Model A';
   }
 }
 
@@ -171,7 +171,7 @@ describe('renderSummary', () => {
         ja.summaryFalseAlarm,
         ja.summaryMaxObserved(ja.classLabels[7]),
       ],
-      [ja.methodModel, '50.0%', '25.0%', '20.0%', ja.classLabels[6]],
+      ['Model A', '50.0%', '25.0%', '20.0%', ja.classLabels[6]],
     ]);
   });
 
@@ -189,7 +189,7 @@ describe('renderSummary', () => {
         ja.summaryFalseAlarm,
         ja.summaryMax,
       ],
-      [ja.methodModel, EM_DASH, EM_DASH, '100.0%', EM_DASH],
+      ['Model A', EM_DASH, EM_DASH, '100.0%', EM_DASH],
     ]);
   });
 
@@ -208,7 +208,7 @@ describe('renderSummary', () => {
         ja.summaryMax,
       ],
       [
-        ja.methodModel,
+        'Model A',
         ja.summaryStations('30'),
         ja.summaryStations('4'),
         ja.classLabels[6],
@@ -241,7 +241,7 @@ describe('renderSummary', () => {
     ).toEqual([
       [ja.methodEquation, 'relation', '0.0%'],
       ['Model B', 'learned', '100.0%'],
-      [ja.methodModel, 'learned', '50.0%'],
+      ['Model A', 'learned', '50.0%'],
     ]);
   });
 
@@ -415,13 +415,13 @@ describe('renderBreakdown', () => {
 
   it('counts each row of the three groups for each shown method', () => {
     expect(breakdownRows(both, comparison, counts)).toEqual([
-      [ja.breakdownCompared('1,252'), ja.methodModel, ja.methodEquation],
+      [ja.breakdownCompared('1,252'), 'Model A', ja.methodEquation],
       [ja.breakdownDifferences.under2, '6', '14'],
       [ja.breakdownDifferences.under1, '138', '115'],
       [ja.breakdownDifferences.same, '601', '570'],
       [ja.breakdownDifferences.over1, '491', '501'],
       [ja.breakdownDifferences.over2, '16', '52'],
-      [ja.breakdownCaptureTitle, ja.methodModel, ja.methodEquation],
+      [ja.breakdownCaptureTitle, 'Model A', ja.methodEquation],
       [
         ja.breakdownCaptures.capture1,
         capture('96.8%', '1,212', '1,252'),
@@ -447,7 +447,7 @@ describe('renderBreakdown', () => {
         capture('64.0%', '16', '25'),
         capture('64.0%', '16', '25'),
       ],
-      [ja.breakdownPredicted, ja.methodModel, ja.methodEquation],
+      [ja.breakdownPredicted, 'Model A', ja.methodEquation],
       [ja.breakdownFelt, '1,529', '1,918'],
       [ja.breakdownUnrecorded, '317', '685'],
       [ja.breakdownStrong, '47', '40'],
@@ -501,7 +501,7 @@ describe('renderBreakdown', () => {
 
   it('leaves out the equation when it is hidden', () => {
     const shown = breakdownRows(modelOnly, comparison, counts);
-    expect(shown[0]).toEqual([ja.breakdownCompared('1,252'), ja.methodModel]);
+    expect(shown[0]).toEqual([ja.breakdownCompared('1,252'), 'Model A']);
     expect(shown[1]).toEqual([ja.breakdownDifferences.under2, '6']);
     expect(shown[7]).toEqual([
       ja.breakdownCaptures.capture1,
@@ -583,7 +583,7 @@ describe('renderBreakdown', () => {
     expect(shown[0].slice(1)).toEqual([
       ja.methodEquation,
       'Model B',
-      ja.methodModel,
+      'Model A',
     ]);
     expect(shown[1].slice(1)).toEqual(['14', '0', '6']);
   });

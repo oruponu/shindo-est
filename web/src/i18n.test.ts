@@ -107,6 +107,30 @@ describe('English messages', () => {
   });
 });
 
+describe.each([
+  ['English', en],
+  ['Japanese', ja],
+])('%s messages about a model', (language, messages) => {
+  it('starts the model entry with the name of the model', () => {
+    const line = messages.settingsModel('Model A', 'jma-1');
+    expect(line.startsWith('Model A')).toBe(true);
+    expect(line).toContain('jma-1');
+  });
+
+  it('starts the timing result with the name of the model', () => {
+    const line = messages.settingsTimed('Model A', '12.34', '1,252');
+    expect(line.startsWith('Model A')).toBe(true);
+    expect(line).toContain('12.34');
+    expect(line).toContain('1,252');
+  });
+
+  it('starts the timing failure with the name of the model', () => {
+    const line = messages.settingsTimingFailed('Model A', 'out of memory');
+    expect(line.startsWith('Model A')).toBe(true);
+    expect(line).toContain('out of memory');
+  });
+});
+
 describe('applyMessages', () => {
   it('replaces the text and the attributes named by keys', () => {
     const text = new FakeElement({i18n: 'pageTitle'});

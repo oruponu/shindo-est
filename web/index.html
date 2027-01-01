@@ -300,7 +300,15 @@
             </section>
           </div>
           <div class="footnotes">
-            <p data-ref="arv-note" id="arv-note"></p>
+            <div>
+              <p data-ref="arv-note" id="arv-note"></p>
+              <p
+                data-ref="station-term-note"
+                id="station-term-note"
+                data-i18n="stationTermNote"
+                hidden
+              ></p>
+            </div>
             <button
               data-ref="methods-toggle"
               id="how"
@@ -393,8 +401,9 @@
       </div>
       <div data-ref="methods-body" class="dialog-body">
         <section>
-          <h3 data-i18n="methodModel"></h3>
+          <h3 data-i18n="methodsModelTitle"></h3>
           <p data-i18n="methodsModel"></p>
+          <p data-i18n="methodsModels"></p>
         </section>
         <section>
           <h3 data-i18n="methodEquation"></h3>
@@ -600,7 +609,12 @@
         </section>
         <section>
           <h3 data-i18n="settingsDataTitle"></h3>
-          <p data-ref="settings-model"></p>
+          <div data-ref="settings-models"></div>
+          <p
+            data-ref="settings-station-term"
+            data-i18n="settingsStationTerm"
+            hidden
+          ></p>
           <p data-ref="settings-arv"></p>
           <p data-ref="settings-stations"></p>
           <details data-ref="local-data">
@@ -641,7 +655,7 @@
               data-i18n="settingsTimeRuns"
             ></button>
           </div>
-          <p data-ref="timing" role="status"></p>
+          <div data-ref="timing" role="status"></div>
         </section>
       </div>
     </dialog>

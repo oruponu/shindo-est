@@ -63,7 +63,7 @@ export interface PageView {
   language: Language;
   /** The methods chosen for the maps, those that cannot be shown included. */
   layout: readonly Method[];
-  /** The magnitude offset the models predict with; the equation takes none. */
+  /** The offset of the models' instrumental intensity, not of the equation. */
   offset: number;
 }
 
@@ -171,7 +171,7 @@ export class PageState {
     return this.render();
   }
 
-  /** Sets the magnitude offset the model predicts with. */
+  /** Sets the offset added to the instrumental intensity of every model. */
   setOffset(offset: number): Promise<void> {
     this.view = {...this.view, offset};
     return this.render();

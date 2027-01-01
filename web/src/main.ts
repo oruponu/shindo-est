@@ -3,7 +3,7 @@
 
 /**
  * @fileoverview Starts the page: loads the data served with it, predicts with
- * the model in WebAssembly, and wires the page's state to the elements.
+ * the models in WebAssembly, and wires the page's state to the elements.
  */
 
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -33,7 +33,7 @@ import {
 } from './details';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
-import {PredictionColumns, predictionCsv} from './export';
+import {ModelPrediction, PredictionColumns, predictionCsv} from './export';
 import {Field, errorMessage, placementsOf} from './files';
 import {
   controlAt,
@@ -120,15 +120,18 @@ import {
   tabbedMap,
 } from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
-import {predictColumns} from './predict';
+import {predictColumns, stationTerms} from './predict';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {
   LoadedData,
   PageData,
+  Timing,
   csvName,
+  dropTimings,
   joinLoaded,
   siteArv,
   timeRuns,
+  timingLines,
 } from './settings';
 import {SiteSet, quakeSites, scenarioSites} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
@@ -191,6 +194,31 @@ function create(tag: string, text = '', className = ''): HTMLElement {
   created.textContent = text;
   created.className = className;
   return created;
+}
+
+/**
+ * Fills a container with a paragraph per line. A container that has the lines
+ * already is left as it is, so that a live region does not say them again.
+ */
+function showLines(container: HTMLElement, lines: readonly string[]): void {
+  const shown = Array.from(container.children, child => child.textContent);
+  if (
+    shown.length !== lines.length ||
+    lines.some((line, index) => line !== shown[index])
+  ) {
+    container.replaceChildren(...lines.map(line => create('p', line)));
+  }
+}
+
+/** Settles once the page has had the chance to be drawn and to take input. */
+function pause(): Promise<void> {
+  return new Promise(resolve => {
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        resolve();
+      });
+    });
+  });
 }
 
 /** Returns the language the page switches to from another. */
@@ -328,6 +356,12 @@ function servedModels(
   methods: readonly Method[],
 ): ModelEntry[] {
   return models.filter(model => methods.includes(modelMethod(model.id)));
+}
+
+/** A model on a map. */
+interface ShownModel {
+  method: ModelMethod;
+  model: Model;
 }
 
 /** A line in the settings dialog that tells how reading files went. */
@@ -589,8 +623,8 @@ class Page {
   private keptOffset = 0;
   /** Whether the runs are being timed. */
   private timing = false;
-  /** The model whose time the settings dialog shows, or null. */
-  private timedModel: Model | null = null;
+  /** The timing result of each model timed, for the settings dialog. */
+  private readonly timings = new Map<Model, Timing>();
   private readonly state: PageState;
   /** The last edit of the layout, and the layout it asked for. */
   private asked: {edit: LayoutEdit; layout: readonly Method[]} | null = null;
@@ -664,13 +698,18 @@ class Page {
     return this.dataChanged ? null : this.drawnView;
   }
 
-  /** Returns the first model on the maps, or null for none. */
-  private modelInUse(): ModelMethod | null {
+  /**
+   * Returns the models on the maps drawn, from left to right, or none while new
+   * data waits to be drawn.
+   */
+  private shownModels(): ShownModel[] {
     const view = this.shownView();
-    return view === null
-      ? null
-      : (this.panelsOf(view).rows.find(method => method !== 'equation') ??
-          null);
+    if (view === null) {
+      return [];
+    }
+    return this.panelsOf(view).rows.flatMap(method =>
+      method === 'equation' ? [] : [{method, model: this.modelOf(method)}],
+    );
   }
 
   private modelOf(method: ModelMethod): Model {
@@ -759,7 +798,7 @@ class Page {
   private showData(): void {
     const messages = this.messages;
     const {local, arvTable, stations, stationListDate} = this.data;
-    this.showModelInUse();
+    this.showModels();
     element('settings-arv', HTMLElement).textContent =
       local?.usesArv && arvTable !== null
         ? messages.settingsArvTable(formatCount(arvTable.size, this.language))
@@ -794,21 +833,67 @@ class Page {
   }
 
   /**
-   * Names the model that the CSV and the timing take in the settings dialog,
-   * and disables their buttons without one. The time of another model goes.
+   * Lists the loaded models in the settings dialog, with the notes and timing
+   * results of the models on the maps. Disables the CSV and timing buttons when
+   * no model is on a map. Also shows or hides the note on station terms below
+   * the results.
    */
-  private showModelInUse(): void {
-    const method = this.modelInUse();
-    const model = method === null ? null : this.modelOf(method);
-    element('settings-model', HTMLElement).textContent =
-      model === null ? '' : this.messages.settingsModel(model.modelId);
-    element('save-csv', HTMLButtonElement).disabled = model === null;
-    element('time-runs', HTMLButtonElement).disabled =
-      model === null || this.timing;
-    if (this.timedModel !== null && this.timedModel !== model) {
-      this.timedModel = null;
-      element('timing', HTMLElement).textContent = '';
+  private showModels(): void {
+    const messages = this.messages;
+    const {models, local} = this.data;
+    const loaded = models
+      .filter(({id}) => this.store.has(id))
+      .map(({id}) => modelMethod(id));
+    if (local !== null) {
+      loaded.push(LOCAL_MODEL);
     }
+    element('settings-models', HTMLElement).replaceChildren(
+      ...loaded.map(method =>
+        create(
+          'p',
+          messages.settingsModel(
+            this.nameOf(method),
+            this.modelOf(method).modelId,
+          ),
+        ),
+      ),
+    );
+    const shown = this.shownModels();
+    const usesStationTerm = shown.some(({model}) => model.usesStationTerm);
+    element('settings-station-term', HTMLElement).hidden = !usesStationTerm;
+    element('station-term-note', HTMLElement).hidden = !usesStationTerm;
+    element('settings-sites', HTMLElement).hidden = shown.length === 0;
+    element('save-csv', HTMLButtonElement).disabled = shown.length === 0;
+    element('time-runs', HTMLButtonElement).disabled =
+      shown.length === 0 || this.timing;
+    this.showTimings(shown);
+  }
+
+  /**
+   * Shows the timing results of the models on the maps, and a progress line
+   * while models are being timed. Keeps the earlier results while new data waits
+   * to be drawn.
+   */
+  private showTimings(shown: readonly ShownModel[]): void {
+    const messages = this.messages;
+    if (this.shownView() !== null) {
+      dropTimings(
+        this.timings,
+        shown.map(({model}) => model),
+      );
+    } else if (this.timings.size > 0) {
+      return;
+    }
+    const lines = timingLines(
+      this.timings,
+      shown.map(({method, model}) => ({model, name: this.nameOf(method)})),
+      messages,
+      this.language,
+    );
+    showLines(
+      element('timing', HTMLElement),
+      this.timing ? [...lines, messages.settingsTiming] : lines,
+    );
   }
 
   /** Draws the page for the first time once it is ready. */
@@ -872,13 +957,15 @@ class Page {
   }
 
   /**
-   * Wires the settings dialog: the offset, the CSV of the model's
+   * Wires the settings dialog: the offset, the CSV of the models'
    * predictions, and the timing of the runs.
    */
   private watchSettings(): void {
     const dialog = element('settings', HTMLDialogElement);
     const toggle = element('settings-toggle', HTMLButtonElement);
     toggle.addEventListener('click', () => {
+      // A model that loaded after the last draw is not listed yet.
+      this.showModels();
       dialog.showModal();
     });
     // The button stays hidden until there is data to show and set.
@@ -1069,17 +1156,26 @@ class Page {
     return shown === null ? this.state.render() : this.state.select(shown);
   }
 
-  /** Saves the model's predictions of the view drawn as a CSV file. */
+  /** Saves the station inputs and predictions of the models shown as CSV. */
   private saveCsv(): void {
     const view = this.shownView();
-    const method = this.modelInUse();
-    if (view === null || method === null) {
+    const shown = this.shownModels();
+    if (view === null || shown.length === 0) {
       return;
     }
-    const {sites} = this.predictionFor(view);
+    const {sites, models} = this.predictionFor(view);
     const csv = predictionCsv(
       sites,
-      predictColumns(this.modelOf(method), view.hypocenter, sites, view.offset),
+      shown.map(({method, model}): ModelPrediction => {
+        return {
+          // A model's method always has an id.
+          id: modelId(method) as string,
+          modelId: model.modelId,
+          stationTerm: stationTerms(model, sites),
+          // predictionFor has the columns of every model on the maps.
+          columns: models.get(method) as PredictionColumns,
+        };
+      }),
     );
     const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
     const link = document.createElement('a');
@@ -1094,47 +1190,55 @@ class Page {
     });
   }
 
-  /**
-   * Times the model's prediction of the view drawn, once the line saying so
-   * is drawn, since the runs hold the page until they end.
-   */
+  /** Times the prediction of each model on the maps, one after another. */
   private timeRuns(): void {
-    if (this.timing || this.modelInUse() === null) {
+    const models = this.shownModels().map(({model}) => model);
+    if (!this.timing && models.length > 0) {
+      void this.timeModels(models);
+    }
+  }
+
+  /**
+   * Times models one by one. Pauses before each so that the browser can draw
+   * the progress line and the earlier times before the runs block the page.
+   */
+  private async timeModels(models: readonly Model[]): Promise<void> {
+    this.timing = true;
+    this.timings.clear();
+    this.showModels();
+    try {
+      for (const model of models) {
+        await pause();
+        this.timeModel(model);
+        this.showModels();
+      }
+    } finally {
+      this.timing = false;
+      this.showModels();
+    }
+  }
+
+  /**
+   * Times a model if it is still on a map of the view drawn. The page may have
+   * changed during the pause, and a model read from a file may have been freed.
+   */
+  private timeModel(model: Model): void {
+    const view = this.shownView();
+    if (
+      view === null ||
+      !this.shownModels().some(shown => shown.model === model)
+    ) {
       return;
     }
-    this.timing = true;
-    this.timedModel = null;
-    const line = element('timing', HTMLElement);
-    line.textContent = this.messages.settingsTiming;
-    this.showModelInUse();
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        this.timing = false;
-        this.showModelInUse();
-        const view = this.shownView();
-        const method = this.modelInUse();
-        if (view === null || method === null) {
-          line.textContent = '';
-          return;
-        }
-        const {sites} = this.predictionFor(view);
-        const model = this.modelOf(method);
-        this.timedModel = model;
-        try {
-          const milliseconds = timeRuns(() => {
-            predictColumns(model, view.hypocenter, sites, view.offset);
-          });
-          line.textContent = this.messages.settingsTimed(
-            milliseconds.toFixed(2),
-            formatCount(sites.stations.length, this.language),
-          );
-        } catch (error) {
-          line.textContent = this.messages.settingsTimingFailed(
-            errorMessage(error),
-          );
-        }
+    try {
+      const {sites} = this.predictionFor(view);
+      const milliseconds = timeRuns(() => {
+        predictColumns(model, view.hypocenter, sites, view.offset);
       });
-    });
+      this.timings.set(model, {milliseconds, sites: sites.stations.length});
+    } catch (error) {
+      this.timings.set(model, {reason: errorMessage(error)});
+    }
   }
 
   /**
@@ -1760,10 +1864,10 @@ class Page {
     comparedLine.textContent =
       comparison === null ? '' : comparedNote(comparison, messages);
     this.showDetailParts(comparison !== null, messages);
-    this.showEquation(view, panels, results.equationRange);
+    this.showEquation(view, results.equationRange);
     this.showQuake(view);
     this.updateExtent(view, panels);
-    this.showModelInUse();
+    this.showModels();
     for (const input of offsetInputs()) {
       input.checked = Number(input.value) === view.offset;
     }
@@ -1859,7 +1963,6 @@ class Page {
    */
   private showEquation(
     view: Readonly<PageView>,
-    panels: Panels,
     equationRange: Results['equationRange'],
   ): void {
     const messages = this.messages;
@@ -1871,14 +1974,9 @@ class Page {
         messages,
       ) ?? '';
     note.hidden = note.textContent === '';
-    const both = panels.rows.includes('equation');
     element('arv-note', HTMLElement).textContent = this.data.local?.usesArv
-      ? both
-        ? messages.arvTableBoth
-        : messages.arvTableModel
-      : both
-        ? messages.arvFixedBoth
-        : messages.arvFixedModel;
+      ? messages.arvTable
+      : messages.arvFixed;
     element('methods-range', HTMLElement).textContent =
       equationRange === null
         ? messages.methodsRangeSkipped

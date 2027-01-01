@@ -4,16 +4,20 @@
 import {describe, expect, it} from 'vitest';
 
 import {ModelEntry} from './hosted';
+import {en} from './locales/en';
 import {Quake} from './quake';
 import {
   PageData,
   TIMED_RUNS,
+  Timing,
   WARM_UP_RUNS,
   csvName,
+  dropTimings,
   joinLoaded,
   median,
   siteArv,
   timeRuns,
+  timingLines,
 } from './settings';
 import {quakeSites} from './sites';
 import {Station} from './stations';
@@ -242,7 +246,7 @@ describe('siteArv', () => {
     ]);
   });
 
-  it('gives the table to the sites that both methods take', () => {
+  it('takes the ARV from the table and leaves out stations missing from it', () => {
     const table = new Map([['1', 1.5]]);
     const held = joinLoaded(publicData(), null, {
       field: 'model',
@@ -257,5 +261,50 @@ describe('siteArv', () => {
     );
     expect(Array.from(sites.arv)).toEqual([1.5]);
     expect(sites.withoutArv).toBe(1);
+  });
+});
+
+describe('timingLines', () => {
+  const modelA = {model: 'a', name: 'Model A'};
+  const modelB = {model: 'b', name: 'Model B'};
+  const timed: Timing = {milliseconds: 1.234, sites: 1252};
+  const failed: Timing = {reason: 'out of memory'};
+
+  it('writes a line for each model, in the order shown', () => {
+    const timings = new Map<string, Timing>([
+      ['a', timed],
+      ['b', failed],
+    ]);
+    expect(timingLines(timings, [modelB, modelA], en, 'en')).toEqual([
+      en.settingsTimingFailed('Model B', 'out of memory'),
+      en.settingsTimed('Model A', '1.23', '1,252'),
+    ]);
+  });
+
+  it('writes no line for a model that was not timed', () => {
+    const timings = new Map([['a', timed]]);
+    expect(timingLines(timings, [modelA, modelB], en, 'en')).toHaveLength(1);
+  });
+
+  it('does not delete the timing results of models that are not shown', () => {
+    const timings = new Map([
+      ['a', timed],
+      ['b', timed],
+    ]);
+    timingLines(timings, [modelA], en, 'en');
+    expect([...timings.keys()]).toEqual(['a', 'b']);
+  });
+});
+
+describe('dropTimings', () => {
+  it('keeps only the times of the models shown', () => {
+    const timed: Timing = {milliseconds: 1, sites: 1};
+    const timings = new Map([
+      ['a', timed],
+      ['b', timed],
+      ['c', timed],
+    ]);
+    dropTimings(timings, ['c', 'a', 'd']);
+    expect([...timings.keys()]).toEqual(['a', 'c']);
   });
 });

@@ -3,10 +3,13 @@
 
 /**
  * @fileoverview The data that the settings dialog reads from files, the
- * timing of predictions, and the name of the CSV file that it saves.
+ * timing of predictions and the lines that report it, and the name of the CSV
+ * file that the dialog saves.
  */
 
 import type {ModelEntry} from './hosted';
+import {Language, formatCount} from './i18n';
+import type {Messages} from './messages';
 import {Quake} from './quake';
 import {uniformArv} from './sites';
 import {Station} from './stations';
@@ -44,6 +47,48 @@ export function timeRuns(
     times.push(now() - start);
   }
   return median(times);
+}
+
+/** The median time of a model and its count of sites, or why timing failed. */
+export type Timing = {milliseconds: number; sites: number} | {reason: string};
+
+/** Drops the timing results of the models that are not shown. */
+export function dropTimings<M>(
+  timings: Map<M, Timing>,
+  shown: readonly M[],
+): void {
+  for (const model of timings.keys()) {
+    if (!shown.includes(model)) {
+      timings.delete(model);
+    }
+  }
+}
+
+/**
+ * Returns a line for each model shown that was timed, in the order shown: the
+ * time taken, or why the timing failed.
+ */
+export function timingLines<M>(
+  timings: ReadonlyMap<M, Timing>,
+  shown: ReadonlyArray<{model: M; name: string}>,
+  messages: Messages,
+  language: Language,
+): string[] {
+  return shown.flatMap(({model, name}) => {
+    const timing = timings.get(model);
+    if (timing === undefined) {
+      return [];
+    }
+    return 'reason' in timing
+      ? [messages.settingsTimingFailed(name, timing.reason)]
+      : [
+          messages.settingsTimed(
+            name,
+            timing.milliseconds.toFixed(2),
+            formatCount(timing.sites, language),
+          ),
+        ];
+  });
 }
 
 /**
@@ -155,8 +200,9 @@ export function joinLoaded<M>(
 }
 
 /**
- * Returns the ARV of each station that both methods take: the table for a
- * model that takes the ARV, and 1.0 at every station otherwise.
+ * Returns the ARV of each station, the same for every method: the loaded table
+ * if the model read from a file takes the ARV, and 1.0 at every station
+ * otherwise.
  * @throws {Error} The model takes the ARV but no table was read.
  */
 export function siteArv<M>(data: PageData<M>): ReadonlyMap<string, number> {

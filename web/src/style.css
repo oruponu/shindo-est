@@ -535,7 +535,7 @@ nav .custom {
 }
 
 #arv-note,
-#timing {
+#station-term-note {
   color: var(--muted);
   font-size: 13.5px;
   line-height: 1.8;
@@ -1584,11 +1584,11 @@ header {
 }
 
 .explain,
-#timing,
 #compared-note,
 #equation-note,
 #training-note,
 #arv-note,
+#station-term-note,
 .footnotes {
   font-size: 13px;
   color: var(--muted);
