@@ -114,10 +114,10 @@ export const ja: Messages = {
   breakdownUnrecorded: 'うち観測記録なし',
   breakdownStrong: '震度5強以上',
   breakdownHelp:
-    '数字を選択すると、その地点だけを観測点一覧と各地図に表示します。',
+    '数字を選択すると、その地点だけを観測点一覧に表示します。各地図ではほかの地点を薄く表示します。',
   stationsName: '観測点',
   stationsHelp:
-    '予測か観測が震度1以上の地点です。行を選択すると、各地図のその観測点に印を付けます。',
+    'いずれかの地図で震度1以上の地点です。行を選択すると、各地図のその観測点に印を付けます。',
   stationsLegend:
     '「—」は、観測では記録なし、予測では計算の対象外を意味します。',
   stationsLegendScenario: '「—」は計算の対象外を意味します。',

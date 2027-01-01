@@ -50,7 +50,7 @@ export const en: Messages = {
   mapAdd: name => `Add a map of “${name}”`,
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
-  resetView: 'Back to the first view',
+  resetView: 'Reset the map view',
   baseMapAttribution: 'Base map: JMA GIS data (edited)',
 
   legendLabel: 'Intensity legend',
@@ -98,7 +98,7 @@ export const en: Messages = {
   breakdownTab: 'Breakdown',
   breakdownTitle: 'Breakdown of the comparison',
   breakdownCompared: count =>
-    `Difference from the record (${count === '1' ? '1 station' : `${count} stations`})`,
+    `Class difference from the record (${count === '1' ? '1 station' : `${count} stations`})`,
   breakdownDifferences: {
     under2: 'Two or more classes lower',
     under1: 'One class lower',
@@ -106,7 +106,7 @@ export const en: Messages = {
     over1: 'One class higher',
     over2: 'Two or more classes higher',
   },
-  breakdownCaptureTitle: 'Captured, by observed intensity',
+  breakdownCaptureTitle: 'Capture rate by observed intensity',
   breakdownCaptures: {
     capture1: 'Observed 1 or more',
     capture4: 'Observed 4 or more',
@@ -121,32 +121,32 @@ export const en: Messages = {
   breakdownUnrecorded: 'Of these, without a record',
   breakdownStrong: 'Intensity 5+ or more',
   breakdownHelp:
-    'Choose a number to show only its stations in the station list and on each map.',
+    'Choose a number to list only its stations and fade the others on each map.',
   stationsName: 'Station',
   stationsHelp:
-    'Stations where a prediction or the record is 1 or more. Choose a row to mark the station on each map.',
+    'Stations with an intensity of 1 or more on any map. Choose a row to mark the station on each map.',
   stationsLegend:
-    'A dash means no record in the observed column and not computed in a method column. 0 is a prediction below 1.',
+    'A dash means no record in the observed column and no prediction in a method column. 0 is a prediction below 1.',
   stationsLegendScenario:
-    'A dash means not computed. 0 is a prediction below 1.',
+    'A dash means no prediction. 0 is a prediction below 1.',
   stationsNone: 'No station is at intensity 1 or more.',
   stationsSearch: 'Search by station name',
   stationsNoMatch: 'No station matches. Try another station name.',
   stationsFilter: (method, condition) =>
     `Only the stations where ${method} predicts ${condition}.`,
   stationsFilterConditions: {
-    under2: 'two or more classes below the observed',
-    under1: 'one class below the observed',
+    under2: 'two or more classes below the observed class',
+    under1: 'one class below the observed class',
     same: 'the observed class',
-    over1: 'one class above the observed',
-    over2: 'two or more classes above the observed',
+    over1: 'one class above the observed class',
+    over2: 'two or more classes above the observed class',
     capture1: '1 or more',
     capture4: '4 or more',
     capture5Lower: '5- or more',
     capture5Upper: '5+ or more',
     capture6Lower: '6- or more',
     felt: 'intensity 1 or more',
-    unrecorded: 'intensity 1 or more without a record',
+    unrecorded: 'intensity 1 or more and there is no record',
     strong: 'intensity 5+ or more',
   },
   stationsFilterObserved: condition =>
@@ -208,24 +208,24 @@ export const en: Messages = {
   methodsModel:
     'The published model was trained on the records of quakes from 2004 to 2024. For a quake during that period, the records it was trained on may affect the results.',
   methodsEquationBefore:
-    'The peak velocity on bedrock with an S-wave velocity of 600 m/s is computed with the coefficients for crustal quakes of ',
+    'With its coefficients for crustal quakes, the attenuation relation of ',
   methodsEquationSource: 'Si and Midorikawa (1999)',
   methodsEquationBetween:
-    ' and multiplied by the site amplification and 0.9 to give the peak velocity at the surface. The equation of ',
+    ' gives the peak velocity on bedrock with an S-wave velocity of 600 m/s. Multiplying the peak velocity by the site amplification and 0.9 gives the peak velocity at the surface, and the equation of ',
   methodsIntensitySource: 'Midorikawa et al. (1999)',
   methodsEquationAfter:
-    ' converts it to the instrumental intensity. There is no correction for each station or for deep quakes.',
+    ' converts that to the instrumental intensity. No corrections are made for individual stations or for deep quakes.',
   methodsArv:
     'The published model was trained with a site amplification (ARV) of 1.0 at every station. For a comparison under the same conditions, the attenuation relation also takes 1.0 at every station.',
   methodsRangeCount: (stations, withinRange) =>
-    `Of the ${stations} stations here, ${withinRange} are within the range of the data the attenuation relation was derived from. The results outside the range are shown as well.`,
+    `Stations within the range of the data used to derive the attenuation relation: ${withinRange} of ${stations}. The results outside the range are shown as well.`,
   methodsRangeSkipped:
     'The hypocenter is deeper than 150 km, so the attenuation relation is not computed.',
-  methodsRangeTitle: 'Range of the data the relation was derived from',
+  methodsRangeTitle: 'Range of the data used to derive the relation',
   methodsRange:
     'Moment magnitudes (Mw) of 5.8 to 8.3 and depths of 6 to 120 km. Hypocentral distances go up to 300 km for Mw 7.0 or more, 200 km for 6.6 or more, 150 km for 6.3 or more, and 100 km below that. Values outside the range are extrapolated. The attenuation relation gives no prediction for quakes deeper than 150 km.',
   methodsDistance:
-    'Mw is the JMA magnitude minus 0.171. The fault distance is the larger of 3 km and the hypocentral distance minus half the fault length estimated from Mw.',
+    'Mw is taken as the JMA magnitude minus 0.171. The fault distance is the hypocentral distance minus half the fault length estimated from Mw, but at least 3 km.',
   methodsComparisonTitle: 'Agreement of intensity classes',
   methodsComparison:
     'The comparison counts only the stations with a prediction from the model, a prediction from the attenuation relation, and an observation. It counts the same stations when the attenuation relation is hidden. For a quake where the attenuation relation is not computed, it counts the stations with a prediction from the model and an observation. False alarms are the exception: they are the share of all the stations each method predicts at 1 or more that have no observation. A prediction below intensity 1 and an observed intensity 1 differ by one class. For an entered hypocenter, the predictions are not compared with observations. The maps show the stations at intensity 1 or more.',
@@ -237,14 +237,14 @@ export const en: Messages = {
   settingsModel: modelId => `Model: ${modelId}`,
   settingsStations: stationListDate => `Station list: as of ${stationListDate}`,
   settingsStationsFile: count =>
-    `Station list: the file read (${stations(count)})`,
+    `Station list: loaded file (${stations(count)})`,
   settingsArvUniform: 'ARV: 1.0 at every station',
-  settingsArvTable: count => `ARV: the table read (${stations(count)})`,
+  settingsArvTable: count => `ARV: loaded table (${stations(count)})`,
   settingsWaiting: modelId =>
-    `${modelId} takes the ARV. Read an ARV table to predict with it.`,
+    `${modelId} uses the ARV. Load an ARV table to predict with this model.`,
   settingsLocalTitle: 'Use your own data',
   settingsLocalHelp:
-    'Choose a model (.bin), an ARV table (.csv), a station list (.dat), or quakes (.json), or drop them on this page. The files are read only in the browser.',
+    'Choose a model (.bin), an ARV table (.csv), a station list (.dat), or quakes (.json), or drop them on this page. The files are processed only in the browser.',
   settingsChooseFiles: 'Choose files',
   settingsRestore: 'Back to the public data',
   fileReading: 'Reading the files…',
@@ -265,7 +265,7 @@ export const en: Messages = {
   sourceHelpScenario: stationListDate =>
     `Predicts for the entered hypocenter at the stations in operation as of ${stationListDate}. For a depth of 150 km or less, the attenuation relation predicts as well.`,
   sourceHelpScenarioFile:
-    'Predicts for the entered hypocenter at the stations in operation in the station list read. For a depth of 150 km or less, the attenuation relation predicts as well.',
+    'Predicts for the entered hypocenter at the stations in operation in the loaded station list. For a depth of 150 km or less, the attenuation relation predicts as well.',
   sourceLatitude: 'Latitude (°)',
   sourceLongitude: 'Longitude (°)',
   sourceDepth: 'Depth (km)',
