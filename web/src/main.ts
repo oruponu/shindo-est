@@ -582,6 +582,14 @@ function sameMethods(a: readonly Method[], b: readonly Method[]): boolean {
   return a.length === b.length && a.every(method => b.includes(method));
 }
 
+/** Returns how far a control is below the top of the table's scrolling box. */
+function topInBox(control: HTMLElement): number {
+  const box = control.closest<HTMLElement>('.stations');
+  return box === null
+    ? 0
+    : control.getBoundingClientRect().top - box.getBoundingClientRect().top;
+}
+
 /**
  * Returns a prediction for a hypocenter at sites with the columns of no model.
  * The equation is computed only down to its depth limit.
@@ -2090,7 +2098,8 @@ class Page {
   /**
    * Fills the table of stations, or only marks the chosen station when the
    * classes are the ones already in it. Filled again, the table keeps the
-   * focus on the station that had it.
+   * focus on the station that had it, at the same height in its box. The page
+   * does not scroll, since the reader may have moved on while a model loaded.
    */
   private showStationTable(
     view: Readonly<PageView>,
@@ -2098,18 +2107,23 @@ class Page {
   ): void {
     const list = element('station-list', HTMLElement);
     if (this.tabled === null || !sameClasses(this.tabled, classes)) {
-      const focused = document.activeElement;
-      const focusedNumber =
-        focused instanceof HTMLElement && list.contains(focused)
-          ? (focused.dataset.number ?? null)
-          : null;
+      const active = document.activeElement;
+      const focused =
+        active instanceof HTMLElement && list.contains(active) ? active : null;
+      const top = focused === null ? 0 : topInBox(focused);
       list.replaceChildren(...this.stationTable(classes));
       this.tabled = classes;
       this.filterStations();
-      if (focusedNumber !== null) {
-        list
-          .querySelector<HTMLElement>(`[data-number="${focusedNumber}"]`)
-          ?.focus();
+      if (focused !== null) {
+        const again = list.querySelector<HTMLElement>(
+          `[data-number="${focused.dataset.number}"]`,
+        );
+        if (again?.checkVisibility()) {
+          again.focus({preventScroll: true});
+          again
+            .closest<HTMLElement>('.stations')
+            ?.scrollBy(0, topInBox(again) - top);
+        }
       }
     }
     for (const button of list.querySelectorAll<HTMLElement>(
