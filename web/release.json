@@ -1,9 +1,10 @@
 {
   "repository": "oruponu/shindo-est",
-  "tag": "web-data/2026-12-15",
+  "tag": "web-data/2027-01-02",
   "files": {
-    "index.json": "30b5c8ff3d79a45bc27b28457889074ea5f0829ce3f546c02e5131263a54d763",
-    "model.bin": "4c6dd4b01ca571b62485262e48d753f3b1fe180829fe5c0c85f90cd7e432c48c",
+    "index.json": "ac71e89ee339e030653000975c3af38b0cb39ec1ab4b6748b41fb9230a555d3e",
+    "jma-2004-2024-station-term-1.bin": "af9ee00fe0e3f7c57cff04ba8f953545affb0cb2c99253004f1c62f6c902ba77",
+    "jma-2004-2024-no-arv-1.bin": "4c6dd4b01ca571b62485262e48d753f3b1fe180829fe5c0c85f90cd7e432c48c",
     "code_p.dat": "011cd3c1bb5e04754efd0f068dbcb0f58f98caca4dfab3f4ac2b6c0142be7e72",
     "20261108010434.json": "ab570f00c90e37b50e0dd9f73cc2ff5033e4bcb1d5368f6e6194e1a932fcf665",
     "20261101071501.json": "8e3a7abfbbe1c162c53cd0080c62eb0e37766725ddef081890b00d8a39cdf965",

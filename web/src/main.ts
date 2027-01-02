@@ -3,7 +3,7 @@
 
 /**
  * @fileoverview Starts the page: loads the data served with it, predicts with
- * the model in WebAssembly, and wires the page's state to the elements.
+ * the models in WebAssembly, and wires the page's state to the elements.
  */
 
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -18,6 +18,7 @@ import {groupBySource, quakeLink} from './citations';
 import {
   BREAKDOWN_PARTS,
   BreakdownChoice,
+  Classes,
   MethodClasses,
   breakdownStations,
 } from './compare';
@@ -32,10 +33,18 @@ import {
 } from './details';
 import {reserveSpace, watchDisclaimer} from './disclaimer';
 import {attenuation, toMethodClasses} from './equation';
-import {predictionCsv} from './export';
+import {ModelPrediction, PredictionColumns, predictionCsv} from './export';
 import {Field, errorMessage, placementsOf} from './files';
 import {
+  controlAt,
+  editOf,
+  focusAfter,
+  focusControl,
+  renderHeadings,
+} from './headings';
+import {
   DataIndex,
+  ModelEntry,
   dataFetcher,
   fetchDataFile,
   indexFetcher,
@@ -53,6 +62,25 @@ import {
   formatShortTime,
 } from './i18n';
 import {COLORS, STATUS_OK} from './intensity';
+import {methodClassName, methodName} from './labels';
+import {
+  LOCAL_MODEL,
+  LayoutEdit,
+  Method,
+  ModelMethod,
+  PredictedMethod,
+  allMethods,
+  choicesFor,
+  defaultLayout,
+  headingsOf,
+  mapsOf,
+  modelId,
+  modelMethod,
+  readLayout,
+  readLoadingLayout,
+  storeLayout,
+  withLocalModel,
+} from './layout';
 import {modelUsesArv} from './manifest';
 import {
   MapGroup,
@@ -73,17 +101,18 @@ import {
   whenLoaded,
 } from './map';
 import {Messages} from './messages';
+import {ModelLoadError, ModelStore} from './models';
 import {
   PageState,
   PageView,
   Prediction,
   Results,
+  comparedClasses,
   equationNote,
   initialQuake,
   pageResults,
 } from './page';
 import {
-  Method,
   Panels,
   equationComputed,
   panelsFor,
@@ -91,15 +120,18 @@ import {
   tabbedMap,
 } from './panels';
 import {duringTraining, groupQuakes, matchesQuery, neighbor} from './picker';
-import {predictColumns} from './predict';
+import {predictColumns, stationTerms} from './predict';
 import {Hypocenter, Quake, epicenterName, parseQuake} from './quake';
 import {
   LoadedData,
   PageData,
+  Timing,
   csvName,
+  dropTimings,
   joinLoaded,
   siteArv,
   timeRuns,
+  timingLines,
 } from './settings';
 import {SiteSet, quakeSites, scenarioSites} from './sites';
 import {SOURCE_FIELDS, SourceEntry, SourceField, readSource} from './source';
@@ -131,10 +163,14 @@ const CARD_ROOM = 16;
 /** The widths at which the page shows one map at a time. */
 const PHONE_QUERY = '(max-width: 820px)';
 /**
- * The maps shown while the data loads: those of the quake the page opens on,
- * which is shallow enough for the equation.
+ * The layout shown until the models are known, when none is stored: that of a
+ * first visit, with a model without an id in the model's place.
  */
-const LOADING_PANELS = panelsFor('past', 0, true);
+const LOADING_LAYOUT: readonly Method[] = [
+  'observed',
+  modelMethod(''),
+  'equation',
+];
 /** How long typing in the form pauses before it is checked. */
 const TYPING_PAUSE_MS = 200;
 
@@ -160,6 +196,31 @@ function create(tag: string, text = '', className = ''): HTMLElement {
   return created;
 }
 
+/**
+ * Fills a container with a paragraph per line. A container that has the lines
+ * already is left as it is, so that a live region does not say them again.
+ */
+function showLines(container: HTMLElement, lines: readonly string[]): void {
+  const shown = Array.from(container.children, child => child.textContent);
+  if (
+    shown.length !== lines.length ||
+    lines.some((line, index) => line !== shown[index])
+  ) {
+    container.replaceChildren(...lines.map(line => create('p', line)));
+  }
+}
+
+/** Settles once the page has had the chance to be drawn and to take input. */
+function pause(): Promise<void> {
+  return new Promise(resolve => {
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        resolve();
+      });
+    });
+  });
+}
+
 /** Returns the language the page switches to from another. */
 function otherLanguage(language: Language): Language {
   return language === 'ja' ? 'en' : 'ja';
@@ -174,51 +235,45 @@ function browserStorage(): Storage | null {
   }
 }
 
-/** Returns the tab buttons of the maps. */
-function mapTabs(): HTMLButtonElement[] {
-  return [
-    ...element('map-tabs', HTMLElement).querySelectorAll<HTMLButtonElement>(
-      'button[data-method]',
-    ),
-  ];
-}
-
 /**
- * Shows the maps of the panels, or on a phone the one map chosen with the
- * tabs. The tabs come first, since the number of columns follows them.
+ * Shows the maps of the panels in the first slots, or on a phone the slot of
+ * the one map chosen with the tabs. The number of columns comes first, since
+ * the maps take their width from it.
  */
 function showMaps(
-  maps: Record<Method, MapLibreMap>,
+  maps: readonly MapLibreMap[],
   group: MapGroup,
   panels: Panels,
   shownMap: Method,
   phone: boolean,
 ): void {
-  const tabbed = tabbedMap(panels, shownMap);
-  for (const button of mapTabs()) {
-    // Each tab's data-method in index.html names a method.
-    const method = button.dataset.method as Method;
-    button.hidden = !panels.maps.includes(method);
-    button.setAttribute('aria-pressed', String(method === tabbed));
-  }
+  element('maps', HTMLElement).style.setProperty(
+    '--views',
+    String(panels.maps.length),
+  );
   const shown = shownMaps(panels, shownMap, phone);
   const figures = [
-    ...document.querySelectorAll<HTMLElement>('#plots .plot[data-method]'),
+    ...document.querySelectorAll<HTMLElement>('#plots .plot[data-slot]'),
   ];
   revealMaps(
     group,
-    figures.map(figure => {
-      // Each figure's data-method in index.html names a method.
-      const method = figure.dataset.method as Method;
-      return {
-        map: maps[method],
-        visible: shown.includes(method),
-        hide: (hidden: boolean) => {
-          figure.hidden = hidden;
-        },
-      };
-    }),
+    figures.map((figure, slot) => ({
+      map: maps[slot],
+      visible: shown.includes(panels.maps[slot]),
+      hide: (hidden: boolean) => {
+        figure.hidden = hidden;
+      },
+    })),
   );
+}
+
+function offsetInputs(): HTMLInputElement[] {
+  return [
+    ...element(
+      'settings',
+      HTMLDialogElement,
+    ).querySelectorAll<HTMLInputElement>('input[name="offset"]'),
+  ];
 }
 
 /** Shows the classes the maps draw, below the maps. */
@@ -291,6 +346,24 @@ function checkSourceForm(source: SourceForm, messages: Messages): SourceEntry {
 /** The data the page predicts with. */
 type Data = PageData<Model>;
 
+/** A prediction kept, which gains the columns of each model once shown. */
+interface KeptPrediction extends Prediction {
+  models: Map<ModelMethod, PredictionColumns>;
+}
+
+function servedModels(
+  models: readonly ModelEntry[],
+  methods: readonly Method[],
+): ModelEntry[] {
+  return models.filter(model => methods.includes(modelMethod(model.id)));
+}
+
+/** A model on a map. */
+interface ShownModel {
+  method: ModelMethod;
+  model: Model;
+}
+
 /** A line in the settings dialog that tells how reading files went. */
 interface FileLine {
   text: (messages: Messages) => string;
@@ -298,26 +371,34 @@ interface FileLine {
 }
 
 /**
- * Loads the model, the station list, and the quakes of a data index.
- * @throws {Error} A file could not be loaded or read, or the model takes an
+ * Fetches and reads a model served with the page.
+ * @throws {Error} The file could not be loaded or read, or the model takes an
  *     ARV table, which the data served with the page does not have.
  */
-async function loadData(index: DataIndex): Promise<Data> {
-  const text = async (name: string) =>
-    (await fetchDataFile(dataFetcher, name)).text();
-  const [modelFile, stations, quakes] = await Promise.all([
-    fetchDataFile(dataFetcher, index.model),
-    text(index.stations).then(parseStationList),
-    Promise.all(index.quakes.map(name => text(name).then(parseQuake))),
-  ]);
-  const model = Model.fromBytes(new Uint8Array(await modelFile.arrayBuffer()));
+async function openModel(entry: ModelEntry): Promise<Model> {
+  const file = await fetchDataFile(dataFetcher, entry.file);
+  const model = Model.fromBytes(new Uint8Array(await file.arrayBuffer()));
   if (modelUsesArv(model)) {
     model.free();
     throw new Error('the model takes an ARV table, which the data lacks');
   }
+  return model;
+}
+
+/**
+ * Loads the station list and the quakes of a data index.
+ * @throws {Error} A file could not be loaded or read.
+ */
+async function loadData(index: DataIndex): Promise<Data> {
+  const text = async (name: string) =>
+    (await fetchDataFile(dataFetcher, name)).text();
+  const [stations, quakes] = await Promise.all([
+    text(index.stations).then(parseStationList),
+    Promise.all(index.quakes.map(name => text(name).then(parseQuake))),
+  ]);
   return {
-    model,
-    usesArv: false,
+    models: index.models,
+    local: null,
     arvTable: null,
     stations,
     stationListDate: index.stationListDate,
@@ -382,11 +463,18 @@ function predictedPoints(sites: SiteSet, classes: MethodClasses): Points {
   return {type: 'FeatureCollection', features};
 }
 
-/** Returns the equation's classes of intensity 1 or more as points. */
-function equationPoints(prediction: Prediction): Points {
-  return prediction.equation === null
-    ? {type: 'FeatureCollection', features: []}
-    : predictedPoints(prediction.sites, toMethodClasses(prediction.equation));
+/**
+ * Returns a method's classes of intensity 1 or more as points, or none where
+ * it was not computed.
+ */
+function methodPoints(prediction: Prediction, method: PredictedMethod): Points {
+  const classes =
+    method !== 'equation'
+      ? prediction.models.get(method)
+      : prediction.equation && toMethodClasses(prediction.equation);
+  return classes
+    ? predictedPoints(prediction.sites, classes)
+    : {type: 'FeatureCollection', features: []};
 }
 
 /** Returns the observed classes of a quake at listed stations as points. */
@@ -425,13 +513,6 @@ function peakText(quake: Quake, messages: Messages): string {
     : messages.quakeObservedMax + messages.classLabels[Math.max(...classes)];
 }
 
-/** The class that colors the label of each method as its own. */
-const CLASS_NAMES: Readonly<Record<Method, string>> = {
-  observed: 'measured',
-  model: 'learned',
-  equation: 'relation',
-};
-
 /** A column of classes in the station card and table. */
 interface ClassColumn {
   method: Method;
@@ -443,56 +524,84 @@ interface ClassColumn {
 /** The classes that the station card and table show, and their columns. */
 interface StationClasses {
   sites: SiteSet;
-  model: MethodClasses;
-  /** The equation's classes, or null where its map is not shown. */
-  equation: MethodClasses | null;
-  /** The observed classes, or null where the record is not shown. */
-  observations: ReadonlyMap<string, number> | null;
+  /** The methods of the maps shown, from left to right. */
+  maps: Method[];
+  classes: Classes;
+  /** The observed class of each station number. */
+  observations: ReadonlyMap<string, number>;
   columns: ClassColumn[];
   messages: Messages;
 }
 
-/** Returns the classes of the methods whose maps the page shows. */
+/** Returns the columns of the maps shown and the classes to fill them from. */
 function stationClasses(
   view: Readonly<PageView>,
   prediction: Prediction,
   panels: Panels,
+  nameOf: (method: Method) => string,
   messages: Messages,
 ): StationClasses {
-  const equation = panels.maps.includes('equation')
-    ? prediction.equation
-    : null;
-  const observedShown = panels.maps.includes('observed');
-  const labels: Record<Method, string> = {
-    observed: messages.methodObserved,
-    model: messages.methodModel,
-    equation: messages.methodEquation,
-  };
   // The columns follow the maps, from left to right.
-  const columns: ClassColumn[] = panels.maps.map(method => ({
-    method,
-    label: labels[method],
-    className: CLASS_NAMES[method],
-  }));
+  const columns = panels.maps.map((method): ClassColumn => {
+    return {
+      method,
+      label: nameOf(method),
+      className: methodClassName(method),
+    };
+  });
   return {
     sites: prediction.sites,
-    model: prediction.model,
-    equation: equation === null ? null : toMethodClasses(equation),
-    observations: observedShown ? view.quake.observations : null,
+    maps: panels.maps,
+    classes: comparedClasses(prediction, panels),
+    observations: view.quake.observations,
     columns,
     messages,
   };
 }
 
 /** Returns whether two sets of classes fill the same table. */
-function sameClasses(a: StationClasses, b: StationClasses): boolean {
+function sameClasses(previous: StationClasses, next: StationClasses): boolean {
   return (
-    a.sites === b.sites &&
-    a.model === b.model &&
-    (a.equation === null) === (b.equation === null) &&
-    a.observations === b.observations &&
-    a.messages === b.messages
+    previous.sites === next.sites &&
+    previous.observations === next.observations &&
+    previous.messages === next.messages &&
+    previous.maps.length === next.maps.length &&
+    previous.maps.every(
+      (method, index) =>
+        method === next.maps[index] &&
+        // The arrays, since the objects around them may be new at each draw.
+        (method === 'observed' ||
+          previous.classes.get(method)?.intensityClass ===
+            next.classes.get(method)?.intensityClass),
+    )
   );
+}
+
+/** Returns whether two lists have the same methods, in any order. */
+function sameMethods(a: readonly Method[], b: readonly Method[]): boolean {
+  return a.length === b.length && a.every(method => b.includes(method));
+}
+
+/** Returns how far a control is below the top of the table's scrolling box. */
+function topInBox(control: HTMLElement): number {
+  const box = control.closest<HTMLElement>('.stations');
+  return box === null
+    ? 0
+    : control.getBoundingClientRect().top - box.getBoundingClientRect().top;
+}
+
+/**
+ * Returns a prediction for a hypocenter at sites with the columns of no model.
+ * The equation is computed only down to its depth limit.
+ */
+function withoutModels(hypocenter: Hypocenter, sites: SiteSet): KeptPrediction {
+  return {
+    sites,
+    models: new Map(),
+    equation: equationComputed(hypocenter.depth)
+      ? attenuation(hypocenter, sites)
+      : null,
+  };
 }
 
 /** The page once its data has loaded. */
@@ -506,26 +615,35 @@ class Page {
   /** Settles once the data changes queued before have ended. */
   private reads = Promise.resolve();
   private stationsByNumber: ReadonlyMap<string, Station>;
-  /** The predictions of each past quake as recorded, by ID. */
-  private readonly predictions = new Map<string, Prediction>();
+  /**
+   * The predictions of each past quake as recorded. A quake read from a file
+   * can have the ID of the one it replaces, so the ID cannot be the key.
+   */
+  private readonly predictions = new Map<Quake, KeptPrediction>();
   /** The prediction for the last hypocenter entered by hand. */
-  private entered: {hypocenter: Hypocenter; prediction: Prediction} | null =
-    null;
+  private entered: {
+    hypocenter: Hypocenter;
+    prediction: KeptPrediction;
+  } | null = null;
   /** The stations a scenario predicts at, chosen the first time. */
   private scenarioSiteSet: SiteSet | null = null;
   /** The offset of the predictions kept above. */
   private keptOffset = 0;
   /** Whether the runs are being timed. */
   private timing = false;
+  /** The timing result of each model timed, for the settings dialog. */
+  private readonly timings = new Map<Model, Timing>();
   private readonly state: PageState;
+  /** The last edit of the layout, and the layout it asked for. */
+  private asked: {edit: LayoutEdit; layout: readonly Method[]} | null = null;
+  /** The layout from before a model was read from a file, or null. */
+  private publicLayout: readonly Method[] | null = null;
   private readonly source = sourceForm();
   private extent: Extent = 'near';
-  /** The view whose quake, mode, hypocenter, and offset were drawn last. */
-  private drawnSource: Readonly<PageView> | null = null;
-  /** Whether the equation's map was shown in the last draw. */
-  private drawnEquation = false;
-  /** Whether new data has changed the points since the last draw. */
-  private pointsChanged = false;
+  /** The view drawn last, or null before the first draw. */
+  private drawnView: Readonly<PageView> | null = null;
+  /** Whether the data has changed since the last draw. */
+  private dataChanged = false;
   /** The classes the table of stations was last filled with. */
   private tabled: StationClasses | null = null;
   /** The station whose ring the maps showed last, or null. */
@@ -539,12 +657,17 @@ class Page {
   /**
    * @param publicData The data served with the page, which the page can go
    *     back to.
+   * @param store The served models, which the page loads as it shows them.
+   * @param layout The layout the page opens with.
+   * @param maps The maps, one for each slot of index.html.
    */
   constructor(
     private readonly publicData: Data,
-    private readonly maps: Record<Method, MapLibreMap>,
+    private readonly store: ModelStore<Model>,
+    layout: readonly Method[],
+    private readonly maps: readonly MapLibreMap[],
     private readonly group: MapGroup,
-    mapsReady: Promise<void>,
+    private readonly mapsReady: Promise<void>,
     private readonly i18n: I18n,
   ) {
     this.data = publicData;
@@ -552,12 +675,13 @@ class Page {
     this.state = new PageState(
       initialQuake(publicData.quakes),
       i18n.language,
-      mapsReady,
+      layout,
+      view => this.ready(view),
       view => {
         this.draw(view);
       },
       error => {
-        showFailure(messages => messages.drawFailed(errorMessage(error)));
+        this.fail(error);
       },
     );
     this.watch();
@@ -572,6 +696,86 @@ class Page {
   /** The language of the page. */
   private get language(): Language {
     return this.i18n.language;
+  }
+
+  /**
+   * Returns the view drawn last, or null before the first draw and while new
+   * data waits to be drawn.
+   */
+  private shownView(): Readonly<PageView> | null {
+    return this.dataChanged ? null : this.drawnView;
+  }
+
+  /**
+   * Returns the models on the maps drawn, from left to right, or none while new
+   * data waits to be drawn.
+   */
+  private shownModels(): ShownModel[] {
+    const view = this.shownView();
+    if (view === null) {
+      return [];
+    }
+    return this.panelsOf(view).rows.flatMap(method =>
+      method === 'equation' ? [] : [{method, model: this.modelOf(method)}],
+    );
+  }
+
+  private modelOf(method: ModelMethod): Model {
+    if (method === LOCAL_MODEL && this.data.local !== null) {
+      return this.data.local.model;
+    }
+    // A model's method always has an id.
+    return this.store.get(modelId(method) as string);
+  }
+
+  /** Returns the methods that a view can show. */
+  private choicesOf(view: Readonly<PageView>): Method[] {
+    const {models, local} = this.data;
+    return choicesFor(
+      allMethods(models, /* hasLocal= */ local !== null),
+      view.mode,
+      view.hypocenter.depth,
+    );
+  }
+
+  private panelsOf(view: Readonly<PageView>): Panels {
+    return panelsFor(view.mode, mapsOf(view.layout, this.choicesOf(view)));
+  }
+
+  /** Returns the name of a method in the page's language. */
+  private nameOf(method: Method): string {
+    return methodName(method, this.data.models, this.messages, this.language);
+  }
+
+  /**
+   * Waits until the maps and the served models that a view shows are loaded,
+   * and says which ones load once there is a page to look at.
+   */
+  private async ready(view: Readonly<PageView>): Promise<void> {
+    const entries = servedModels(this.data.models, this.panelsOf(view).maps);
+    const missing = entries.filter(({id}) => !this.store.has(id));
+    if (this.drawnView !== null && missing.length > 0) {
+      showProgress(messages =>
+        missing.map(({id}) =>
+          messages.modelLoading(this.nameOf(modelMethod(id))),
+        ),
+      );
+    }
+    await Promise.all([this.mapsReady, this.store.load(entries)]);
+  }
+
+  /** Shows why a view could not be drawn. */
+  private fail(error: unknown): void {
+    showProgress(messages =>
+      error instanceof ModelLoadError
+        ? error.failed.map(({entry, reason}) =>
+            messages.modelLoadFailed(
+              this.nameOf(modelMethod(entry.id)),
+              reason,
+            ),
+          )
+        : [messages.drawFailed(errorMessage(error))],
+    );
   }
 
   /**
@@ -601,12 +805,10 @@ class Page {
    */
   private showData(): void {
     const messages = this.messages;
-    const {model, usesArv, arvTable, stations, stationListDate} = this.data;
-    element('settings-model', HTMLElement).textContent = messages.settingsModel(
-      model.modelId,
-    );
+    const {local, arvTable, stations, stationListDate} = this.data;
+    this.showModels();
     element('settings-arv', HTMLElement).textContent =
-      usesArv && arvTable !== null
+      local?.usesArv && arvTable !== null
         ? messages.settingsArvTable(formatCount(arvTable.size, this.language))
         : messages.settingsArvUniform;
     const date =
@@ -638,13 +840,81 @@ class Page {
       this.data === this.publicData && this.waiting === null;
   }
 
-  /** Draws the page for the first time once the maps have loaded. */
+  /**
+   * Lists the loaded models in the settings dialog, with the notes and timing
+   * results of the models on the maps. Disables the CSV and timing buttons when
+   * no model is on a map. Also shows or hides the note on station terms below
+   * the results.
+   */
+  private showModels(): void {
+    const messages = this.messages;
+    const {models, local} = this.data;
+    const loaded = models
+      .filter(({id}) => this.store.has(id))
+      .map(({id}) => modelMethod(id));
+    if (local !== null) {
+      loaded.push(LOCAL_MODEL);
+    }
+    element('settings-models', HTMLElement).replaceChildren(
+      ...loaded.map(method =>
+        create(
+          'p',
+          messages.settingsModel(
+            this.nameOf(method),
+            this.modelOf(method).modelId,
+          ),
+        ),
+      ),
+    );
+    const shown = this.shownModels();
+    const usesStationTerm = shown.some(({model}) => model.usesStationTerm);
+    element('settings-station-term', HTMLElement).hidden = !usesStationTerm;
+    element('station-term-note', HTMLElement).hidden = !usesStationTerm;
+    element('settings-sites', HTMLElement).hidden = shown.length === 0;
+    element('save-csv', HTMLButtonElement).disabled = shown.length === 0;
+    element('time-runs', HTMLButtonElement).disabled =
+      shown.length === 0 || this.timing;
+    this.showTimings(shown);
+  }
+
+  /**
+   * Shows the timing results of the models on the maps, and a progress line
+   * while models are being timed. Keeps the earlier results while new data waits
+   * to be drawn.
+   */
+  private showTimings(shown: readonly ShownModel[]): void {
+    const messages = this.messages;
+    if (this.shownView() !== null) {
+      dropTimings(
+        this.timings,
+        shown.map(({model}) => model),
+      );
+    } else if (this.timings.size > 0) {
+      return;
+    }
+    const lines = timingLines(
+      this.timings,
+      shown.map(({method, model}) => ({model, name: this.nameOf(method)})),
+      messages,
+      this.language,
+    );
+    showLines(
+      element('timing', HTMLElement),
+      this.timing ? [...lines, messages.settingsTiming] : lines,
+    );
+  }
+
+  /** Draws the page for the first time once it is ready. */
   start(): Promise<void> {
     return this.state.render();
   }
 
   /** Fits the visible map to the chosen extent; the others follow. */
   fitExtent(): void {
+    const view = this.shownView();
+    if (view === null) {
+      return;
+    }
     for (const extent of ['near', 'all'] as const) {
       element(`view-${extent}`, HTMLButtonElement).setAttribute(
         'aria-pressed',
@@ -653,7 +923,7 @@ class Page {
     }
     const map = this.group.visibleMap();
     if (map !== null) {
-      fitView(map, this.extentBounds(), PADDING[this.extent]);
+      fitView(map, this.extentBounds(view), PADDING[this.extent]);
     }
   }
 
@@ -695,13 +965,15 @@ class Page {
   }
 
   /**
-   * Wires the settings dialog: the offset, the CSV of the model's
+   * Wires the settings dialog: the offset, the CSV of the models'
    * predictions, and the timing of the runs.
    */
   private watchSettings(): void {
     const dialog = element('settings', HTMLDialogElement);
     const toggle = element('settings-toggle', HTMLButtonElement);
     toggle.addEventListener('click', () => {
+      // A model that loaded after the last draw is not listed yet.
+      this.showModels();
       dialog.showModal();
     });
     // The button stays hidden until there is data to show and set.
@@ -711,9 +983,7 @@ class Page {
       ?.addEventListener('click', () => {
         dialog.close();
       });
-    for (const input of dialog.querySelectorAll<HTMLInputElement>(
-      'input[name="offset"]',
-    )) {
+    for (const input of offsetInputs()) {
       input.addEventListener('change', () => {
         const offset = Number(input.value);
         if (!Number.isFinite(offset)) {
@@ -769,7 +1039,7 @@ class Page {
    */
   private queueRead(change: () => Promise<void>): void {
     this.reads = this.reads.then(change).catch((error: unknown) => {
-      showFailure(messages => messages.loadFailed(errorMessage(error)));
+      showProgress(messages => [messages.loadFailed(errorMessage(error))]);
     });
   }
 
@@ -825,15 +1095,13 @@ class Page {
         : (data.quakes.find(quake => quake.id === chosen.id) ?? null);
     await this.setData(data, waiting, shown);
     for (const model of dropped) {
-      if (model !== this.publicData.model && model !== this.data.model) {
-        model.free();
-      }
+      model.free();
     }
   }
 
   /** Goes back to the public data and frees the models read from files. */
   private restoreData(): Promise<void> {
-    const models = [this.data.model, this.waiting];
+    const models = [this.data.local?.model, this.waiting];
     this.fileLines = [];
     const restored = this.setData(
       this.publicData,
@@ -841,9 +1109,7 @@ class Page {
       /* chosen= */ null,
     );
     for (const model of models) {
-      if (model !== null && model !== this.publicData.model) {
-        model.free();
-      }
+      model?.free();
     }
     return restored;
   }
@@ -851,7 +1117,8 @@ class Page {
   /**
    * Puts data to use and, if it changed, predicts again. The page shows the
    * quake chosen, or else the quake shown if the data still has it, or else
-   * the initial quake.
+   * the initial quake. A model read from a file goes on a map; without one any
+   * more, the layout from before it comes back.
    * @param waiting The model that waits for an ARV table, or null.
    */
   private setData(
@@ -859,36 +1126,64 @@ class Page {
     waiting: Model | null,
     chosen: Quake | null,
   ): Promise<void> {
-    const changed = data !== this.data;
+    const last = this.data;
     this.data = data;
     this.waiting = waiting;
+    this.dataChanged ||= data !== last;
     this.showText();
-    if (!changed) {
+    if (data === last) {
       return Promise.resolve();
     }
+    this.state.reopen();
+    // The headings on screen are of the old data until the next draw.
+    element('map-headings', HTMLElement).inert = true;
     this.stationsByNumber = byNumber(data.stations);
     this.predictions.clear();
     this.entered = null;
     this.scenarioSiteSet = null;
     this.chosenPart = null;
-    this.pointsChanged = true;
     if (element('quake-chooser', HTMLDialogElement).open) {
       this.showQuakeList();
     }
-    const {quake} = this.state.currentView();
+    const {quake, layout} = this.state.currentView();
+    if (data.local !== last.local) {
+      if (data.local === null) {
+        void this.state.setLayout(this.publicLayout ?? layout);
+        this.publicLayout = null;
+      } else {
+        // As an edit does, it starts from the layout drawn, so an edit that
+        // still waits for a model gives way to it.
+        const drawn = this.drawnView?.layout ?? layout;
+        this.publicLayout ??= drawn;
+        void this.state.setLayout(withLocalModel(drawn));
+      }
+    }
     const shown =
       chosen ??
       (data.quakes.includes(quake) ? null : initialQuake(data.quakes));
     return shown === null ? this.state.render() : this.state.select(shown);
   }
 
-  /** Saves the model's predictions of the view drawn as a CSV file. */
+  /** Saves the station inputs and predictions of the models shown as CSV. */
   private saveCsv(): void {
-    const view = this.state.currentView();
-    const {sites} = this.predictionFor(view);
+    const view = this.shownView();
+    const shown = this.shownModels();
+    if (view === null || shown.length === 0) {
+      return;
+    }
+    const {sites, models} = this.predictionFor(view);
     const csv = predictionCsv(
       sites,
-      predictColumns(this.data.model, view.hypocenter, sites, view.offset),
+      shown.map(({method, model}): ModelPrediction => {
+        return {
+          // A model's method always has an id.
+          id: modelId(method) as string,
+          modelId: model.modelId,
+          stationTerm: stationTerms(model, sites),
+          // predictionFor has the columns of every model on the maps.
+          columns: models.get(method) as PredictionColumns,
+        };
+      }),
     );
     const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
     const link = document.createElement('a');
@@ -903,46 +1198,55 @@ class Page {
     });
   }
 
-  /**
-   * Times the model's prediction of the view drawn, once the line saying so
-   * is drawn, since the runs hold the page until they end.
-   */
+  /** Times the prediction of each model on the maps, one after another. */
   private timeRuns(): void {
-    if (this.timing) {
+    const models = this.shownModels().map(({model}) => model);
+    if (!this.timing && models.length > 0) {
+      void this.timeModels(models);
+    }
+  }
+
+  /**
+   * Times models one by one. Pauses before each so that the browser can draw
+   * the progress line and the earlier times before the runs block the page.
+   */
+  private async timeModels(models: readonly Model[]): Promise<void> {
+    this.timing = true;
+    this.timings.clear();
+    this.showModels();
+    try {
+      for (const model of models) {
+        await pause();
+        this.timeModel(model);
+        this.showModels();
+      }
+    } finally {
+      this.timing = false;
+      this.showModels();
+    }
+  }
+
+  /**
+   * Times a model if it is still on a map of the view drawn. The page may have
+   * changed during the pause, and a model read from a file may have been freed.
+   */
+  private timeModel(model: Model): void {
+    const view = this.shownView();
+    if (
+      view === null ||
+      !this.shownModels().some(shown => shown.model === model)
+    ) {
       return;
     }
-    this.timing = true;
-    const line = element('timing', HTMLElement);
-    const button = element('time-runs', HTMLButtonElement);
-    line.textContent = this.messages.settingsTiming;
-    button.disabled = true;
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        const view = this.state.currentView();
-        const {sites} = this.predictionFor(view);
-        try {
-          const milliseconds = timeRuns(() => {
-            predictColumns(
-              this.data.model,
-              view.hypocenter,
-              sites,
-              view.offset,
-            );
-          });
-          line.textContent = this.messages.settingsTimed(
-            milliseconds.toFixed(2),
-            formatCount(sites.stations.length, this.language),
-          );
-        } catch (error) {
-          line.textContent = this.messages.settingsTimingFailed(
-            errorMessage(error),
-          );
-        } finally {
-          this.timing = false;
-          button.disabled = false;
-        }
+    try {
+      const {sites} = this.predictionFor(view);
+      const milliseconds = timeRuns(() => {
+        predictColumns(model, view.hypocenter, sites, view.offset);
       });
-    });
+      this.timings.set(model, {milliseconds, sites: sites.stations.length});
+    } catch (error) {
+      this.timings.set(model, {reason: errorMessage(error)});
+    }
   }
 
   /**
@@ -951,7 +1255,7 @@ class Page {
    * table, and the counts of the breakdown that choose its stations.
    */
   private watchStations(): void {
-    for (const map of Object.values(this.maps)) {
+    for (const map of this.maps) {
       onPointClick(map, number => {
         void this.state.selectStation(number);
       });
@@ -993,8 +1297,14 @@ class Page {
       const part = BREAKDOWN_PARTS.find(
         known => known === button?.dataset.part,
       );
-      const method = button?.dataset.method;
-      if (part === undefined || (method !== 'model' && method !== 'equation')) {
+      const view = this.shownView();
+      const method =
+        view === null
+          ? undefined
+          : this.panelsOf(view).rows.find(
+              row => row === button?.dataset.method,
+            );
+      if (part === undefined || method === undefined) {
         return;
       }
       this.choosePart({method, part});
@@ -1019,6 +1329,10 @@ class Page {
    * turns to the table to show them.
    */
   private choosePart(choice: BreakdownChoice | null): void {
+    const view = this.shownView();
+    if (view === null) {
+      return;
+    }
     const last = this.chosenPart?.choice;
     if (
       choice === null ||
@@ -1026,20 +1340,14 @@ class Page {
     ) {
       this.chosenPart = null;
     } else {
-      const view = this.state.currentView();
-      const {sites, model, equation} = this.predictionFor(view);
-      this.chosenPart = {
+      const stations = this.partStations(
+        view,
+        this.predictionFor(view),
+        this.panelsOf(view),
         choice,
-        stations: breakdownStations(
-          view.quake,
-          sites,
-          model,
-          equation === null ? null : toMethodClasses(equation),
-          choice.method,
-          choice.part,
-        ),
-      };
-      this.showAllWhenOutside(this.chosenPart.stations);
+      );
+      this.chosenPart = {choice, stations};
+      this.showAllWhenOutside(stations);
     }
     const chosen = this.chosenPart?.choice;
     for (const button of element(
@@ -1054,10 +1362,26 @@ class Page {
         ),
       );
     }
-    this.showChosenPart();
+    this.showChosenPart(this.panelsOf(view));
     if (chosen !== undefined) {
       this.showDetails(true, 'stations');
     }
+  }
+
+  /** Returns the stations that a count of the breakdown counts for a view. */
+  private partStations(
+    view: Readonly<PageView>,
+    prediction: Prediction,
+    panels: Panels,
+    choice: BreakdownChoice,
+  ): Set<string> {
+    return breakdownStations(
+      view.quake,
+      prediction.sites,
+      comparedClasses(prediction, panels),
+      choice.method,
+      choice.part,
+    );
   }
 
   /**
@@ -1082,16 +1406,17 @@ class Page {
    * the other stations, and leaves only the chosen stations' rows in the
    * table.
    */
-  private showChosenPart(): void {
+  private showChosenPart(panels: Panels): void {
     const chosen = this.chosenPart;
     element('station-filter', HTMLElement).hidden = chosen === null;
     if (chosen !== null) {
       element('station-filter-text', HTMLElement).textContent = chosenPartText(
         chosen.choice,
+        method => this.nameOf(method),
         this.messages,
       );
     }
-    for (const map of Object.values(this.maps)) {
+    for (const map of this.mapsFor(panels.maps)) {
       fadeOtherPoints(map, chosen?.stations ?? null);
     }
     this.filterStations();
@@ -1109,14 +1434,15 @@ class Page {
       details.dataset.part = part;
     }
     this.markDetailControls();
-    if (open) {
-      const view = this.state.currentView();
+    const view = this.shownView();
+    if (open && view !== null) {
       this.showStationTable(
         view,
         stationClasses(
           view,
           this.predictionFor(view),
-          panelsFor(view.mode, view.hypocenter.depth, view.showEquation),
+          this.panelsOf(view),
+          method => this.nameOf(method),
           this.messages,
         ),
       );
@@ -1159,19 +1485,44 @@ class Page {
   }
 
   /**
-   * Wires the controls of the maps: the tabs, the equation's check box, the
-   * extent buttons, and the width of the window.
+   * Wires the controls of the maps: the headings, which are drawn anew with
+   * the page, the extent buttons, and the width of the window.
    */
   private watchMaps(): void {
-    for (const button of mapTabs()) {
-      button.addEventListener('click', () => {
-        // Each tab's data-method in index.html names a method.
-        void this.state.showMap(button.dataset.method as Method);
-      });
-    }
-    const showEquation = element('show-equation', HTMLInputElement);
-    showEquation.addEventListener('change', () => {
-      void this.state.setShowEquation(showEquation.checked);
+    const caption = element('map-headings', HTMLElement);
+    caption.addEventListener('click', event => {
+      const place = controlAt(caption, event.target);
+      const edit = place === null ? null : editOf(place);
+      if (edit !== null) {
+        this.editLayout(edit);
+      } else if (place?.control === 'tab') {
+        const view = this.shownView();
+        if (view !== null) {
+          const {maps} = this.panelsOf(view);
+          void this.state.showMap(maps[place.position]);
+        }
+      }
+    });
+    caption.addEventListener('change', event => {
+      const place = controlAt(caption, event.target);
+      const select = event.target;
+      const view = this.shownView();
+      if (
+        place !== null &&
+        select instanceof HTMLSelectElement &&
+        view !== null
+      ) {
+        const {maps} = this.panelsOf(view);
+        this.editLayout({
+          kind: 'replace',
+          position: place.position,
+          // renderHeadings gives each option a method as its value.
+          method: select.value as Method,
+        });
+        // The map keeps its method while the model chosen loads, and so does
+        // its heading.
+        select.value = maps[place.position];
+      }
     });
     for (const extent of ['near', 'all'] as const) {
       element(`view-${extent}`, HTMLButtonElement).addEventListener(
@@ -1185,6 +1536,16 @@ class Page {
     this.phone.addEventListener('change', () => {
       void this.state.render();
     });
+  }
+
+  /** Edits the layout of the view drawn, whose headings are on screen. */
+  private editLayout(edit: LayoutEdit): void {
+    const view = this.shownView();
+    if (view === null) {
+      return;
+    }
+    void this.state.editLayout(edit, this.choicesOf(view));
+    this.asked = {edit, layout: this.state.currentView().layout};
   }
 
   /** Wires the dialog that lists the quakes and searches them. */
@@ -1361,13 +1722,35 @@ class Page {
   }
 
   /**
-   * Returns the predictions of both methods for the hypocenter of a view:
+   * Returns the predictions of the methods shown for the hypocenter of a view:
    * at the stations operating at the chosen quake, or for a scenario at the
    * stations of the station list in operation. A quake as recorded keeps its
    * predictions; a scenario keeps only the last ones. A new offset drops them
    * all.
    */
   private predictionFor(view: Readonly<PageView>): Prediction {
+    const prediction = this.keptPredictionFor(view);
+    for (const method of this.panelsOf(view).rows) {
+      if (method !== 'equation' && !prediction.models.has(method)) {
+        prediction.models.set(
+          method,
+          predictColumns(
+            this.modelOf(method),
+            view.hypocenter,
+            prediction.sites,
+            view.offset,
+          ),
+        );
+      }
+    }
+    return prediction;
+  }
+
+  /**
+   * Returns the prediction kept for the hypocenter of a view, or a new one that
+   * has no model's columns yet.
+   */
+  private keptPredictionFor(view: Readonly<PageView>): KeptPrediction {
     const {quake, hypocenter} = view;
     if (view.offset !== this.keptOffset) {
       this.predictions.clear();
@@ -1375,22 +1758,18 @@ class Page {
       this.keptOffset = view.offset;
     }
     if (view.mode === 'past') {
-      let prediction = this.predictions.get(quake.id);
+      let prediction = this.predictions.get(quake);
       if (prediction === undefined) {
         const sites = quakeSites(this.data.stations, siteArv(this.data), quake);
-        prediction = this.predictAt(hypocenter, sites, view.offset);
-        this.predictions.set(quake.id, prediction);
+        prediction = withoutModels(hypocenter, sites);
+        this.predictions.set(quake, prediction);
       }
       return prediction;
     }
     if (this.entered?.hypocenter === hypocenter) {
       return this.entered.prediction;
     }
-    const prediction = this.predictAt(
-      hypocenter,
-      this.scenarioSites(),
-      view.offset,
-    );
+    const prediction = withoutModels(hypocenter, this.scenarioSites());
     this.entered = {hypocenter, prediction};
     return prediction;
   }
@@ -1408,59 +1787,51 @@ class Page {
   }
 
   /**
-   * Predicts both methods for a hypocenter at sites. The equation is computed
-   * only down to its depth limit.
-   */
-  private predictAt(
-    hypocenter: Hypocenter,
-    sites: SiteSet,
-    offset: number,
-  ): Prediction {
-    return {
-      sites,
-      model: predictColumns(this.data.model, hypocenter, sites, offset),
-      equation: equationComputed(hypocenter.depth)
-        ? attenuation(hypocenter, sites)
-        : null,
-    };
-  }
-
-  /**
    * Draws the whole page from its state. What can fail is worked out before
    * the page changes, so a failed draw leaves the last one in place.
    */
   private draw(view: Readonly<PageView>): void {
     const {hypocenter} = view;
     const messages = this.messages;
+    const nameOf = (method: Method) => this.nameOf(method);
     const prediction = this.predictionFor(view);
-    const results = pageResults(view, prediction);
-    const {panels} = results;
-    showPoints(
-      this.maps.model,
-      predictedPoints(prediction.sites, prediction.model),
-    );
-    showPoints(this.maps.equation, equationPoints(prediction));
-    showPoints(this.maps.observed, this.observedPointsOf(view));
-    for (const map of Object.values(this.maps)) {
+    const panels = this.panelsOf(view);
+    const results = pageResults(view, prediction, panels);
+    for (const [slot, map] of this.mapsFor(panels.maps).entries()) {
+      const method = panels.maps[slot];
+      showPoints(
+        map,
+        method === 'observed'
+          ? this.observedPointsOf(view)
+          : methodPoints(prediction, method),
+      );
       showEpicenter(map, hypocenter, messages.epicenter);
+      map
+        .getContainer()
+        .setAttribute('aria-label', messages.mapLabel(nameOf(method)));
     }
+    this.showHeadings(view, panels);
     showMaps(this.maps, this.group, panels, view.shownMap, this.phone.matches);
-    const classes = stationClasses(view, prediction, panels, messages);
+    const classes = stationClasses(view, prediction, panels, nameOf, messages);
     if (this.isNewSource(view)) {
       // A new quake, mode, or hypocenter starts with every station in the
       // table and on the maps.
       element('station-search', HTMLInputElement).value = '';
       this.chosenPart = null;
-    } else if (
-      this.chosenPart !== null &&
-      (!panels.rows.includes(this.chosenPart.choice.method) ||
-        view.offset !== this.drawnSource?.offset)
-    ) {
-      // Hiding the equation takes away the counts it had, and a new offset
-      // changes the model's.
-      this.chosenPart = null;
+    } else if (this.chosenPart !== null) {
+      // A method without a map has no counts, and a new offset changes the
+      // models'. Which stations are compared depends on the maps shown.
+      const {choice} = this.chosenPart;
+      this.chosenPart =
+        panels.rows.includes(choice.method) &&
+        view.offset === this.drawnView?.offset
+          ? {
+              choice,
+              stations: this.partStations(view, prediction, panels, choice),
+            }
+          : null;
     }
-    this.showChosenPart();
+    this.showChosenPart(panels);
     this.showChosenStation(view, classes);
     element('settings-sites', HTMLElement).textContent = messages.settingsSites(
       formatCount(prediction.sites.stations.length, this.language),
@@ -1480,6 +1851,7 @@ class Page {
       panels,
       results.comparison,
       results.counts,
+      nameOf,
       messages,
       view.language,
     );
@@ -1489,26 +1861,69 @@ class Page {
       results.comparison,
       results.counts,
       this.chosenPart?.choice ?? null,
+      nameOf,
       messages,
       view.language,
     );
-    const comparison =
-      panels.scoring === 'comparison' ? results.comparison : null;
+    // Without a row there is no score for the note and the breakdown.
+    const comparison = panels.rows.length > 0 ? results.comparison : null;
     const comparedLine = element('compared-note', HTMLElement);
     comparedLine.hidden = comparison === null;
     comparedLine.textContent =
       comparison === null ? '' : comparedNote(comparison, messages);
     this.showDetailParts(comparison !== null, messages);
-    this.showEquation(results);
+    this.showEquation(view, results.equationRange);
     this.showQuake(view);
-    this.updateExtent(view, panels.maps.includes('equation'));
+    this.updateExtent(view, panels);
+    this.showModels();
+    for (const input of offsetInputs()) {
+      input.checked = Number(input.value) === view.offset;
+    }
     element('progress', HTMLElement).hidden = true;
     element('results', HTMLElement).hidden = false;
+    if (this.asked?.layout === view.layout) {
+      if (this.data.local === null) {
+        storeLayout(browserStorage(), view.layout);
+      }
+      this.asked = null;
+    }
+  }
+
+  /** Returns the maps in the slots that methods from left to right take. */
+  private mapsFor(methods: readonly Method[]): MapLibreMap[] {
+    return this.maps.slice(0, methods.length);
+  }
+
+  /**
+   * Draws the headings anew. The focus follows an edit when this draws it, and
+   * otherwise stays on its control; the focus elsewhere on the page is left.
+   */
+  private showHeadings(view: Readonly<PageView>, panels: Panels): void {
+    const caption = element('map-headings', HTMLElement);
+    const focused = controlAt(caption, document.activeElement);
+    const {headings, addable} = headingsOf(view.layout, this.choicesOf(view));
+    renderHeadings(
+      caption,
+      headings,
+      addable,
+      tabbedMap(panels, view.shownMap),
+      method => this.nameOf(method),
+      this.messages,
+    );
+    caption.inert = false;
+    if (focused !== null) {
+      focusControl(
+        caption,
+        this.asked?.layout === view.layout
+          ? focusAfter(this.asked.edit, headings)
+          : focused,
+      );
+    }
   }
 
   /** Returns whether the view has another quake, mode, or hypocenter. */
   private isNewSource(view: Readonly<PageView>): boolean {
-    const drawn = this.drawnSource;
+    const drawn = this.drawnView;
     return (
       drawn === null ||
       drawn.quake !== view.quake ||
@@ -1519,11 +1934,25 @@ class Page {
 
   /**
    * Chooses the extent for a new quake, mode, or hypocenter and fits the maps
-   * to it, or fits them again when the points they take in change.
+   * to it, or fits them again when the points they take in change or the maps
+   * get narrower.
    */
-  private updateExtent(view: Readonly<PageView>, equationShown: boolean): void {
+  private updateExtent(view: Readonly<PageView>, panels: Panels): void {
     const {quake, hypocenter} = view;
-    if (this.isNewSource(view)) {
+    const newSource = this.isNewSource(view);
+    const last = this.drawnView === null ? null : this.panelsOf(this.drawnView);
+    // The view of all points takes in the points of every prediction shown,
+    // which new data and a new offset change. Each map more leaves less room
+    // for the others, but not on a phone.
+    const refit =
+      this.dataChanged ||
+      last === null ||
+      view.offset !== this.drawnView?.offset ||
+      !sameMethods(last.rows, panels.rows) ||
+      (!this.phone.matches && panels.maps.length > last.maps.length);
+    this.drawnView = view;
+    this.dataChanged = false;
+    if (newSource) {
       // A scenario opens on all points, as it may reach far from the near
       // view of the quake it started from.
       this.extent =
@@ -1531,40 +1960,31 @@ class Page {
           ? 'all'
           : 'near';
       this.fitExtent();
-    } else if (
-      this.extent === 'all' &&
-      (equationShown !== this.drawnEquation || this.pointsChanged)
-    ) {
-      // The view of all points takes in the equation's points while shown,
-      // and the points of new data.
+    } else if (this.extent === 'all' && refit) {
       this.fitExtent();
     }
-    this.drawnSource = view;
-    this.drawnEquation = equationShown;
-    this.pointsChanged = false;
   }
 
   /**
-   * Shows the equation's check box, the reason it is off, the note on the ARV,
-   * and the range line of the methods.
+   * Shows why the equation of the layout has no map, the note on the ARV, and
+   * the range line of the methods.
    */
-  private showEquation(results: Results): void {
+  private showEquation(
+    view: Readonly<PageView>,
+    equationRange: Results['equationRange'],
+  ): void {
     const messages = this.messages;
-    const {panels, equationRange} = results;
-    const check = element('show-equation', HTMLInputElement);
-    check.checked = panels.equationToggle === 'on';
-    check.disabled = panels.equationToggle === 'disabled';
     const note = element('equation-note', HTMLElement);
-    note.textContent = equationNote(panels, messages) ?? '';
+    note.textContent =
+      equationNote(
+        view.layout,
+        equationComputed(view.hypocenter.depth),
+        messages,
+      ) ?? '';
     note.hidden = note.textContent === '';
-    const both = panels.rows.includes('equation');
-    element('arv-note', HTMLElement).textContent = this.data.usesArv
-      ? both
-        ? messages.arvTableBoth
-        : messages.arvTableModel
-      : both
-        ? messages.arvFixedBoth
-        : messages.arvFixedModel;
+    element('arv-note', HTMLElement).textContent = this.data.local?.usesArv
+      ? messages.arvTable
+      : messages.arvFixed;
     element('methods-range', HTMLElement).textContent =
       equationRange === null
         ? messages.methodsRangeSkipped
@@ -1627,7 +2047,7 @@ class Page {
         : this.stationsByNumber.get(view.station);
     const chosenAnew = view.station !== this.ringed;
     this.ringed = view.station;
-    for (const map of Object.values(this.maps)) {
+    for (const map of this.mapsFor(classes.maps)) {
       showChosenStation(map, station ?? null);
     }
     const card = element('station-card', HTMLElement);
@@ -1638,8 +2058,8 @@ class Page {
     const row = stationRow(
       station,
       classes.sites,
-      classes.model,
-      classes.equation,
+      classes.maps,
+      classes.classes,
       classes.observations,
     );
     element('station-name', HTMLElement).textContent = row.name;
@@ -1648,7 +2068,10 @@ class Page {
         const item = create('span', '', 'station-class');
         item.append(
           create('span', column.label, column.className),
-          create('b', classText(row[column.method] ?? -1, classes.messages)),
+          create(
+            'b',
+            classText(row.classes.get(column.method) ?? -1, classes.messages),
+          ),
         );
         return item;
       }),
@@ -1675,7 +2098,8 @@ class Page {
   /**
    * Fills the table of stations, or only marks the chosen station when the
    * classes are the ones already in it. Filled again, the table keeps the
-   * focus on the station that had it.
+   * focus on the station that had it, at the same height in its box. The page
+   * does not scroll, since the reader may have moved on while a model loaded.
    */
   private showStationTable(
     view: Readonly<PageView>,
@@ -1683,18 +2107,23 @@ class Page {
   ): void {
     const list = element('station-list', HTMLElement);
     if (this.tabled === null || !sameClasses(this.tabled, classes)) {
-      const focused = document.activeElement;
-      const focusedNumber =
-        focused instanceof HTMLElement && list.contains(focused)
-          ? (focused.dataset.number ?? null)
-          : null;
+      const active = document.activeElement;
+      const focused =
+        active instanceof HTMLElement && list.contains(active) ? active : null;
+      const top = focused === null ? 0 : topInBox(focused);
       list.replaceChildren(...this.stationTable(classes));
       this.tabled = classes;
       this.filterStations();
-      if (focusedNumber !== null) {
-        list
-          .querySelector<HTMLElement>(`[data-number="${focusedNumber}"]`)
-          ?.focus();
+      if (focused !== null) {
+        const again = list.querySelector<HTMLElement>(
+          `[data-number="${focused.dataset.number}"]`,
+        );
+        if (again?.checkVisibility()) {
+          again.focus({preventScroll: true});
+          again
+            .closest<HTMLElement>('.stations')
+            ?.scrollBy(0, topInBox(again) - top);
+        }
       }
     }
     for (const button of list.querySelectorAll<HTMLElement>(
@@ -1714,8 +2143,8 @@ class Page {
     const {messages} = classes;
     const rows = stationRows(
       classes.sites,
-      classes.model,
-      classes.equation,
+      classes.maps,
+      classes.classes,
       classes.observations,
     );
     if (rows.length === 0) {
@@ -1745,9 +2174,9 @@ class Page {
       noMatch,
       create(
         'p',
-        classes.observations === null
-          ? messages.stationsLegendScenario
-          : messages.stationsLegend,
+        classes.maps.includes('observed')
+          ? messages.stationsLegend
+          : messages.stationsLegendScenario,
         'stations-note stations-legend',
       ),
     ];
@@ -1814,7 +2243,10 @@ class Page {
     tableRow.append(nameCell);
     for (const column of classes.columns) {
       tableRow.append(
-        create('td', classText(row[column.method] ?? -1, classes.messages)),
+        create(
+          'td',
+          classText(row.classes.get(column.method) ?? -1, classes.messages),
+        ),
       );
     }
     return tableRow;
@@ -1827,23 +2259,22 @@ class Page {
       : observedPoints(view.quake, this.stationsByNumber);
   }
 
-  /** Returns the box of the chosen extent around the current hypocenter. */
-  private extentBounds(): Bounds {
-    const view = this.state.currentView();
+  /** Returns the box of the chosen extent around the hypocenter of a view. */
+  private extentBounds(view: Readonly<PageView>): Bounds {
     const {hypocenter} = view;
     if (this.extent === 'near') {
       // The fixed near views belong to the quakes as recorded.
       return nearView(hypocenter, view.mode === 'past' ? view.quake.id : null);
     }
     const prediction = this.predictionFor(view);
+    // The observed points count without a map too, so that closing it does
+    // not move the others.
     const features = [
-      ...predictedPoints(prediction.sites, prediction.model).features,
       ...this.observedPointsOf(view).features,
+      ...this.panelsOf(view).rows.flatMap(
+        method => methodPoints(prediction, method).features,
+      ),
     ];
-    const {maps} = panelsFor(view.mode, hypocenter.depth, view.showEquation);
-    if (maps.includes('equation')) {
-      features.push(...equationPoints(prediction).features);
-    }
     return allView(
       features.map(feature => {
         const [longitude, latitude] = feature.geometry.coordinates;
@@ -1861,20 +2292,22 @@ const i18n = new I18n({
   storage: browserStorage(),
 });
 
-/** The failure last shown, written from the messages of the page. */
-let failure: ((messages: Messages) => string) | null = null;
+/** The lines last shown for what loads or failed, or null for none yet. */
+let progress: ((messages: Messages) => string[]) | null = null;
 
-/** Shows why the page has no data, in place of the loading line. */
-function showFailure(text: (messages: Messages) => string): void {
-  failure = text;
-  showFailureText();
+/** Shows lines on what loads or failed, in place of the loading line. */
+function showProgress(lines: (messages: Messages) => string[]): void {
+  progress = lines;
+  showProgressText();
   element('progress', HTMLElement).hidden = false;
 }
 
-/** Writes the failure last shown, if any, in the page's language. */
-function showFailureText(): void {
-  if (failure !== null) {
-    element('progress', HTMLElement).replaceChildren(failure(i18n.messages));
+/** Writes the lines last shown, if any, in the page's language. */
+function showProgressText(): void {
+  if (progress !== null) {
+    element('progress', HTMLElement).replaceChildren(
+      ...progress(i18n.messages).map(line => create('p', line)),
+    );
   }
 }
 
@@ -1940,17 +2373,11 @@ function showFrame(): void {
   reserveSpace(sticky, space => {
     document.documentElement.style.setProperty('--sticky-space', `${space}px`);
   });
-  const equationCheck = element('show-equation', HTMLInputElement).closest(
-    'label',
-  );
-  if (equationCheck !== null) {
-    equationCheck.hidden = false;
-  }
 }
 
-/** The maps of the methods, synced as one group. */
+/** The maps of the slots of index.html, synced as one group. */
 interface Maps {
-  maps: Record<Method, MapLibreMap>;
+  maps: MapLibreMap[];
   group: MapGroup;
   /** Redraws the attribution of each map in the page's language. */
   attributions: Array<() => void>;
@@ -1958,39 +2385,76 @@ interface Maps {
   ready: Promise<void>;
 }
 
-/** Creates the maps of the methods and syncs their views. */
 function createMaps(): Maps {
-  const maps: Record<Method, MapLibreMap> = {
-    model: createMap(element('map-model', HTMLElement)),
-    equation: createMap(element('map-equation', HTMLElement)),
-    observed: createMap(element('map-observed', HTMLElement)),
-  };
-  const all = Object.values(maps);
+  const maps = [
+    ...document.querySelectorAll<HTMLElement>('#plots .plot[data-slot] .map'),
+  ].map(container => createMap(container));
   return {
     maps,
-    group: syncMaps(all),
-    attributions: all.map(map =>
+    group: syncMaps(maps),
+    attributions: maps.map(map =>
       addAttribution(map, () => i18n.messages.baseMapAttribution, openSources),
     ),
-    ready: Promise.all(all.map(map => whenLoaded(map))).then(() => {}),
+    ready: Promise.all(maps.map(map => whenLoaded(map))).then(() => {}),
   };
+}
+
+/**
+ * Shows the empty maps of a layout and its headings while the data loads.
+ * @param models The served models, or null until they are known; the name of a
+ *     model is empty until then.
+ */
+function showLoadingMaps(
+  maps: readonly MapLibreMap[],
+  group: MapGroup,
+  layout: readonly Method[],
+  models: readonly ModelEntry[] | null,
+  phone: boolean,
+): void {
+  const {messages, language} = i18n;
+  const panels = panelsFor('past', layout);
+  const shown = tabbedMap(panels, LOCAL_MODEL);
+  showMaps(maps, group, panels, shown, phone);
+  const {headings, addable} = headingsOf(
+    layout,
+    // A method on no map keeps the room of the button that adds one.
+    models === null
+      ? [...layout, LOCAL_MODEL]
+      : allMethods(models, /* hasLocal= */ false),
+  );
+  renderHeadings(
+    element('map-headings', HTMLElement),
+    headings,
+    addable,
+    shown,
+    method =>
+      models === null && modelId(method) !== null
+        ? ''
+        : methodName(method, models ?? [], messages, language),
+    messages,
+  );
 }
 
 async function main(): Promise<void> {
   showFrame();
   const {maps, group, attributions, ready} = createMaps();
   let page: Page | null = null;
+  const storage = browserStorage();
+  let layout = readLoadingLayout(storage) ?? LOADING_LAYOUT;
+  let models: ModelEntry[] | null = null;
   const phone = matchMedia(PHONE_QUERY);
-  const showLoadingMaps = () => {
-    if (page === null) {
-      showMaps(maps, group, LOADING_PANELS, 'model', phone.matches);
+  const showLoading = () => {
+    // The first draw shows the results.
+    if (element('results', HTMLElement).hidden) {
+      showLoadingMaps(maps, group, layout, models, phone.matches);
     }
   };
-  showLoadingMaps();
-  phone.addEventListener('change', showLoadingMaps);
+  showLoading();
+  phone.addEventListener('change', showLoading);
   i18n.onChange(() => {
     showStaticText(i18n);
-    showFailureText();
+    showProgressText();
+    showLoading();
     for (const draw of attributions) {
       draw();
     }
@@ -2016,15 +2480,25 @@ async function main(): Promise<void> {
   await init();
   const index = await loadDataIndex(indexFetcher);
   if (index === null) {
-    showFailure(messages => messages.noData);
+    showProgress(messages => [messages.noData]);
     return;
   }
-  page = new Page(await loadData(index), maps, group, ready, i18n);
+  models = index.models;
+  layout =
+    readLayout(storage, allMethods(models, /* hasLocal= */ false)) ??
+    defaultLayout(models);
+  showLoading();
+  const store = new ModelStore(entry => openModel(entry));
+  // The models load beside the data. The page waits for them, and tells why
+  // when one fails again.
+  store.load(servedModels(models, layout)).catch(() => {});
+  const data = await loadData(index);
+  page = new Page(data, store, layout, maps, group, ready, i18n);
   await page.start();
 }
 
 main().catch((error: unknown) => {
   // The page is still hidden when the failure comes before the messages.
   document.documentElement.classList.remove('loading');
-  showFailure(messages => messages.loadFailed(errorMessage(error)));
+  showProgress(messages => [messages.loadFailed(errorMessage(error))]);
 });

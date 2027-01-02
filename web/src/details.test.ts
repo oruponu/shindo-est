@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {MethodClasses} from './compare';
+import {Classes, MethodClasses} from './compare';
 import {
   classText,
   matchesStationName,
@@ -11,6 +11,7 @@ import {
   stationRows,
 } from './details';
 import {STATUS_OK, STATUS_OUT_OF_SCOPE} from './intensity';
+import type {Method, PredictedMethod} from './layout';
 import {ja} from './locales/ja';
 import {SiteSet} from './sites';
 import {Station} from './stations';
@@ -38,12 +39,26 @@ function classes(values: number[]): MethodClasses {
   };
 }
 
+function withModel(
+  model: MethodClasses,
+  equation: MethodClasses | null = null,
+): Classes {
+  const methods = new Map<PredictedMethod, MethodClasses>([['model:a', model]]);
+  if (equation !== null) {
+    methods.set('equation', equation);
+  }
+  return methods;
+}
+
+const THREE: readonly Method[] = ['observed', 'model:a', 'equation'];
+const NO_OBSERVATIONS: ReadonlyMap<string, number> = new Map();
+
 describe('stationRows', () => {
   it('lists the highest observed classes first, then the highest predicted', () => {
     const rows = stationRows(
       sites([station('a'), station('b'), station('c'), station('d')]),
-      classes([3, 5, 4, 6]),
-      classes([2, 4, 4, 5]),
+      THREE,
+      withModel(classes([3, 5, 4, 6]), classes([2, 4, 4, 5])),
       new Map([
         ['a', 5],
         ['b', 5],
@@ -54,37 +69,85 @@ describe('stationRows', () => {
     expect(rows[0]).toEqual({
       number: 'c',
       name: 'c',
-      model: 4,
-      equation: 4,
-      observed: 6,
+      classes: new Map<Method, number>([
+        ['observed', 6],
+        ['model:a', 4],
+        ['equation', 4],
+      ]),
     });
-    expect(rows[3].observed).toBe(-1);
+    expect(rows[3].classes.get('observed')).toBe(-1);
   });
 
   it('orders by prediction when nothing is observed', () => {
     const rows = stationRows(
       sites([station('a'), station('b'), station('c')]),
-      classes([2, 4, 4]),
-      classes([1, 1, 3]),
-      null,
+      ['model:a', 'equation'],
+      withModel(classes([2, 4, 4]), classes([1, 1, 3])),
+      new Map([['a', 9]]),
     );
     expect(rows.map(row => row.number)).toEqual(['c', 'b', 'a']);
-    expect(rows[0].observed).toBeNull();
+    expect(rows[0].classes.has('observed')).toBe(false);
+  });
+
+  it('follows the order of the maps in its columns and its sorting', () => {
+    const rows = stationRows(
+      sites([station('a'), station('b'), station('c'), station('d')]),
+      ['equation', 'model:b', 'observed', 'model:a'],
+      new Map<PredictedMethod, MethodClasses>([
+        ['model:a', classes([9, 1, 1, 1])],
+        ['model:b', classes([1, 3, 2, 2])],
+        ['equation', classes([4, 5, 5, 5])],
+      ]),
+      new Map([['d', 1]]),
+    );
+    expect(rows.map(row => row.number)).toEqual(['d', 'b', 'c', 'a']);
+    expect([...rows[0].classes]).toEqual([
+      ['equation', 5],
+      ['model:b', 2],
+      ['observed', 1],
+      ['model:a', 1],
+    ]);
+  });
+
+  it('orders stations of the same classes by number', () => {
+    const rows = stationRows(
+      sites([station('b'), station('a')]),
+      ['model:a'],
+      withModel(classes([2, 2])),
+      NO_OBSERVATIONS,
+    );
+    expect(rows.map(row => row.number)).toEqual(['a', 'b']);
   });
 
   it('leaves out stations where every class is below 1', () => {
     const rows = stationRows(
       sites([station('a'), station('b')]),
-      classes([0, 1]),
-      classes([0, -1]),
+      THREE,
+      withModel(classes([0, 1]), classes([0, -1])),
       new Map([['a', 0]]),
     );
     expect(rows.map(row => row.number)).toEqual(['b']);
   });
 
+  it('takes no class from a method without a map', () => {
+    const rows = stationRows(
+      sites([station('a'), station('b')]),
+      ['model:a'],
+      withModel(classes([2, 0]), classes([0, 5])),
+      new Map([['b', 4]]),
+    );
+    expect(rows.map(row => row.number)).toEqual(['a']);
+    expect([...rows[0].classes.keys()]).toEqual(['model:a']);
+  });
+
   it('has no equation column where the equation is not computed', () => {
-    const rows = stationRows(sites([station('a')]), classes([2]), null, null);
-    expect(rows[0].equation).toBeNull();
+    const rows = stationRows(
+      sites([station('a')]),
+      ['model:a'],
+      withModel(classes([2])),
+      NO_OBSERVATIONS,
+    );
+    expect(rows[0].classes.has('equation')).toBe(false);
   });
 
   it('gives no class where a method did not run', () => {
@@ -92,11 +155,15 @@ describe('stationRows', () => {
     model.status[0] = STATUS_OUT_OF_SCOPE;
     const rows = stationRows(
       sites([station('a')]),
-      model,
-      classes([-1]),
+      THREE,
+      withModel(model, classes([-1])),
       new Map([['a', 2]]),
     );
-    expect(rows[0]).toMatchObject({model: -1, equation: -1, observed: 2});
+    expect([...rows[0].classes]).toEqual([
+      ['observed', 2],
+      ['model:a', -1],
+      ['equation', -1],
+    ]);
   });
 });
 
@@ -105,16 +172,17 @@ describe('stationRow', () => {
     const row = stationRow(
       station('z'),
       sites([station('a')]),
-      classes([3]),
-      null,
+      ['observed', 'model:a'],
+      withModel(classes([3])),
       new Map([['z', 4]]),
     );
     expect(row).toEqual({
       number: 'z',
       name: 'z',
-      model: -1,
-      equation: null,
-      observed: 4,
+      classes: new Map<Method, number>([
+        ['observed', 4],
+        ['model:a', -1],
+      ]),
     });
   });
 
@@ -122,9 +190,9 @@ describe('stationRow', () => {
     const row = stationRow(
       station('a', 'Town\uff0a'),
       sites([station('a')]),
-      classes([3]),
-      null,
-      null,
+      ['model:a'],
+      withModel(classes([3])),
+      NO_OBSERVATIONS,
     );
     expect(row.name).toBe('Town');
   });

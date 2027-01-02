@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * @fileoverview The attenuation relation the page compares the model with.
+ * @fileoverview The attenuation relation the page compares the models with.
  *
  * The peak ground velocity on Vs 600 m/s bedrock follows Si and Midorikawa
  * (1999) with the crustal coefficient for every quake, Mw = Mj - 0.171, and
@@ -20,7 +20,7 @@
  * inside it.
  *
  * The magnitude, the depth, and the logarithms of the hypocentral distance
- * and the ARV pass through float32, as the model's features do in training,
+ * and the ARV pass through float32, as the models' features do in training,
  * so that the results match the reference implementation the tests' expected
  * values come from (fixtures/equation/README.md).
  */

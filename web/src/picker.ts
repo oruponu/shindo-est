@@ -9,9 +9,10 @@
 import {Quake} from './quake';
 
 /**
- * The last year of the data the hosted model was trained on. Quakes up to its
- * end are listed apart, as they cannot show the accuracy on unseen quakes.
- * Review it, and the chooser's group titles, when the model changes.
+ * The last year of the training period of the hosted models. Quakes up to the
+ * end of that year are listed apart, as they cannot be used to assess the
+ * accuracy on unseen quakes. Review this year, and the chooser's group titles,
+ * when the models change.
  */
 export const TRAINING_END_YEAR = 2024;
 

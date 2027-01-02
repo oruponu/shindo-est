@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * @fileoverview Writes the predictions as CSV, for checking them against
- * another wrapper of the model.
+ * @fileoverview Writes the predictions as CSV, for comparing them with those
+ * of another wrapper of the models.
  */
 
 import {SiteSet} from './sites';
@@ -25,34 +25,71 @@ export interface PredictionColumns {
   regression: Float64Array;
 }
 
+/** A model's identifiers, and its station terms and predictions at the sites. */
+export interface ModelPrediction {
+  /** The id of a served model in the data index, or 'local'. */
+  id: string;
+  /** The model_id of the manifest. */
+  modelId: string;
+  /** The station term of each site, as given to the model. */
+  stationTerm: Float64Array;
+  columns: PredictionColumns;
+}
+
 const HEADER =
-  'number,latitude,longitude,arv,status,intensity_class,instrumental,' +
-  'probability,regression';
+  'model,model_id,number,latitude,longitude,arv,station_term,status,' +
+  'intensity_class,instrumental,probability,regression';
 
 /**
- * Returns one line per site with its inputs and predictions. Numbers are
- * written as String() writes them, the shortest text that reads back as the
- * same number, and a missing value as NaN.
+ * Returns the text as a CSV field, quoted only if it holds a comma, a double
+ * quote, or a line break.
+ */
+function textField(text: string): string {
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+/**
+ * Returns the text, with an apostrophe in front if a spreadsheet could take it
+ * for a formula. NFKC turns full-width signs into ASCII ones, so they count too.
+ */
+function withoutFormula(text: string): string {
+  return /^\s*[=+\-@]/.test(text.normalize('NFKC')) ? `'${text}` : text;
+}
+
+/**
+ * Returns one record per model and site with the inputs and predictions, model
+ * by model. Numbers are written as String() writes them, so that they read back
+ * as the same numbers. A missing value is written as NaN, except for a missing
+ * intensity class, which is written as -1.
  */
 export function predictionCsv(
   sites: SiteSet,
-  prediction: PredictionColumns,
+  predictions: readonly ModelPrediction[],
 ): string {
   const lines = [HEADER];
-  sites.stations.forEach((station, index) => {
-    const values = [
-      sites.latitude[index],
-      sites.longitude[index],
-      sites.arv[index],
-      prediction.status[index],
-      prediction.intensityClass[index],
-      prediction.instrumental[index],
-      prediction.probability[index],
-      prediction.regression[index],
-    ];
-    lines.push(
-      [station.number, ...values.map(value => String(value))].join(','),
-    );
-  });
+  for (const {id, modelId, stationTerm, columns} of predictions) {
+    // The model_id of a file that the user loads may look like a formula.
+    const safeModelId = withoutFormula(modelId);
+    sites.stations.forEach((station, index) => {
+      const texts = [id, safeModelId, station.number];
+      const numbers = [
+        sites.latitude[index],
+        sites.longitude[index],
+        sites.arv[index],
+        stationTerm[index],
+        columns.status[index],
+        columns.intensityClass[index],
+        columns.instrumental[index],
+        columns.probability[index],
+        columns.regression[index],
+      ];
+      lines.push(
+        [
+          ...texts.map(text => textField(text)),
+          ...numbers.map(value => String(value)),
+        ].join(','),
+      );
+    });
+  }
   return lines.join('\n') + '\n';
 }

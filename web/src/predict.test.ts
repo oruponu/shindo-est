@@ -158,12 +158,11 @@ describe('predictColumns', () => {
     'uses the terms of a station term model read from a file, %s',
     (_, manifestOf) => {
       // As the page joins a model file read by the user, without an ARV table.
-      const served = openModel('bundle');
       const model = openModel('station-term-bundle');
       try {
         const data: PageData<Model> = {
-          model: served,
-          usesArv: false,
+          models: [],
+          local: null,
           arvTable: null,
           stations: STATIONS,
           stationListDate: null,
@@ -178,20 +177,63 @@ describe('predictColumns', () => {
           }),
         });
         expect(joined.waiting).toBeNull();
-        expect(joined.data.model).toBe(model);
+        expect(joined.data.local?.model).toBe(model);
         const sites = scenarioSites(joined.data.stations, siteArv(joined.data));
-        const {columns, stationTerm} = predictAndCapture(
-          joined.data.model,
-          sites,
-        );
+        const {columns, stationTerm} = predictAndCapture(model, sites);
         expect(stationTerm).toEqual([0.4, -0.3, 0]);
         expect(columns).toEqual(plain(predictWith(model, [0.4, -0.3, 0])));
       } finally {
         model.free();
-        served.free();
       }
     },
   );
+
+  it('asks a model without the station term for none', () => {
+    const model = openModel('bundle');
+    const lookUp = vi.spyOn(model, 'stationTerm');
+    try {
+      const {stationTerm} = predictAndCapture(model, sitesOf(STATIONS));
+      expect(stationTerm).toEqual([0, 0, 0]);
+      expect(lookUp).not.toHaveBeenCalled();
+    } finally {
+      model.free();
+    }
+  });
+
+  it('looks the station terms up once for each set of sites', () => {
+    const model = openModel('station-term-bundle');
+    const lookUp = vi.spyOn(model, 'stationTerm');
+    try {
+      const sites = sitesOf(STATIONS);
+      predictAndCapture(model, sites);
+      expect(predictAndCapture(model, sites).stationTerm).toEqual([
+        0.4, -0.3, 0,
+      ]);
+      expect(lookUp).toHaveBeenCalledTimes(STATIONS.length);
+      const others = sitesOf([...STATIONS].reverse());
+      expect(predictAndCapture(model, others).stationTerm).toEqual([
+        0, -0.3, 0.4,
+      ]);
+      expect(lookUp).toHaveBeenCalledTimes(2 * STATIONS.length);
+    } finally {
+      model.free();
+    }
+  });
+
+  it('looks them up apart for each model at the same sites', () => {
+    const first = openModel('bundle');
+    const second = openModel('station-term-bundle');
+    try {
+      const sites = sitesOf(STATIONS);
+      expect(predictAndCapture(first, sites).stationTerm).toEqual([0, 0, 0]);
+      expect(predictAndCapture(second, sites).stationTerm).toEqual([
+        0.4, -0.3, 0,
+      ]);
+    } finally {
+      first.free();
+      second.free();
+    }
+  });
 
   it('gives a station term of 0 to a model that takes the ARV', () => {
     const model = openModel('bundle');

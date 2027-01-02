@@ -7,15 +7,26 @@
  */
 
 import {Field} from './files';
+import type {Language} from './i18n';
 
 /** The format that a data index names. */
-export const DATA_FORMAT = 'shindo-est-data-1';
+export const DATA_FORMAT = 'shindo-est-data-2';
+
+/** A model that the page serves. */
+export interface ModelEntry {
+  /** Lower-case letters, digits, and hyphens. No two models share it. */
+  id: string;
+  file: string;
+  name: Readonly<Record<Language, string>>;
+  /** Whether the first visit shows the model. */
+  shown: boolean;
+}
 
 /** The data served with the page, by file name in the data directory. */
 export interface DataIndex {
   format: typeof DATA_FORMAT;
-  /** The model file. */
-  model: string;
+  /** The models, at least one of which is shown. */
+  models: ModelEntry[];
   /** The station list. */
   stations: string;
   /**
@@ -33,11 +44,17 @@ export type Fetcher = (url: string) => Promise<Response>;
 /**
  * Fetches the data index from the page's own origin. It asks for JSON only,
  * since the Vite dev server answers a request for a missing file with the
- * page otherwise.
+ * page otherwise. A cached index is confirmed with the server before use, so
+ * that the page does not read one in a format it no longer knows.
  */
 export const indexFetcher: Fetcher = url =>
-  fetch(url, {mode: 'same-origin', headers: {Accept: 'application/json'}});
+  fetch(url, {
+    mode: 'same-origin',
+    cache: 'no-cache',
+    headers: {Accept: 'application/json'},
+  });
 
+/** Fetches a data file from the page's own origin or the browser's cache. */
 export const dataFetcher: Fetcher = url => fetch(url, {mode: 'same-origin'});
 
 const DATA_DIRECTORY = 'data/';
@@ -46,6 +63,9 @@ const HTTP_NOT_FOUND = 404;
 // A file name in the data directory: no directory, drive, or scheme.
 const FILE_NAME = /^[A-Za-z0-9._-]+$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MODEL_ID = /^[a-z0-9-]+$/;
+// The id that stands for a model read from a file, which no served model has.
+const LOCAL_MODEL_ID = 'local';
 
 type Json = Record<string, unknown>;
 
@@ -55,16 +75,15 @@ type Json = Record<string, unknown>;
  *     that is wrong.
  */
 export function parseDataIndex(text: string): DataIndex {
-  let value: unknown;
+  let index: unknown;
   try {
-    value = JSON.parse(text);
+    index = JSON.parse(text);
   } catch {
     throw new Error('the index is not JSON');
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isObject(index)) {
     throw new Error('the index is not an object');
   }
-  const index = value as Json;
   if (index.format !== DATA_FORMAT) {
     throw new Error(`the format is not ${DATA_FORMAT}`);
   }
@@ -76,7 +95,7 @@ export function parseDataIndex(text: string): DataIndex {
   }
   return {
     format: DATA_FORMAT,
-    model: fileName(index.model, 'model'),
+    models: modelEntries(index.models),
     stations: fileName(index.stations, 'stations'),
     stationListDate: date(index.stationListDate, 'stationListDate'),
     quakes: index.quakes.map((name: unknown, position) =>
@@ -138,6 +157,66 @@ export class AutoLoad {
   shouldApply(field: Field): boolean {
     return !this.manual.has(field);
   }
+}
+
+function isObject(value: unknown): value is Json {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function modelEntries(value: unknown): ModelEntry[] {
+  if (!Array.isArray(value)) {
+    throw new Error('models is not a list');
+  }
+  if (value.length === 0) {
+    throw new Error('models lists no model');
+  }
+  const ids = new Set<string>();
+  const models = value.map((entry: unknown, position) => {
+    const model = modelEntry(entry, `models[${position}]`);
+    if (ids.has(model.id)) {
+      throw new Error(`models[${position}].id is that of an earlier model`);
+    }
+    ids.add(model.id);
+    return model;
+  });
+  if (!models.some(model => model.shown)) {
+    throw new Error('models has no model that is shown');
+  }
+  return models;
+}
+
+function modelEntry(value: unknown, field: string): ModelEntry {
+  if (!isObject(value)) {
+    throw new Error(`${field} is not an object`);
+  }
+  const {id, name, shown} = value;
+  if (typeof id !== 'string' || !MODEL_ID.test(id) || id === LOCAL_MODEL_ID) {
+    throw new Error(`${field}.id is not the id of a served model`);
+  }
+  const file = fileName(value.file, `${field}.file`);
+  if (!isObject(name)) {
+    throw new Error(`${field}.name is not an object`);
+  }
+  if (typeof shown !== 'boolean') {
+    throw new Error(`${field}.shown is not true or false`);
+  }
+  return {
+    id,
+    file,
+    name: {
+      ja: filledText(name.ja, `${field}.name.ja`),
+      en: filledText(name.en, `${field}.name.en`),
+    },
+    shown,
+  };
+}
+
+/** Returns a value that must be text that is not empty. */
+function filledText(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value === '') {
+    throw new Error(`${field} is not text or is empty`);
+  }
+  return value;
 }
 
 /** Returns a value that must be the name of a file in the data directory. */

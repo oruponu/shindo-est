@@ -3,7 +3,26 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {equationComputed, panelsFor, shownMaps, tabbedMap} from './panels';
+import {Method, choicesFor, mapsOf} from './layout';
+import {
+  Mode,
+  Panels,
+  equationComputed,
+  panelsFor,
+  shownMaps,
+  tabbedMap,
+} from './panels';
+
+const THREE: readonly Method[] = ['observed', 'model:a', 'equation'];
+const TWO: readonly Method[] = ['observed', 'model:a'];
+
+function panelsAt(
+  mode: Mode,
+  depth: number,
+  layout: readonly Method[] = THREE,
+): Panels {
+  return panelsFor(mode, mapsOf(layout, choicesFor(layout, mode, depth)));
+}
 
 describe('equationComputed', () => {
   it('computes the equation down to 150 km', () => {
@@ -16,85 +35,115 @@ describe('equationComputed', () => {
 
 describe('panelsFor', () => {
   it('shows three maps for a past quake down to 150 km', () => {
-    expect(panelsFor('past', 150, true)).toEqual({
-      maps: ['observed', 'model', 'equation'],
+    expect(panelsAt('past', 150)).toEqual({
+      maps: ['observed', 'model:a', 'equation'],
       tabs: true,
-      rows: ['model', 'equation'],
+      rows: ['model:a', 'equation'],
       scoring: 'comparison',
-      equationToggle: 'on',
     });
   });
 
-  it('hides the equation of a past quake when it is turned off', () => {
-    expect(panelsFor('past', 40, false)).toEqual({
-      maps: ['observed', 'model'],
+  it('hides the equation of a past quake when the maps lack it', () => {
+    expect(panelsAt('past', 40, TWO)).toEqual({
+      maps: ['observed', 'model:a'],
       tabs: true,
-      rows: ['model'],
+      rows: ['model:a'],
       scoring: 'comparison',
-      equationToggle: 'off',
     });
   });
 
-  it('disables the equation for a past quake deeper than 150 km', () => {
-    expect(panelsFor('past', 151, true)).toEqual({
-      maps: ['observed', 'model'],
+  it('leaves out the equation for a past quake deeper than 150 km', () => {
+    expect(panelsAt('past', 151)).toEqual({
+      maps: ['observed', 'model:a'],
       tabs: true,
-      rows: ['model'],
+      rows: ['model:a'],
       scoring: 'comparison',
-      equationToggle: 'disabled',
+    });
+  });
+
+  it('gives a row to each map but the observed one, in their order', () => {
+    expect(
+      panelsFor('past', ['equation', 'model:b', 'observed', 'model:a']).rows,
+    ).toEqual(['equation', 'model:b', 'model:a']);
+  });
+
+  it('has no row when only the record is shown', () => {
+    expect(panelsFor('past', ['observed'])).toEqual({
+      maps: ['observed'],
+      tabs: false,
+      rows: [],
+      scoring: 'comparison',
     });
   });
 
   it('shows predictions only for a scenario down to 150 km', () => {
-    expect(panelsFor('scenario', 30, true)).toEqual({
-      maps: ['model', 'equation'],
+    expect(panelsAt('scenario', 30)).toEqual({
+      maps: ['model:a', 'equation'],
       tabs: true,
-      rows: ['model', 'equation'],
+      rows: ['model:a', 'equation'],
       scoring: 'count',
-      equationToggle: 'on',
     });
   });
 
   it('shows the model alone for a scenario deeper than 150 km', () => {
-    expect(panelsFor('scenario', 200, true)).toEqual({
-      maps: ['model'],
+    expect(panelsAt('scenario', 200)).toEqual({
+      maps: ['model:a'],
       tabs: false,
-      rows: ['model'],
+      rows: ['model:a'],
       scoring: 'count',
-      equationToggle: 'disabled',
     });
   });
 });
 
 describe('tabbedMap', () => {
   it('keeps the chosen map while the panels show it', () => {
-    expect(tabbedMap(panelsFor('past', 40, true), 'observed')).toBe('observed');
-    expect(tabbedMap(panelsFor('past', 40, true), 'equation')).toBe('equation');
+    const panels = panelsFor('past', THREE);
+    expect(tabbedMap(panels, 'observed')).toBe('observed');
+    expect(tabbedMap(panels, 'equation')).toBe('equation');
   });
 
   it('turns to the model when the chosen map is gone', () => {
-    expect(tabbedMap(panelsFor('past', 40, false), 'equation')).toBe('model');
-    expect(tabbedMap(panelsFor('scenario', 30, true), 'observed')).toBe(
-      'model',
+    expect(tabbedMap(panelsAt('past', 40, TWO), 'equation')).toBe('model:a');
+    expect(tabbedMap(panelsAt('scenario', 30), 'observed')).toBe('model:a');
+  });
+
+  it('turns to the first model in the order of the maps', () => {
+    const panels = panelsFor('past', [
+      'observed',
+      'equation',
+      'model:b',
+      'model:a',
+    ]);
+    expect(tabbedMap(panels, 'model:local')).toBe('model:b');
+  });
+
+  it('turns to the first map when there is no model', () => {
+    expect(
+      tabbedMap(panelsFor('past', ['observed', 'equation']), 'model:a'),
+    ).toBe('observed');
+    expect(tabbedMap(panelsFor('scenario', ['equation']), 'observed')).toBe(
+      'equation',
     );
   });
 });
 
 describe('shownMaps', () => {
   it('shows every map of the panels on a wide screen', () => {
-    expect(shownMaps(panelsFor('past', 40, true), 'model', false)).toEqual([
-      'observed',
-      'model',
-      'equation',
-    ]);
+    expect(
+      shownMaps(panelsFor('past', THREE), 'model:a', /* phone= */ false),
+    ).toEqual(['observed', 'model:a', 'equation']);
   });
 
   it('shows only the tabbed map on a phone', () => {
-    expect(shownMaps(panelsFor('past', 40, true), 'observed', true)).toEqual([
-      'observed',
-    ]);
-    expect(shownMaps(panelsFor('past', 40, false), 'equation', true)).toEqual([
-      'model',
-    ]);
+    expect(
+      shownMaps(panelsFor('past', THREE), 'observed', /* phone= */ true),
+    ).toEqual(['observed']);
+    expect(
+      shownMaps(
+        panelsFor('past', ['observed', 'model:a']),
+        'equation',
+        /* phone= */ true,
+      ),
+    ).toEqual(['model:a']);
   });
 });

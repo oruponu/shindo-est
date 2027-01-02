@@ -6,22 +6,20 @@
  * card of the chosen station.
  */
 
-import {MethodClasses} from './compare';
+import {Classes, MethodClasses} from './compare';
 import {STATUS_OK} from './intensity';
+import type {Method} from './layout';
 import {Messages} from './messages';
 import {SiteSet} from './sites';
 import {Station} from './stations';
 
-/** The classes of one station. A class of -1 means it has none. */
+/** The classes of one station. */
 export interface StationRow {
   number: string;
   /** The name, without the mark that the station list puts after some. */
   name: string;
-  model: number;
-  /** The equation's class, or null where the equation was not computed. */
-  equation: number | null;
-  /** The observed class, or null when the page shows no record. */
-  observed: number | null;
+  /** The class on each map, in the order of the maps, -1 for none. */
+  classes: ReadonlyMap<Method, number>;
 }
 
 /** The mark after the names of stations that others run. */
@@ -30,8 +28,8 @@ const LOWEST_LISTED_CLASS = 1;
 const MISSING_CLASS_TEXT = '—';
 
 /** Returns the class of a site, or -1 where the method gave none. */
-function classAt(classes: MethodClasses, index: number): number {
-  return index >= 0 && classes.status[index] === STATUS_OK
+function classAt(classes: MethodClasses | undefined, index: number): number {
+  return index >= 0 && classes?.status[index] === STATUS_OK
     ? classes.intensityClass[index]
     : -1;
 }
@@ -43,51 +41,58 @@ function classAt(classes: MethodClasses, index: number): number {
 function rowAt(
   station: Station,
   index: number,
-  model: MethodClasses,
-  equation: MethodClasses | null,
-  observations: ReadonlyMap<string, number> | null,
+  maps: readonly Method[],
+  classes: Classes,
+  observations: ReadonlyMap<string, number>,
 ): StationRow {
   return {
     number: station.number,
     name: station.name.endsWith(NAME_MARK)
       ? station.name.slice(0, -NAME_MARK.length)
       : station.name,
-    model: classAt(model, index),
-    equation: equation === null ? null : classAt(equation, index),
-    observed:
-      observations === null ? null : (observations.get(station.number) ?? -1),
+    classes: new Map(
+      maps.map(method => [
+        method,
+        method === 'observed'
+          ? (observations.get(station.number) ?? -1)
+          : classAt(classes.get(method), index),
+      ]),
+    ),
   };
 }
 
-function highestClass(row: StationRow): number {
-  return Math.max(row.model, row.equation ?? -1, row.observed ?? -1);
-}
-
 /**
- * Returns the stations with a class of 1 or more from any method or the
- * record: the highest observed first, then the highest predicted by the
- * model, then by the equation.
- * @param observations The observed class of each station number, or null
- *     when the page shows no record.
+ * Returns the stations with a class of 1 or more on any map: the highest
+ * observed first if the record is shown, then the highest predicted on each
+ * map from left to right.
+ * @param observations The observed class of each station number, which counts
+ *     only when the maps have the record.
  */
 export function stationRows(
   sites: SiteSet,
-  model: MethodClasses,
-  equation: MethodClasses | null,
-  observations: ReadonlyMap<string, number> | null,
+  maps: readonly Method[],
+  classes: Classes,
+  observations: ReadonlyMap<string, number>,
 ): StationRow[] {
+  const keys = [
+    ...maps.filter(method => method === 'observed'),
+    ...maps.filter(method => method !== 'observed'),
+  ];
   return sites.stations
-    .map((station, index) =>
-      rowAt(station, index, model, equation, observations),
+    .map((station, index) => rowAt(station, index, maps, classes, observations))
+    .filter(row =>
+      [...row.classes.values()].some(value => value >= LOWEST_LISTED_CLASS),
     )
-    .filter(row => highestClass(row) >= LOWEST_LISTED_CLASS)
-    .sort(
-      (a, b) =>
-        (b.observed ?? -1) - (a.observed ?? -1) ||
-        b.model - a.model ||
-        (b.equation ?? -1) - (a.equation ?? -1) ||
-        a.number.localeCompare(b.number),
-    );
+    .sort((a, b) => {
+      for (const method of keys) {
+        // rowAt gives every row an entry for each map.
+        const difference = b.classes.get(method)! - a.classes.get(method)!;
+        if (difference !== 0) {
+          return difference;
+        }
+      }
+      return a.number.localeCompare(b.number);
+    });
 }
 
 /**
@@ -97,14 +102,14 @@ export function stationRows(
 export function stationRow(
   station: Station,
   sites: SiteSet,
-  model: MethodClasses,
-  equation: MethodClasses | null,
-  observations: ReadonlyMap<string, number> | null,
+  maps: readonly Method[],
+  classes: Classes,
+  observations: ReadonlyMap<string, number>,
 ): StationRow {
   const index = sites.stations.findIndex(
     candidate => candidate.number === station.number,
   );
-  return rowAt(station, index, model, equation, observations);
+  return rowAt(station, index, maps, classes, observations);
 }
 
 /** Returns the label of a class, or a dash for -1. */

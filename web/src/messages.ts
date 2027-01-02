@@ -52,20 +52,28 @@ export interface Messages {
   quakeObservedMax: string;
   /** Shown in place of the highest class of a quake without observations. */
   quakeNoRecord: string;
-  /** The notice for a quake within the period the model was trained on. */
+  /** The notice for a quake within the training period of the models. */
   trainingNotice: string;
 
   // The maps.
   mapsLabel: string;
   mapTabsLabel: string;
-  methodModel: string;
   methodEquation: string;
   methodObserved: string;
+  /** The name of a model read from a file. */
+  methodLocalModel: string;
   /** How to read the maps, for assistive technology. */
   plotsLabel: string;
-  mapModelLabel: string;
-  mapEquationLabel: string;
-  mapObservedLabel: string;
+  /** The label of a map, given the name of what it shows. */
+  mapLabel: (name: string) => string;
+  /** The label of a map's list of methods, given the map's position from 1. */
+  mapSelect: (position: number) => string;
+  /** The buttons of a map's heading, given the name of what the map shows. */
+  mapMoveLeft: (name: string) => string;
+  mapMoveRight: (name: string) => string;
+  mapRemove: (name: string) => string;
+  /** The button that adds a map, given the name of what it would show. */
+  mapAdd: (name: string) => string;
   zoomIn: string;
   zoomOut: string;
   resetView: string;
@@ -76,7 +84,6 @@ export interface Messages {
   baseMapAttribution: string;
 
   // Below the maps.
-  showEquation: string;
   legendLabel: string;
   legendTitle: string;
   epicenter: string;
@@ -86,6 +93,10 @@ export interface Messages {
 
   // The results.
   loading: string;
+  /** Shown while a model chosen for a map loads, given its name. */
+  modelLoading: (name: string) => string;
+  /** Shown when a model could not be loaded, given its name and the reason. */
+  modelLoadFailed: (name: string, reason: string) => string;
   /** The line shown when the data could not be loaded, given the reason. */
   loadFailed: (reason: string) => string;
   /** The line shown when a quake could not be drawn, given the reason. */
@@ -119,14 +130,12 @@ export interface Messages {
   summaryStrong: string;
   /** A number of stations, given the count. */
   summaryStations: (count: string) => string;
-  /** The note that the model takes an ARV of 1.0 at every station. */
-  arvFixedModel: string;
-  /** The note that both methods take an ARV of 1.0 at every station. */
-  arvFixedBoth: string;
-  /** The note that the model takes the ARV of the table read. */
-  arvTableModel: string;
-  /** The note that both methods take the ARV of the table read. */
-  arvTableBoth: string;
+  /** The note that every station takes an ARV of 1.0. */
+  arvFixed: string;
+  /** The note that the ARV comes from the loaded table. */
+  arvTable: string;
+  /** The note that some models use the station terms as well. */
+  stationTermNote: string;
   /** Why the equation is not shown for a quake deeper than its limit. */
   equationSkippedDeep: string;
   /**
@@ -193,7 +202,7 @@ export interface Messages {
   stationsFilterConditions: Readonly<Record<BreakdownPart, string>>;
   /**
    * The line above the table when a capture chose its stations, which are the
-   * same for either method, given a condition on the record.
+   * same for every method, given a condition on the record.
    */
   stationsFilterObserved: (condition: string) => string;
   /** The button that shows every station again. */
@@ -263,15 +272,18 @@ export interface Messages {
   /** The button that closes the dialog about the page. */
   aboutConfirm: string;
   methodsTitle: string;
-  /** The training data of the served model. */
+  methodsModelTitle: string;
+  /** The training data of the served models. */
   methodsModel: string;
+  /** What a station term is, and what each served model knows of a station. */
+  methodsModels: string;
   /** The paragraph on the equation, split around links to its two sources. */
   methodsEquationBefore: string;
   methodsEquationSource: string;
   methodsEquationBetween: string;
   methodsIntensitySource: string;
   methodsEquationAfter: string;
-  /** Why both methods take an ARV of 1.0. */
+  /** Which ARV the models and the equation take, and why. */
   methodsArv: string;
   /**
    * How many of the stations the equation is scored or counted on are within
@@ -291,11 +303,13 @@ export interface Messages {
   methodsComparison: string;
   settingsTitle: string;
   settingsOffsetTitle: string;
-  /** That the offset applies to the model only, and what it does. */
+  /** That the offset applies to the models only, and what it does. */
   settingsOffsetHelp: string;
   settingsDataTitle: string;
-  /** The model in use, given its ID. */
-  settingsModel: (modelId: string) => string;
+  /** The line of a loaded model, given its name and its model_id. */
+  settingsModel: (name: string, modelId: string) => string;
+  /** Where the models get their station terms. */
+  settingsStationTerm: string;
   /** The station list in use, given its date as written. */
   settingsStations: (stationListDate: string) => string;
   /** The station list read from a file, given its count as written. */
@@ -319,7 +333,7 @@ export interface Messages {
   /** That a file is none of the kinds that can be read, given its name. */
   fileUnknown: (name: string) => string;
   settingsResultsTitle: string;
-  /** How many stations the model predicted at, given the count as written. */
+  /** How many stations the models predicted at, given the count as written. */
   settingsSites: (count: string) => string;
   /** How many stations the ARV table lacks, given the count as written. */
   settingsWithoutArv: (count: string) => string;
@@ -328,11 +342,12 @@ export interface Messages {
   /** Shown while the runs are timed. */
   settingsTiming: string;
   /**
-   * The median time of the timed runs, given the milliseconds and the count
-   * of stations as written.
+   * The median time of a model's timed runs, given its name, and the
+   * milliseconds and the count of stations as written.
    */
-  settingsTimed: (milliseconds: string, count: string) => string;
-  settingsTimingFailed: (reason: string) => string;
+  settingsTimed: (name: string, milliseconds: string, count: string) => string;
+  /** That a model could not be timed, given its name and the reason. */
+  settingsTimingFailed: (name: string, reason: string) => string;
   /**
    * What the scenario predicts, given the date of the station list as written.
    */

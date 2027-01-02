@@ -8,8 +8,7 @@ published models, `jma-2004-2024-no-arv-1` and
 
 - **The no-ARV model**, `jma-2004-2024-no-arv-1`, is published in the release
   [model/jma-2004-2024-no-arv-1](https://github.com/oruponu/shindo-est/releases/tag/model/jma-2004-2024-no-arv-1)
-  and was produced by `training.final build --profile no-arv`. The demo page at
-  https://shindo-est.oruponu.net uses it.
+  and was produced by `training.final build --profile no-arv`.
 - **The station-term model**, `jma-2004-2024-station-term-1`, is published in
   the release
   [model/jma-2004-2024-station-term-1](https://github.com/oruponu/shindo-est/releases/tag/model/jma-2004-2024-station-term-1)
@@ -17,6 +16,9 @@ published models, `jma-2004-2024-no-arv-1` and
   addition to the location of a site, it uses a station term, which estimates
   how the intensities recorded at a station typically differ from those at
   nearby stations.
+
+The demo page at https://shindo-est.oruponu.net can show the predictions of both
+models.
 
 Use the station-term model for predictions at stations in its table of station
 terms, and the no-ARV model for all other sites; see

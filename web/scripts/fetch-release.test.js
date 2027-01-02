@@ -31,7 +31,7 @@ function sha256(bytes) {
 }
 
 const BYTES = Object.freeze({
-  'index.json': '{"format": "shindo-est-data-1"}',
+  'index.json': '{"format": "shindo-est-data-2"}',
   'model.bin': 'model bytes',
   'code_p.dat': 'stations',
 });
